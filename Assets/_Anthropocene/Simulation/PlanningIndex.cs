@@ -113,6 +113,7 @@ namespace Anthropocene.Simulation
         public readonly ImmigrationPolicy ImmigrationPolicy;
         public readonly CivicFocus CivicFocus;
         public readonly string[] CivicPrecedents;
+        public readonly CivicPolicyOption[] CivicPolicyOptions;
         public readonly MaterialSourceObservation[] MaterialSources;
         // forValidation (order validation only): MaterialSources is empty and FixedHousing 0; OrderRules.Validate reads neither.
         public SettlementObservation(Camp c, PlanningIndex index, bool recommendEconomy = false, bool forValidation = false)
@@ -146,6 +147,7 @@ namespace Anthropocene.Simulation
             ImmigrationPolicy = c.ImmigrationPolicy;
             CivicFocus = c.CivicFocus;
             CivicPrecedents = (c.People.CivicPrecedents ?? new List<string>()).ToArray();
+            CivicPolicyOptions = forValidation ? Array.Empty<CivicPolicyOption>() : CivicCooperation.PolicyOptions(index.World, c);
             var lastReport = forValidation ? null : index.World.History.LastOrDefault()?.Demographics?.FirstOrDefault(d => d.Camp == c.Id);
             FishingVillageMaturity = Knowledge.Band(lastReport?.FishingVillageMaturity ?? 0, 1, index.World.Config);
             FishingVillageMealSupport = Knowledge.Band(lastReport?.FishingVillageMealSupport ?? 0, 1, index.World.Config);

@@ -135,3 +135,17 @@ metadata limit and does not solve unbounded history growth by deleting data.
 [regression evidence](Experiments/SavePersistence-20261115-validation.json)
 are retained with the code. After the audit, run
 `python3 Tools/SaveAudit/Summarize.py` to validate and regenerate them.
+
+The optional `CivicGovernanceSettings.StratificationFeedbackStrength` field
+persists bounded civic reinforcement. An absent field loads as zero without a
+migration override, preserving linear civic trajectories in existing saves.
+New experimental opening profiles select 0.20 explicitly. The existing save
+envelope, camp state layout and observation schema are unchanged; missing-field
+and live/loaded continuation checks are in `CivicGovernanceChecks`.
+
+`CooperativeInstitutionsEnabled` is another optional civic setting, absent=false.
+Its optional camp `CivicSocialMemory` defaults null and stores at most eight
+partner rates plus residual volume and migration/daughter rates. Camp forecast
+copies deep-copy it; daughters start empty. The existing save envelope is retained.
+Observation schema 24 adds owned civic policy alternatives, separately from save
+compatibility. See CivicGovernance.md section 8 and `CivicCooperationChecks`.

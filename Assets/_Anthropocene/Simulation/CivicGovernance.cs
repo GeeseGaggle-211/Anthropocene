@@ -25,7 +25,7 @@ namespace Anthropocene.Simulation
 
     // Null in legacy configurations. Enabled only by an explicit new-game profile
     // (Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json).
-    // All 73 fields match Docs/CivicGovernance.md §5 Choice #11 A & B.
+    // Settings match Docs/CivicGovernance.md §5 Choice #11 A & B.
     [Serializable]
     public sealed class CivicGovernanceSettings
     {
@@ -36,6 +36,9 @@ namespace Anthropocene.Simulation
         public double Tier3ComplexityCeiling = 1.00;
         public double ComplexityRelaxationRate = 0.025;
         public double StratificationRelaxationRate = 0.020;
+        // Absent old-save fields remain zero: existing worlds retain linear relaxation.
+        [System.Runtime.Serialization.OptionalField] public double StratificationFeedbackStrength = 0.0;
+        [System.Runtime.Serialization.OptionalField] public bool CooperativeInstitutionsEnabled = false;
         public double TradeVolumeRelaxationRate = 0.025;
         public double ComplexityCrowdingScale = 0.64;
         public double FissionPolicySteeringShift = 0.15;
@@ -117,6 +120,8 @@ namespace Anthropocene.Simulation
             if (ComplexityRelaxationRate <= 0 || StratificationRelaxationRate <= 0 ||
                 TradeVolumeRelaxationRate <= 0 || ComplexityCrowdingScale <= 0)
                 throw new ArgumentException("Invalid civic relaxation or crowding scale.");
+            if (StratificationFeedbackStrength < 0 || StratificationFeedbackStrength > 0.30)
+                throw new ArgumentException("Invalid civic stratification feedback strength.");
             if (FissionPolicySteeringShift < 0 || FissionPolicySteeringShift > 1 ||
                 ImmigrationPolicySteeringShift < 0 || ImmigrationPolicySteeringShift > 1 ||
                 CivicFocusSteeringShift < 0 || CivicFocusSteeringShift > 1 ||
@@ -936,6 +941,55 @@ namespace Anthropocene.Simulation
             return result;
         }
 
+        // dP/dt = lambda * (E - P + strength*(1-|E|)*clamp(P/0.15,-1,1)).
+        // E is the environmental + policy target, frozen over the horizon. The
+        // continuous field is affine in three regions; monotonic scalar motion
+        // crosses each boundary at most once. Exact event times preserve the
+        // semigroup without annual stepping, allocations, or extra saved state.
+        public static double AdvanceStratification(SimulationConfig cfg, double current, double target, double years)
+        {
+            double p = ClampFinite(current, -1, 1), e = ClampFinite(target, -1, 1);
+            double rate = cfg?.Civic?.StratificationRelaxationRate ?? 0.020;
+            double strength = Enabled(cfg) ? cfg.Civic.StratificationFeedbackStrength : 0;
+            if (!(strength > 0)) return ClampFinite(Relax(p, e, rate, years), -1, 1);
+            if (!(years > 0) || double.IsInfinity(years) || !(rate > 0) || double.IsInfinity(rate)) return p;
+            const double width = 0.15;
+            double bias = Math.Min(0.30, strength) * (1 - Math.Abs(e));
+            double remaining = rate * years;
+            for (int segment = 0; segment < 3; segment++)
+            {
+                double velocity = e - p + bias * Numbers.Clamp(p / width, -1, 1);
+                if (velocity == 0) return p;
+                bool lower = p < -width || (p == -width && velocity < 0);
+                bool upper = p > width || (p == width && velocity > 0);
+                double slope = lower || upper ? -1 : bias / width - 1;
+                double intercept = lower ? e - bias : upper ? e + bias : e;
+                velocity = intercept + slope * p;
+                if (velocity == 0) return p;
+                double boundary = lower ? -width : upper ? width : velocity > 0 ? width : -width;
+                bool towardBoundary = !lower && !upper || lower && velocity > 0 || upper && velocity < 0;
+                double hit = double.PositiveInfinity;
+                if (towardBoundary)
+                {
+                    double travel = (boundary - p) / velocity;
+                    double ratio = slope * travel;
+                    if (slope == 0) hit = travel;
+                    else if (ratio > -1) hit = PhysicalDemography.Log1p(ratio) / slope;
+                }
+                if (!double.IsInfinity(hit) && hit <= remaining)
+                {
+                    p = boundary;
+                    remaining -= hit;
+                    if (!(remaining > 0)) return p;
+                    continue;
+                }
+                double step = slope == 0 ? velocity * remaining
+                    : velocity * (PhysicalDemography.Expm1(slope * remaining) / slope);
+                return ClampFinite(p + step, -1, 1);
+            }
+            return p;
+        }
+
         public static double NextComplexity(WorldState w, Camp c, double years)
         {
             if (w == null || c == null || !Enabled(w.Config)) return 0;
@@ -976,6 +1030,7 @@ namespace Anthropocene.Simulation
             view.CivicCapital = 0;
             view.SanitationCapital = 0;
             view.RecentTradeVolume = 0;
+            view.CivicSocialMemory = null;
             view.SanitationWaterRatio = 0;
             view.SanitationWaterDelivered = 0;
             view.ActiveSanitationCapital = 0;
@@ -1019,6 +1074,7 @@ namespace Anthropocene.Simulation
             destination.ImmigrationPolicy = source.ImmigrationPolicy;
             destination.CivicFocus = source.CivicFocus;
             destination.RecentTradeVolume = source.RecentTradeVolume;
+            destination.CivicSocialMemory = source.CivicSocialMemory?.Copy();
             destination.SanitationWaterRatio = source.SanitationWaterRatio;
             destination.LastEnvironmentalComplexity = source.LastEnvironmentalComplexity;
             destination.LastEnvironmentalStratification = source.LastEnvironmentalStratification;
@@ -1109,6 +1165,7 @@ namespace Anthropocene.Simulation
             var cfg = w.Config;
             var s = cfg.Civic;
             double dt = horizonYears > 0 && !double.IsInfinity(horizonYears) ? horizonYears : 0;
+            CivicCooperation.Record(w, record, dt);
 
             // Step 1: Update Camp.RecentTradeVolume EMA once per active camp from delivered TurnRecord.Trades.
             if (dt > 0)
@@ -1310,7 +1367,7 @@ namespace Anthropocene.Simulation
                 double cTarget = ClampFinite(env.EnvironmentalComplexity, 0, cMax);
                 double pTarget = TargetStratification(cfg, env.EnvironmentalStratification, c.FissionPolicy, c.ImmigrationPolicy, c.CivicFocus);
                 c.CivicComplexity = ClampFinite(Relax(cBefore, cTarget, s.ComplexityRelaxationRate, dt), 0, cMax);
-                c.CivicStratification = ClampFinite(Relax(pBefore, pTarget, s.StratificationRelaxationRate, dt), -1, 1);
+                c.CivicStratification = AdvanceStratification(cfg, pBefore, pTarget, dt);
                 if (reports != null)
                 {
                     reports.Add(new CivicTurnReport
@@ -1368,6 +1425,7 @@ namespace Anthropocene.Simulation
         {
             if (c == null) { message = "Missing camp."; return false; }
             if (!FiniteInRange(c.CivicComplexity, 0, 1) ||
+                !CivicCooperation.Valid(c.CivicSocialMemory) ||
                 !FiniteInRange(c.CivicStratification, -1, 1) ||
                 !FiniteNonNegative(c.CivicCapital) ||
                 !FiniteNonNegative(c.SanitationCapital) ||
@@ -1663,6 +1721,11 @@ namespace Anthropocene.Simulation
                     0.70 * (tradeVol / (tradeVol + 0.15 * Math.Max(50, c.Population)))
                     + 0.30 * Math.Min(1.0, partners / 4.0),
                     0, 1);
+                if (CivicCooperation.Enabled(cfg))
+                {
+                    var exchange = CivicCooperation.Signals(c);
+                    aTrade = exchange.activity * (1 - exchange.diversity);
+                }
 
                 double aRes = 0;
                 if (world.Resources != null)
@@ -1746,6 +1809,8 @@ namespace Anthropocene.Simulation
                 // Combined Attractors (C_env, P_env)
                 double sP = 0.36 * d1 + 0.36 * d2 + 0.18 * d3 + 0.10 * d4;
                 double pEnv = ClampFinite((sP - 0.42) / 0.42, -1, 1);
+                if (CivicCooperation.Enabled(cfg))
+                    pEnv = ClampFinite(pEnv - CivicCooperation.Signals(c).cooperation, -1, 1);
 
                 double rhoCrowd = BaseCohesionCrowding(world, c);
                 double gN = Numbers.Clamp((c.Population - 150.0) / 350.0, 0, 1);

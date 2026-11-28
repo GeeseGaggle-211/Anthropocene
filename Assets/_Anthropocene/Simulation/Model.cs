@@ -578,6 +578,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public ImmigrationPolicy ImmigrationPolicy;
         [System.Runtime.Serialization.OptionalField] public CivicFocus CivicFocus;
         [System.Runtime.Serialization.OptionalField] public double RecentTradeVolume;
+        [System.Runtime.Serialization.OptionalField] public CivicSocialMemory CivicSocialMemory;
         [System.Runtime.Serialization.OptionalField] public double SanitationWaterRatio;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalComplexity;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalStratification;
