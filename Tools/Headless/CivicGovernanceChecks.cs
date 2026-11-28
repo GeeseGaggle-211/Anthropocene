@@ -169,7 +169,7 @@ internal static class CivicGovernanceChecks
         Check(true, "default disabled CivicGovernanceSettings validates cleanly (Unity JsonUtility safety)");
 
         var fields = typeof(CivicGovernanceSettings).GetFields(BindingFlags.Public | BindingFlags.Instance);
-        Check(fields.Length == 74, "CivicGovernanceSettings exposes all 74 public fields (" + fields.Length + ")");
+        Check(fields.Length == 75, "CivicGovernanceSettings exposes all 75 public fields (" + fields.Length + ")");
 
         string profilePath = RepoPath(Path.Combine("Assets", "_Anthropocene", "Resources", "CivicGovernanceOpeningConfig.json"));
         string json = File.ReadAllText(profilePath);
@@ -177,7 +177,7 @@ internal static class CivicGovernanceChecks
         {
             Check(doc.RootElement.TryGetProperty("Civic", out var civicElem), "CivicGovernanceOpeningConfig.json contains top-level Civic block");
             int jsonFieldCount = civicElem.EnumerateObject().Count();
-            Check(jsonFieldCount == 74, "CivicGovernanceOpeningConfig.json Civic block contains all 74 fields (" + jsonFieldCount + ")");
+            Check(jsonFieldCount == 75, "CivicGovernanceOpeningConfig.json Civic block contains all 75 fields (" + jsonFieldCount + ")");
         }
 
         var loaded = JsonSerializer.Deserialize<SimulationConfig>(json, new JsonSerializerOptions { IncludeFields = true });
@@ -188,6 +188,7 @@ internal static class CivicGovernanceChecks
         {
             if (field.Name == nameof(CivicGovernanceSettings.Enabled) || field.Name == nameof(CivicGovernanceSettings.SanitationEnabled)) continue;
             object expected = field.GetValue(defaults);
+            if (field.Name == nameof(CivicGovernanceSettings.CooperativeInstitutionsEnabled)) expected = true;
             if (field.Name == nameof(CivicGovernanceSettings.StratificationFeedbackStrength)) expected = 0.20;
             object actual = field.GetValue(loaded.Civic);
             if (field.FieldType == typeof(double))
@@ -1177,7 +1178,7 @@ internal static class CivicGovernanceChecks
         string json = ObservationContract.Serialize(obs, own.People.Mandate);
         var dto = ObservationContract.Deserialize(json);
 
-        Check(AgentObservation.SchemaVersion == 23 && dto.Schema == 23, "SchemaVersion is 23 on observation and DTO");
+        Check(AgentObservation.SchemaVersion == 24 && dto.Schema == 24, "SchemaVersion is 24 on observation and DTO");
         Check(obs.CivicGovernanceEnabled && obs.SanitationEnabled && dto.CivicGovernanceEnabled && dto.SanitationEnabled,
             "observation and DTO expose CivicGovernanceEnabled and SanitationEnabled");
         var sd = dto.Settlements.Single(s => s.Id == own.Id);
@@ -1197,7 +1198,7 @@ internal static class CivicGovernanceChecks
         Check(SaveCodec.Fingerprint(w) == fpBefore, "building observation does not mutate authoritative state");
 
         // Schema 22 payload must be rejected
-        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":23", "\"Schema\":22")),
+        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":24", "\"Schema\":22")),
             "ObservationContract.Deserialize rejects Schema 22 payload");
 
         // Zero rival leakage + fog-of-war safety: mutate rival civic state AND a hidden tile -> bit-identical owner JSON!

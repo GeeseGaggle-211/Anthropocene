@@ -569,6 +569,7 @@
     "ComplexityRelaxationRate": 0.025,
     "StratificationRelaxationRate": 0.020,
     "StratificationFeedbackStrength": 0.20,
+    "CooperativeInstitutionsEnabled": true,
     "TradeVolumeRelaxationRate": 0.025,
     "ComplexityCrowdingScale": 0.64,
     "FissionPolicySteeringShift": 0.15,

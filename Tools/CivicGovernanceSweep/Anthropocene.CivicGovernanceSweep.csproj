@@ -14,5 +14,6 @@
     <Compile Include="AnnualFoodExperiment.cs" />
     <Compile Include="CivicPlaythrough.cs" />
     <Compile Include="CivicFeedbackEvidence.cs" />
+    <Compile Include="CivicCooperationEvidence.cs" />
   </ItemGroup>
 </Project>

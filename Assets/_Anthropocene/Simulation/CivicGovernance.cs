@@ -38,6 +38,7 @@ namespace Anthropocene.Simulation
         public double StratificationRelaxationRate = 0.020;
         // Absent old-save fields remain zero: existing worlds retain linear relaxation.
         [System.Runtime.Serialization.OptionalField] public double StratificationFeedbackStrength = 0.0;
+        [System.Runtime.Serialization.OptionalField] public bool CooperativeInstitutionsEnabled = false;
         public double TradeVolumeRelaxationRate = 0.025;
         public double ComplexityCrowdingScale = 0.64;
         public double FissionPolicySteeringShift = 0.15;
@@ -1029,6 +1030,7 @@ namespace Anthropocene.Simulation
             view.CivicCapital = 0;
             view.SanitationCapital = 0;
             view.RecentTradeVolume = 0;
+            view.CivicSocialMemory = null;
             view.SanitationWaterRatio = 0;
             view.SanitationWaterDelivered = 0;
             view.ActiveSanitationCapital = 0;
@@ -1072,6 +1074,7 @@ namespace Anthropocene.Simulation
             destination.ImmigrationPolicy = source.ImmigrationPolicy;
             destination.CivicFocus = source.CivicFocus;
             destination.RecentTradeVolume = source.RecentTradeVolume;
+            destination.CivicSocialMemory = source.CivicSocialMemory?.Copy();
             destination.SanitationWaterRatio = source.SanitationWaterRatio;
             destination.LastEnvironmentalComplexity = source.LastEnvironmentalComplexity;
             destination.LastEnvironmentalStratification = source.LastEnvironmentalStratification;
@@ -1162,6 +1165,7 @@ namespace Anthropocene.Simulation
             var cfg = w.Config;
             var s = cfg.Civic;
             double dt = horizonYears > 0 && !double.IsInfinity(horizonYears) ? horizonYears : 0;
+            CivicCooperation.Record(w, record, dt);
 
             // Step 1: Update Camp.RecentTradeVolume EMA once per active camp from delivered TurnRecord.Trades.
             if (dt > 0)
@@ -1421,6 +1425,7 @@ namespace Anthropocene.Simulation
         {
             if (c == null) { message = "Missing camp."; return false; }
             if (!FiniteInRange(c.CivicComplexity, 0, 1) ||
+                !CivicCooperation.Valid(c.CivicSocialMemory) ||
                 !FiniteInRange(c.CivicStratification, -1, 1) ||
                 !FiniteNonNegative(c.CivicCapital) ||
                 !FiniteNonNegative(c.SanitationCapital) ||
@@ -1716,6 +1721,11 @@ namespace Anthropocene.Simulation
                     0.70 * (tradeVol / (tradeVol + 0.15 * Math.Max(50, c.Population)))
                     + 0.30 * Math.Min(1.0, partners / 4.0),
                     0, 1);
+                if (CivicCooperation.Enabled(cfg))
+                {
+                    var exchange = CivicCooperation.Signals(c);
+                    aTrade = exchange.activity * (1 - exchange.diversity);
+                }
 
                 double aRes = 0;
                 if (world.Resources != null)
@@ -1799,6 +1809,8 @@ namespace Anthropocene.Simulation
                 // Combined Attractors (C_env, P_env)
                 double sP = 0.36 * d1 + 0.36 * d2 + 0.18 * d3 + 0.10 * d4;
                 double pEnv = ClampFinite((sP - 0.42) / 0.42, -1, 1);
+                if (CivicCooperation.Enabled(cfg))
+                    pEnv = ClampFinite(pEnv - CivicCooperation.Signals(c).cooperation, -1, 1);
 
                 double rhoCrowd = BaseCohesionCrowding(world, c);
                 double gN = Numbers.Clamp((c.Population - 150.0) / 350.0, 0, 1);

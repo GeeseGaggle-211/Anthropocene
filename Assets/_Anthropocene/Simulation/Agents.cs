@@ -279,7 +279,7 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 23;
+        public const int SchemaVersion = 24;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
@@ -789,6 +789,22 @@ namespace Anthropocene.Simulation
                 foreach (var settlement in o.Settlements.OrderBy(s => s.Id))
                 {
                     if (settlement.Population <= 0) continue;
+                    if (settlement.CivicPolicyOptions.Length > 0)
+                    {
+                        var best = settlement.CivicPolicyOptions.OrderByDescending(p => p.Score)
+                            .ThenBy(p => p.Focus).ThenBy(p => p.Immigration).First();
+                        void Choose(OrderKind kind, int value)
+                        {
+                            var order = new Order(kind, settlement.Id, target: value);
+                            if (OrderRules.Validate(o, order) != null) return;
+                            result.Orders.Add(order);
+                            result.Trace.Candidates.Add(new CandidateTrace { Plan = order.ToString(), Selected = true,
+                                Score = best.Score, Components = "Civic local welfare comparison: equality, service mortality, steward/upkeep costs and admission capacity" });
+                        }
+                        if (best.Focus != settlement.CivicFocus) Choose(OrderKind.CivicFocus, (int)best.Focus);
+                        if (best.Immigration != settlement.ImmigrationPolicy) Choose(OrderKind.ImmigrationPolicy, (int)best.Immigration);
+                        continue;
+                    }
                     var desired = DesiredImmigrationPolicy(settlement);
                     if (desired == settlement.ImmigrationPolicy) continue;
                     var immOrder = new Order(OrderKind.ImmigrationPolicy, settlement.Id, target: (int)desired);

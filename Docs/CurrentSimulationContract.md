@@ -34,7 +34,11 @@ ceiling. Each village has a continuous Complexity x Stratification state that
 relaxes toward an environmental attractor, steered by player policy. The experimental
 profiles now enable bounded positive stratification feedback (CivicGovernance.md,
 Choice #2): established leans reinforce themselves, while sufficiently changed
-circumstances can reverse them. The saved strength defaults to zero for old worlds. Civic
+circumstances can reverse them. The saved strength defaults to zero for old worlds. Section 8 adds opt-in
+cooperative institutions: bounded partner memory, confirmed relocation outcomes,
+and nine owner-local policy comparisons. The new flag defaults false in old
+saves; experimental profiles enable it. Observation schema 24 exports the
+owner-only policy alternatives. Civic
 capital and Stewards reduce crowding mortality (Phase 1, toward ~3,000), and
 watered sanitation from Tier 3B reduces disease mortality (Phase 2, 5,000-10,000).
 Sanitation water is a Tier-2 claim placed after drinking and herd water and

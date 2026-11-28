@@ -558,6 +558,7 @@ Every `double` field is rejected by `Validate()` if `NaN`, `Infinity`, or outsid
 | `ComplexityRelaxationRate` | `0.025` | $> 0$ | $\lambda_C$ ($\text{yr}^{-1}$) |
 | `StratificationRelaxationRate` | `0.020` | $> 0$ | $\lambda_P$ ($\text{yr}^{-1}$) |
 | `StratificationFeedbackStrength` | `0` (profiles `0.20`) | $[0,0.30]$ | Saved bounded reinforcement; absent field retains linear behavior |
+| `CooperativeInstitutionsEnabled` | `false` (profiles `true`) | boolean | Bounded cooperation memory and local welfare policy choices, section 8 |
 | `TradeVolumeRelaxationRate` | `0.025` | $> 0$ | $\lambda_{\text{trade}}$ ($\text{yr}^{-1}$) |
 | `ComplexityCrowdingScale` | `0.64` | $> 0$ | Denominator in $1 - e^{-\rho_{\text{crowd}} / 0.64}$ |
 | `FissionPolicySteeringShift` | `0.15` | $[0, 1]$ | $\Delta P_{\text{fission}}$ (`Encourage` $-$ / `Discourage` $+$) |
@@ -638,6 +639,7 @@ Exact copy of `Assets/_Anthropocene/Resources/AgriculturalTechnologyOpeningConfi
     "ComplexityRelaxationRate": 0.025,
     "StratificationRelaxationRate": 0.020,
     "StratificationFeedbackStrength": 0.20,
+    "CooperativeInstitutionsEnabled": true,
     "TradeVolumeRelaxationRate": 0.025,
     "ComplexityCrowdingScale": 0.64,
     "FissionPolicySteeringShift": 0.15,
@@ -864,3 +866,174 @@ the endpoint distribution, Complexity × Stratification scatter, controlled
 shock trajectories and population comparison. The census harness defaults to
 feedback **zero** so the preceding published experiment remains reproducible;
 new games using either experimental opening profile explicitly select 0.20.
+
+## 8. Cooperative institutions and policy decisions (28 November 2026)
+
+`Civic.CooperativeInstitutionsEnabled` enables three linked additions: local
+welfare comparisons for civic/immigration policy, a distinction between diverse
+exchange and dependence on a few partners, and reinforcement from cooperation
+that has delivered usable outcomes. It defaults false, including absent saved
+fields; both experimental opening profiles explicitly enable it. The setting is
+separate from stratification feedback so the preceding measurements remain
+reproducible.
+
+### Authoritative state, time and cost
+
+The optional `Camp.CivicSocialMemory` stores eight partner IDs and smoothed
+annual delivered-exchange volumes, a residual volume for evicted partners, and
+smoothed annual population fractions involved in successful migration and viable
+daughter settlement. This is settlement-owned experience, not a world network
+or a per-person record. Daughter settlements start with no inherited trade
+ledger. Forecast camp copies deep-copy this bounded memory. Invalid/duplicate
+partner IDs, oversized ledgers and nonfinite/negative values are rejected on load.
+
+At Civic Close, receipts are indexed once, in canonical order. Current trade
+receipts and the preceding turn's relocation records are used; there is no scan
+of older history. Relocation credit requires both communities to be alive and
+at least 90% nourished in this turn's actual demographic reports. Positive mover
+and aggregate welfare forecasts are also required. This checks subsequent
+provisioning; it does not measure every migrant's individual lifetime outcome.
+
+Rates use physical years, then the existing analytical trade EMA rate (0.025
+per year). Retained fixed-rate streams have exact interval subdivision behavior.
+A top-eight ledger bounds retained state; discarded partner identities cannot
+be reconstructed, so churn beyond that bound introduces a documented compression
+approximation. Residual volume is attributed to the largest retained partner
+when estimating concentration, avoiding false diversity from forgotten or
+returning partners. A new full graph of trade, per-resident tracking and annual
+simulation loops were rejected as unnecessary and unsuitable for mature/RL scale.
+
+Canonical sorting costs O(E log E) over the current relevant exchange/relocation
+edges; top-eight insertion costs O(8E). Retained memory is O(8 camps), and scoring
+cost is nine O(1) comparisons per village plus a short-circuit check of remembered
+local contacts. No map-wide or pairwise-settlement scan is added. Options are
+owner-only, pure observations, exported in observation schema **24**; rival
+views do not receive private ledgers, welfare scores or prospective policies.
+
+### Exchange and cooperation signals
+
+Only fully delivered exchanges with positive planned gains for both parties
+enter the cooperative ledger. Planned utility gains are not represented as
+measured realized welfare. Let V be smoothed annual delivered volume in the
+existing civic person-year equivalent units, A = V / (V + 0.15 max(50,N)), and
+H the conservative sum of squared partner volume shares. Diversity is
+D = clamp((1-H)/0.75,0,1): one partner gives zero, four equally important partners
+saturate it. The enabled trade component of Driver 3 becomes A(1-D), replacing
+the old unconditional trade-volume/contact-count concentration proxy. This is
+local counterparty dependence, not a claim to measure network-wide brokerage.
+
+The environmental stratification target additionally subtracts:
+
+```text
+0.12 A D + 0.10 M / (0.01 + M) + 0.08 F / (0.005 + F)
+```
+
+M and F are the smoothed annual migration/daughter population fractions. Thus
+reciprocal exchange across alternatives, viable movement and successful daughter
+settlement support an egalitarian direction. Empty contacts, undelivered trade,
+failed provisioning and merely issuing policies earn no cooperation credit.
+The subtraction is bounded by 0.30; existing ecological/capital drivers, policy
+steering and reversible feedback still operate. Complexity has no direct bonus
+or penalty from these new signals.
+
+### AI decisions and limits of the forecast
+
+Each owned village compares the nine combinations of Auto/Communal/Centralized
+focus and Neutral/Open/Restricted immigration. Stratification is projected over
+40 physical years using the shared analytical transition and existing policy
+steering. Each alternative estimates civic capital coverage, steward and upkeep
+cost, equality and social-cohesion welfare, and the change in crowding/disease mortality
+from civic mitigation. Existing mortality rates are rescaled by projected
+mitigation; current sanitation service and local conditions are held fixed.
+The score is log bounded equality × social-cohesion welfare minus twenty years
+of annual service mortality, minus steward/upkeep/construction labor shares,
+plus an admission value. Candidate construction is bounded by a 5% resident-labor
+allowance after upkeep, over the 40-year horizon; stewardship service is bounded
+by a 15% staffing allowance. Construction costs are explicitly charged. This
+avoids assuming that current capital can never adapt to a new policy. These are
+forecast budgets, not grants or instructions to override the actual planner;
+material bottlenecks and future production changes remain approximation limits. A 0.005 switching
+cost per changed lever prevents choices based on tiny differences.
+
+For a remembered nearby foreign settlement, admission value is
+`0.04 readiness - 1.5 projectedCrowdingRate - 0.20 unmetNutrition`, where readiness
+ramps from zero at 85% to one at 100% of the lowest food/clothing/housing coverage.
+Open takes that value; Restricted takes negative half; Neutral takes zero.
+This is a bounded local heuristic, not a forecast of an actual incoming group or
+its private preferences. Every real migration still must pass the unchanged
+shared relocation evaluator, including mover, aggregate and incumbent/stayer
+welfare gates. Policies do not create migrants or profitable trades.
+
+The AI chooses the highest score with deterministic ties and emits validated
+orders. It can choose communal/open policies while currently mixed, and retain
+or choose centralized/restricted policies when coordination/service pressure
+outweighs their costs. Fission policy remains player-controlled; actual viable
+fissions can earn cooperation credit without inventing new daughter settlements.
+
+### Matched playthrough results and validation
+
+Five matched native annual-food worlds (seeds 11, 23, 47, 101 and 1729) run from
+the same civic-activation checkpoints through year 2002.89. Both arms retain
+feedback strength 0.20; only the cooperation setting changes.
+
+| Measurement | Feedback only | Cooperative institutions |
+| --- | ---: | ---: |
+| Final population | 427,940 | 448,706 |
+| Villages | 105 | 105 |
+| Egalitarian / mixed / stratified / incipient | 32 / 14 / 58 / 1 | 39 / 5 / 60 / 1 |
+| Village population p25 / median / p75 | 1,477 / 3,637 / 6,325 | 1,495 / 3,653 / 6,580 |
+| Settled exchanges | 57 | 91 |
+| Migration events | 804 | 704 |
+| Gross people moved, including repeat movements | 65,229 | 77,029 |
+| Fissions | 5 | 5 |
+| Accounting villages / irrigation users | 64 / 22 | 64 / 22 |
+
+The treatment ends with 38 Communal, 56 Centralized and 11 Auto villages;
+immigration policies are 26 Open, 55 Restricted and 24 Neutral. All 91 treatment
+trades were fully delivered with positive planned gains to both parties. These
+are receipts and forecasts, not a causal estimate of realized trade welfare.
+
+The expected egalitarian trade advantage is **not established**: egalitarian
+villages participate in 0.584 exchanges per 1,000 settlement-years versus 0.891
+for stratified villages. They do attract more migrants per capita: 0.0951 versus
+0.00224 arrivals per 1,000 person-years. These groups change during a run;
+trade uses the preceding civic coordinates and migration uses the closing
+coordinates. Arrival rates do not imply greater departures or more migration
+events. The aggregate increases are concentrated in seed 101 (trades 18 to 52,
+gross movements 42,952 to 68,060), so five seeds cannot establish robustness.
+
+Only eight endpoint villages retain cooperation pressure above 1e-6; mean
+pressure is 0.00107. Policy choices visibly diverge, but dense, broadly shared
+exchange networks have not emerged across the cohort. This evidence supports
+the new decision paths, not a claim that every desired social outcome is met.
+
+All five treatment playthroughs pass invariants, census/Prepare purity and
+save/reload continuation. A cooperation-disabled seed-11 replay exactly matches
+the preceding feedback-only decoded endpoint. The focused cooperation suite
+passes 44 assertions covering bounded memory, delivery and delayed provisioning,
+diversity, policy choices, owner privacy, persistence, missing fields, and
+scalar/four-worker/reversed-partition replay. Related civic, annual-food,
+relocation, trade, observation, planning and demography checks also pass.
+Ten thousand local policy evaluations take about 128 ms and allocate 15.5 MB
+on the shared host; this is a policy microbenchmark, not whole-world throughput
+or Unity interaction validation.
+
+[Compact measurements and provenance](Experiments/CivicCooperation-20261128-summary.json)
+retain per-seed results, endpoint coordinates, social exposure denominators,
+checkpoint/binary/save hashes and the disabled-feature replay. Raw saves and
+plots remain ignored under `TestResults/CivicCooperation`.
+
+Reproduce with the Release `Tools/CivicGovernanceSweep` binary and the original
+checkpoint and feedback-only artifacts described above:
+
+```text
+--civic-playthrough --seeds=11,23,47 --arms=annual --feedback=0.2 --cooperation=true --output=TestResults/CivicCooperation/a
+--civic-playthrough --seeds=101,1729 --arms=annual --feedback=0.2 --cooperation=true --output=TestResults/CivicCooperation/b
+--civic-playthrough --seeds=11 --arms=annual --feedback=0.2 --cooperation=false --reference=TestResults/CivicFeedback/a/seed-11-annual-final.anthro --output=TestResults/CivicCooperation/control
+--civic-cooperation-evidence
+```
+
+Run `python Tools/CivicGovernanceSweep/SummarizeCivicCooperation.py` for the
+summary and comparison plot; `Tools/Headless` accepts `--civic-cooperation-only`
+for the focused checks. The playthrough harness defaults cooperation to false,
+preserving the preceding experiments despite the experimental profile changes.
