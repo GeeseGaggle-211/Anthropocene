@@ -1,0 +1,15 @@
+sailing,group,n,p25,median,p75,total
+off,Fishing (active Fishers),66,1008.5,1773.5,2578.25,124935
+off,Fishing villages,56,1508.5,1993.5,2742.75,120636
+off,Fishing mobile camps,10,209.0,351.5,576.0,4299
+off,Agriculture (fields),391,1015.0,2983.0,3222.5,1199909
+off,Agricultural villages,310,2447.5,3053.0,4371.75,1147008
+off,Agricultural mobile camps,81,277.0,806.0,1000.0,52901
+off,Mobile pastoral (live herds),17,143.0,720.0,1000.0,9683
+on,Fishing (active Fishers),66,978.5,1721.5,2586.5,122241
+on,Fishing villages,56,1375.25,1955.5,2738.75,118147
+on,Fishing mobile camps,10,149.0,271.5,600.0,4094
+on,Agriculture (fields),390,1047.75,2982.5,3226.25,1199534
+on,Agricultural villages,312,2428.5,3052.0,4329.25,1148615
+on,Agricultural mobile camps,78,265.75,811.0,996.75,50919
+on,Mobile pastoral (live herds),16,127.25,714.5,889.0,8691

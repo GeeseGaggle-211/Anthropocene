@@ -84,16 +84,16 @@ internal static class SubsistencePlaythrough
             }).ToArray()
         };
     }
-    private static byte[] NativeStart(int seed, int tribes, string directory)
+    private static byte[] NativeStart(int seed, int tribes, string directory, WorldShape shape)
     {
-        string path=Path.Combine(directory,$"native-standard-continents-{tribes}-seed-{seed}.anthro");
+        string path=Path.Combine(directory,$"native-standard-{shape.ToString().ToLowerInvariant()}-{tribes}-seed-{seed}.anthro");
         if(File.Exists(path)) return File.ReadAllBytes(path);
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
-        config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
+        config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=shape;config.StartSeparation=12;
         config.NeolithicSailingEnabled=false;
         config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
         config.Validate();
-        Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
+        Console.WriteLine($"Generating Standard {shape} seed={seed} founders={tribes}");
         var timer=Stopwatch.StartNew();var w=new WorldGenerator().Generate(seed,config);
         if(w.Camps.Count!=tribes || w.Camps.Select(c=>c.SocietyId).Distinct().Count()!=tribes || w.History.Count!=0)
             throw new Exception("Native start does not contain the requested independent founding tribes");
@@ -108,6 +108,10 @@ internal static class SubsistencePlaythrough
         string baseline=Arg("--baseline","TestResults/SubsistenceNative/checkpoints"); Directory.CreateDirectory(baseline);
         int[] seeds=Arg("--seeds","11,23,47,101,1729").Split(',').Select(int.Parse).ToArray();
         int freshTribes=int.Parse(Arg("--fresh-tribes","0"));
+        if (!Enum.TryParse(Arg("--shape", "Continents"), true, out WorldShape shape) || !Enum.IsDefined(typeof(WorldShape), shape))
+            throw new ArgumentException("Unknown native world shape");
+        if (args.Any(a => a.StartsWith("--shape=")) && freshTribes == 0)
+            throw new ArgumentException("--shape requires --fresh-tribes");
         int progressEvery=int.Parse(Arg("--progress-every","100"));
         string startFile=Arg("--start",null);
         if(freshTribes<0 || progressEvery<1 || freshTribes>0 && startFile!=null) throw new ArgumentException("Invalid native-start/progress options");
@@ -121,11 +125,11 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),sailing=args.Contains("--sailing"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
-            method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,shape=freshTribes>0 ? shape.ToString() : null,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),sailing=args.Contains("--sailing"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+            method=freshTribes>0 ? $"Native turn-one Standard 1024x512 {shape} with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
-            byte[] checkpoint=freshTribes>0 ? NativeStart(seed,freshTribes,baseline) : startFile==null ? Program.Checkpoint(seed,600,baseline,96,48,4) : File.ReadAllBytes(startFile);
+            byte[] checkpoint=freshTribes>0 ? NativeStart(seed,freshTribes,baseline,shape) : startFile==null ? Program.Checkpoint(seed,600,baseline,96,48,4) : File.ReadAllBytes(startFile);
             foreach(string arm in arms)
             {
                 var w=SaveCodec.Load(checkpoint);
@@ -142,7 +146,7 @@ internal static class SubsistencePlaythrough
                     GrowthAwareCampMobility=args.Contains("--growth-aware-mobility"),
                     ClaimsEnabled=true,NetmakingEnabled=policyTechniques||arm=="net"||arm=="full",DairyingEnabled=policyTechniques||arm=="dairy"||arm=="full" };
                 w.Config.Validate();
-                if(freshTribes>0 && (w.Camps.Count!=freshTribes || w.History.Count!=0 || w.Config.Width!=1024 || w.Config.Height!=512))
+                if(freshTribes>0 && (w.Camps.Count!=freshTribes || w.History.Count!=0 || w.Config.Width!=1024 || w.Config.Height!=512 || w.Config.Shape!=shape || w.Seed!=seed))
                     throw new Exception("Cached native start does not match the requested world");
                 int initialCamps=w.Camps.Count;var founders=w.Camps.Select(c=>c.SocietyId).ToHashSet();
                 double prepareSeconds=0,resolveSeconds=0,censusSeconds=0;
@@ -228,11 +232,11 @@ internal static class SubsistencePlaythrough
                 TurnResolver.Invariants(w);census.WriteLine(JsonSerializer.Serialize(endpoint,J));census.Flush();receipts.Flush();
                 string finalPath=Path.Combine(output,$"seed-{seed}-{arm}-final.anthro");
                 byte[] final=SaveCodec.Save(w);File.WriteAllBytes(finalPath,final);
-                int width=w.Config.Width,height=w.Config.Height;
+                int width=w.Config.Width,height=w.Config.Height; string actualShape=w.Config.Shape.ToString();
                 string checkpointSha256=Hash(checkpoint),finalSha256=Hash(final),liveNextFingerprint=null;
                 final=null;GC.Collect();
                 void Evidence(string suffix,bool verified) => File.WriteAllText(Path.Combine(output,$"seed-{seed}-{arm}-{suffix}.json"),
-                    JsonSerializer.Serialize(new {seed,arm,revision,turns,freshTribes,initialCamps,foundersSurviving,width,height,
+                    JsonSerializer.Serialize(new {seed,arm,revision,turns,freshTribes,initialCamps,foundersSurviving,width,height,shape=actualShape,
                         prepareSeconds,resolveSeconds,censusSeconds,peakWorkingSetBytes=Process.GetCurrentProcess().PeakWorkingSet64,
                         checkpointSha256,finalSha256,first,totals,endpoint,censusPure=true,saveContinuation=verified,
                         liveNextFingerprint,seconds=timer.Elapsed.TotalSeconds},J));

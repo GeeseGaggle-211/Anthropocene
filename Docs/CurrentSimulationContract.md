@@ -123,6 +123,11 @@ PR47 with PR54 above PR53. It retains the existing profile gates and compares
 native 80-founder Sailing-off/on worlds with growth-aware camp planning enabled
 in both. PR47's ground-selection and material-labor corrections are common to
 both arms, so they are not attributed to Sailing.
+The [Archipelagos follow-up](SailingArchipelagosValidation.md) adds three matched
+80-founder pairs with substantially more fishing villages: population
+−0.071%, resident fish +0.510%, and little civic distribution change. These
+three paired seeds leave native distance-four/five catches unexercised; no
+production calibration or feature defaults change.
 
 ## Physical altitude for new worlds (6 November 2026)
 

@@ -1,5 +1,24 @@
 # Validation - September 25, 2026
 
+## Sailing on Archipelagos — 29 November 2026
+
+The [Archipelagos follow-up](SailingArchipelagosValidation.md) completes six
+additional matched native 80-founder, 2,000-year playthroughs (1,020 turns).
+Fishing villages increase from five per Continents arm to 56 per Archipelagos
+arm. Sailing changes aggregate population **1,208,685 → 1,207,832 (−0.071%)**,
+resident fish +0.510% and fish per Fisher-year +0.781%. Villages change 310 →
+312; the stratified count stays 94, with little civic distribution change.
+One hundred settlements actually use Sailing and 15 harvest offshore, but 95%
+of catch remains adjacent, offshore contributes 0.112%, and distance four/five
+is unused. All six runs pass invariants, zero rejected orders, ordinary access
+and route limits, occupancy/village spacing, census/Prepare purity and exact
+live/save continuation. The reducer verifies matching hashes/dates, reconciles
+receipts and confirms pre-mastery equivalence. The final harness builds; its
+reducer retains earlier Continents results. Production code is unchanged, so
+the existing integration suite results below remain the engine validation.
+Three seeds are descriptive evidence; distant-water native balance and Unity
+remain unverified. Full integration evidence now comprises 12 runs/2,056 turns.
+
 ## Sailing above the subsistence integration — 29 November 2026
 
 [The Sailing integration](SailingSubsistenceIntegration.md) combines PR47 with

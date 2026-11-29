@@ -4,6 +4,13 @@ This integration joins PR47 (`b3d265a`) to PR54 (`44eac41`) on
 `features/subsistence-sailing-integration`, stacked above PR54. PR54 remains
 published above PR53; neither source PR is merged into main by this work.
 
+The completed [Archipelagos follow-up](SailingArchipelagosValidation.md) adds six
+matched native playthroughs: 56 active fishing villages per arm versus five on
+Continents, population −0.071%, resident fish +0.510%, and fish per Fisher-year
++0.781%. Civic distributions remain close. Roughly 95% of catch is adjacent
+and no catch uses distance four/five. The Continents evidence below is retained
+as its own geography cohort; the integration now has 12 runs / 2,056 turns.
+
 PR47 also repairs fishing-ground incumbent selection and the debit of material
 gathering from non-agricultural passive food labor. Those repairs are part of
 both integrated test arms. A comparison only against old PR54 would mix their
