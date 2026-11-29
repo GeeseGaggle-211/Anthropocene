@@ -790,7 +790,7 @@ namespace Anthropocene.Simulation
                 if (recipe.ConstructionMaterial > 0)
                     amount = Math.Min(amount, (wood + clay) / recipe.ConstructionMaterial);
                 if (storage != null && amount > 0)
-                    amount = storage.Limit(stored, storage.Capacity(c.Food, storagePots + planned[CraftGood.Pots]), recipe.Good, amount, recipe.AnimalFabric, recipe.HousingMaterial);
+                    amount = storage.Limit(stored, storage.Capacity(c.Food, storagePots + planned[CraftGood.Pots] + (planned.TryGetValue(CraftGood.KilnPots, out double kilnPots) ? kilnPots : 0)), recipe.Good, amount, recipe.AnimalFabric, recipe.HousingMaterial);
                 if (amount <= 0) return;
                 if (stored != null) GoodsStorage.Add(stored, recipe.Good, amount, recipe.AnimalFabric, recipe.HousingMaterial);
                 labor -= recipe.Equipment ? tools.Spend(recipe.Good, rate, amount)

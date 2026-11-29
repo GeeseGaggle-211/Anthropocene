@@ -412,6 +412,7 @@ internal static class Program
             int jobs = jobsArgument != null ? int.Parse(jobsArgument.Substring(7)) : ParallelChecks.DefaultJobs;
             var fixedChecks = new[]
             {
+                new ParallelChecks.Entry { Name = "KilnChecks", Run = () => KilnChecks.Run() },
                 new ParallelChecks.Entry { Name = "SubsistenceChecks", Run = () => SubsistenceChecks.Run() },
                 new ParallelChecks.Entry { Name = "Program.Tests", Run = () => Tests() },
                 new ParallelChecks.Entry { Name = "SaveCodecChecks", Run = () => SaveCodecChecks.Run() },

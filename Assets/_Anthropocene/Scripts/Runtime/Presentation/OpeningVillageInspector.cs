@@ -147,6 +147,10 @@ namespace Anthropocene.Presentation
                 GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: {fishingInputs} each, made by {fishingRecipe.Specialist}; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {SubsistenceTechnology.NetMultiplier(world, camp):F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
             }
             double storageIntervals = world.Config.TurnDays / world.Config.BaseDays;
+            if (world.Config.Kilns != null)
+            {
+                GUI.Label(new Rect(x, cy, col - 8, 40), $"Fixed kiln capacity: {KilnEconomy.Capacity(world, camp, world.Days):F2} Pots/year\nBuilders construct; Potters fire using Wood fuel.", small); cy += 44;
+            }
             double potStorage = camp.Inventory.Pots * world.Config.Neolithic.PotStorageFoodPerUnit;
             double storageCapacity = NeolithicProduction.StorageCapacity(world, camp, storageIntervals);
             GUI.Label(new Rect(x, cy, col - 8, fishing ? 154 : 132), $"Stone {inventory.Stone:F2}\nClay {inventory.Clay:F2}\nWood {inventory.Wood:F2}\nPots {inventory.Pots:F2} (+{potStorage:F2} storage)\nFarm tools {inventory.FarmTools:F2}\n{(fishing ? "Fishing tools " + inventory.FishingTools.ToString("F2") + "\n" : "")}Storage capacity {storageCapacity:F2}\nHand tools {inventory.HandTools:F2}\nImproved tools {inventory.Tools:F2}", small); cy += fishing ? 166 : 144;

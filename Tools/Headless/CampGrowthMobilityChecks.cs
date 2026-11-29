@@ -46,7 +46,7 @@ internal static class CampGrowthMobilityChecks
                 "indexed candidate housing preserves the legacy fallback");
         c.Inventory.HousingUnits = 0;
         var dto = ObservationContract.Deserialize(ObservationContract.Serialize(a, c.Mandate));
-        Check(dto.Schema == 27 && dto.GrowthProspects.Length == a.GrowthProspects.Count &&
+        Check(dto.Schema == 28 && dto.GrowthProspects.Length == a.GrowthProspects.Count &&
             dto.GrowthProspects.Select(p => p.GrowthSupport).SequenceEqual(a.GrowthProspects.Select(p => p.GrowthSupport)), "RL DTO retains growth prospects");
 
         var crowded = Fixture(true); c = crowded.Camps[0];

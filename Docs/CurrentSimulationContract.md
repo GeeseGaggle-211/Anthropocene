@@ -1,5 +1,13 @@
 # Current simulation contract index
 
+## Kiln capital (#57)
+
+[KilnCapital.md](KilnCapital.md) defines optional fixed kiln capacity, Builder
+investment, useful Potter discovery and fuel-paid firing. Experimental profiles
+provide `Kilns`; absent settings keep older worlds unchanged. Observation schema
+28 adds owner-only usable capacity. Kiln-fired and ordinary Pots share the same
+storage target and inventory; #4's capacity and depreciation are unchanged.
+
 ## Neolithic subsistence claims and techniques (November 2026)
 
 The follow-up to [PR #53's request](https://github.com/GeeseGaggle-211/Anthropocene/pull/53#issuecomment-7247384206)
@@ -7,7 +15,7 @@ is defined in [NeolithicSubsistence.md](NeolithicSubsistence.md). The optional
 `Subsistence` block enables recognized fishing/pasture claims, carried home/common
 rights, proportional fish/grazing scarcity, observable deliberate overuse,
 Netmaking and Dairying. Annual-land-food and civic experimental profiles enable
-it; general opening and older saves leave it disabled. Observation schema **27**
+it; general opening and older saves leave it disabled. Observation schema **28**
 includes filtered claims, receipts, ordinary economy controls and effective mobile-camp spacing. Physical stocks,
 ownership, crop/wild/forage accounting and the authoritative turn boundary remain
 shared with the existing systems. This supersedes stable-ID priority only for
@@ -23,7 +31,7 @@ results, and records actual permission, crafting and scale evidence.
 [Camp growth mobility](CampGrowthMobility.md) adds an optional, fog-filtered
 two-step comparison of shared land, herd headroom, development and relocation
 costs. `Subsistence.GrowthAwareCampMobility` is opt-in, including in experimental
-profiles; absent saved switches retain the prior policy. Observation schema 27
+profiles; absent saved switches retain the prior policy. Observation schema 28
 exposes the same prospects to AI/RL. [Eight native playthroughs](CampGrowthMobilityValidation.md)
 show fewer immediate return trips but 19.37% less population across the three
 fresh pairs, with persistent clustering. This is an experimental decision model,
