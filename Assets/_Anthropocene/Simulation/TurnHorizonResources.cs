@@ -493,10 +493,12 @@ namespace Anthropocene.Simulation
             }
             // Preserve the pre-fishing path exactly when the feature is disabled:
             // only agricultural camps are visited and no fishing indexes are built.
+            var villageTiles = w.Config.Subsistence?.RelaxMobileCampSpacing == true
+                ? new HashSet<int>(w.Camps.Where(c => c.IsVillage && c.Population > 0).Select(c => c.Tile)) : null;
             if (!fishingEnabled)
             {
-                foreach (var camp in agriculturalCamps)
-                    CultivationEconomy.UpdateVillageAtBoundary(w, camp, record);
+                foreach (var camp in agriculturalCamps.OrderBy(c => c.Id))
+                    CultivationEconomy.UpdateVillageAtBoundary(w, camp, record, 0, 0, false, villageTiles);
             }
             else
             {
@@ -541,7 +543,7 @@ namespace Anthropocene.Simulation
                         report.FishingVillageMealSupport = mealSupport;
                     }
                     CultivationEconomy.UpdateVillageAtBoundary(w, camp, record,
-                        maturity, mealSupport, abandoningVillages.Contains(campId));
+                        maturity, mealSupport, abandoningVillages.Contains(campId), villageTiles);
                 }
             }
             LastMetrics.HorizonCommitMilliseconds = commitTimer.Elapsed.TotalMilliseconds;

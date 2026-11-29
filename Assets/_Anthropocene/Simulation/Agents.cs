@@ -279,7 +279,7 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 25;
+        public const int SchemaVersion = 26;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
@@ -304,7 +304,7 @@ namespace Anthropocene.Simulation
         public readonly IReadOnlyList<double> Experience;
         public readonly IReadOnlyList<TechnologyStatus> TechnologyStatuses;
         public readonly HexMap Map;
-        public readonly int MinimumCamp, MinimumCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
+        public readonly int MinimumCamp, MinimumCampSpacing, MobileCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
         public readonly double Inertia;
         // forValidation builds the view TurnPlanner.Prepare validates orders against (OrderRules.Validate): the same visible tiles,
         // own settlements and hunters, rivals, herds and scalars, but without what order rules never read: remembered tiles,
@@ -328,7 +328,7 @@ namespace Anthropocene.Simulation
             FishingEnabled = w.Config.NeolithicFishingEnabled && Watercraft;
             CivicGovernanceEnabled = CivicGovernance.Enabled(w.Config);
             SanitationEnabled = CivicGovernance.SanitationEnabled(w.Config);
-            WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
+            WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; MobileCampSpacing = Anthropocene.Simulation.SubsistenceClaims.MobileSpacing(w.Config); HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
             SupplyRange = w.Config.SupplyRange; SustainableHuntPopulation = w.Config.SustainableHuntPopulation;
             using (PhaseProfile.Scope("Tiles"))
                 Tiles = new ReadOnlyDictionary<int, TileObservation>(visible.OrderBy(n => n).ToDictionary(n => n, n => new TileObservation(w, w.Tiles[n], w.Rivers, index.Ecology(n))));

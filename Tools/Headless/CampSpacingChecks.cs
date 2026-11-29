@@ -36,8 +36,47 @@ internal static class CampSpacingChecks
 
     public static int Run()
     {
-        checks = 0; Config(); Pairs(); Chains(); Wrapping(); OrderIndependence(); Masks(); Hidden(); Policy(); Replay(); LocalEnumeration();
+        checks = 0; MobileRevision(); Config(); Pairs(); Chains(); Wrapping(); OrderIndependence(); Masks(); Hidden(); Policy(); Replay(); LocalEnumeration();
         Console.WriteLine("PASS: " + checks + " camp spacing assertions"); return checks;
+    }
+
+    private static void MobileRevision()
+    {
+        var w = World(new[] { 0, 1 }, 5, 9);
+        w.Config.Subsistence = new SubsistenceSettings { RelaxMobileCampSpacing = true };
+        var a = w.Camps[0]; var b = w.Camps[1]; b.IsVillage = true;
+        var p = CampPlacement.Resolve(w, new[] { Move(w, a, 8) });
+        Check(p.Destinations[a.Id] == At(w, 8), "mobile camp may end adjacent to village");
+        b.IsVillage = false;
+        p = CampPlacement.Resolve(w, new[] { Move(w, a, 8) });
+        Check(p.Destinations[a.Id] == At(w, 8), "mobile camp may end adjacent to camp");
+        p = CampPlacement.Resolve(w, new[] { Move(w, a, 9) });
+        Check(p.Destinations[a.Id] == a.Tile, "occupied tile still rejects mobile arrival");
+        p = CampPlacement.Resolve(w, new[] { Move(w, a, 7), Move(w, b, 7) });
+        Check(p.Destinations[a.Id] == At(w, 7) && p.Destinations[b.Id] == b.Tile, "same-tile tie remains canonical");
+        b.Player = a.Player; b.SocietyId = a.SocietyId; Ownership.Bind(w);
+        var obs = new AgentObservationBuilder().Build(w, a.Player);
+        Check(obs.MobileCampSpacing == 1 && obs.MinimumCampSpacing == 3 && ObservationDto.From(obs,a.Mandate).MobileCampSpacing == 1,
+            "observation separates mobile and village distances");
+        Check(!OrderRules.CampSpacingBlocked(obs,a.Id,a.Tile,At(w,8)) && OrderRules.CampSpacingBlocked(obs,a.Id,a.Tile,b.Tile),
+            "movement mask allows neighboring camp but rejects occupied tile");
+        w.Config.EconomicAllocation = EconomicAllocationStrategy.DemandControl;
+        w.Config.NeolithicFishingEnabled = w.Config.CorrectedAquaticSeasonalPressureEnabled = true;
+        foreach (var c in w.Camps) c.People.Technologies[(int)Technology.Watercraft] = true;
+        a.Tile = At(w,8); b.IsVillage = true;
+        var record = new TurnRecord(); var villages = new HashSet<int> { b.Tile };
+        CultivationEconomy.UpdateVillageAtBoundary(w,a,record,1,1,false,villages);
+        Check(!a.IsVillage && b.IsVillage, "qualified nearby camp cannot become a second village");
+        a.Tile = At(w,6);
+        CultivationEconomy.UpdateVillageAtBoundary(w,a,record,1,1,false,villages);
+        Check(a.IsVillage && villages.Contains(a.Tile), "promotion at village distance succeeds and updates shared index");
+        a.IsVillage = b.IsVillage = false; a.Tile = At(w,7); b.Tile = At(w,8); villages.Clear();
+        CultivationEconomy.UpdateVillageAtBoundary(w,a,record,1,1,false,villages);
+        CultivationEconomy.UpdateVillageAtBoundary(w,b,record,1,1,false,villages);
+        Check(a.IsVillage && !b.IsVillage, "simultaneous nearby qualifications promote only first canonical camp");
+        var loaded = SaveCodec.Load(SaveCodec.Save(w));
+        Check(loaded.Config.Subsistence.RelaxMobileCampSpacing && SubsistenceClaims.MobileSpacing(loaded.Config)==1,
+            "mobile spacing survives save/load");
     }
 
     private static void Config()

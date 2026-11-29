@@ -55,9 +55,9 @@ namespace Anthropocene.Simulation
         // this observation can see (own camps and visible foreign camps); unseen camps are enforced only by resolution.
         public static bool CampSpacingBlocked(AgentObservation o, int camp, int origin, int destination)
         {
-            if (destination == origin || o.MinimumCampSpacing <= 1) return false;
-            foreach (var other in o.Settlements) if (other.Id != camp && o.Map.Distance(destination, other.Tile) < o.MinimumCampSpacing) return true;
-            foreach (var rival in o.Rivals) if (o.Map.Distance(destination, rival.Tile) < o.MinimumCampSpacing) return true;
+            if (destination == origin) return false;
+            foreach (var other in o.Settlements) if (other.Id != camp && o.Map.Distance(destination, other.Tile) < o.MobileCampSpacing) return true;
+            foreach (var rival in o.Rivals) if (o.Map.Distance(destination, rival.Tile) < o.MobileCampSpacing) return true;
             return false;
         }
         private static bool Enter(AgentObservation o, int n, bool hunter) => o.Tiles.TryGetValue(n, out var t) && t.ElevationLevel < 10 && (t.Land || hunter && o.Watercraft && t.Terrain == Terrain.Shallows);

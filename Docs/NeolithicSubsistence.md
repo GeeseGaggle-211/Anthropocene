@@ -5,7 +5,7 @@ Implementation on PR #53 (`035e159`), following its 28 November request.
 The subsequent [native playthrough audit](NeolithicSubsistencePlaythrough.md)
 measures five matched worlds over 2,000 years. It finds organic technique use,
 a native Netmaking labor-efficiency regression and no reachable visitor grazing
-under current settlement/forage radii. Its findings qualify the controlled
+under the original settlement/forage radii. The [revision playthroughs](NeolithicSubsistenceRevision.md) test the subsequent camp-spacing, crew-attribution and crafting changes. These findings qualify the controlled
 fixtures below. The two experimental presets now enable resident Fishing and
 its corrected aquatic-pressure prerequisite; general-opening defaults stay off.
 
@@ -172,3 +172,40 @@ old behavior, and general-opening defaults are unchanged. Experimental presets
 enable the feature. Observation schema 25 exposes visible recognition and only
 owned or observed receipts, never internal rights balances or hidden foreign
 herd ownership.
+
+### Camp proximity and witnessed fishing revision (PR54)
+
+The revised experimental profiles permit mobile camps on any unoccupied land
+site, including next to a village. Villages retain `MinimumCampSpacing` (three).
+Relocation abandons village status, so placement and movement masks use the
+mobile distance. Village promotion is a Close decision: an indexed set of
+existing villages plus earlier promotions in camp-ID order blocks promotion
+inside the village distance. Existing village status is not revoked. Fission
+founds mobile camps and uses the same mobile spacing, including simultaneous
+proposals. No extra sub-turn clock or ecological integration is introduced.
+
+Authoritative state remains camp position/status and saved settings. The three
+revision switches default false when absent, preserving old saves and allowing
+matched native continuations. New experimental profiles enable them. Placement
+and promotion use sparse tile occupancy and bounded map neighborhoods: O(C R²)
+for camps C and configured radius R, with canonical conflict handling; no work
+scales with population or turn duration. The existing movement observation gains
+the effective mobile distance (schema 26), so AI/RL masks match the resolver.
+
+A fishing party on a tile visible to the claimant identifies its source
+settlement through its actual catch receipt. The claimant need not also see its
+home. Zero-catch attempts, hidden grounds, foreign requested/authorized amounts,
+and private herd ownership remain hidden. Detection creates the existing bounded
+grievance; it does not itself add sanctions or change resource ownership.
+Validation covers movement, fission, promotion, visibility/redaction, recipe
+conservation and save replay, followed by matched native AI playthroughs with
+separate spacing, detection and crafting arms and the combined revision.
+
+`EfficientNetCrafting` retains weaving and shared tool coverage, but changes a
+unit's recipe from 0.5 to 0.25 fiber-equivalents, one to half a unit each of Stone
+and Wood, and 1.0 to 1.25 times the ordinary fishing-gear craft rate. These are
+multipliers on the existing configured rates; fiber still consumes typed plant
+input. The forecast reads the recipe's actual plant requirement, so reserve and
+manufacturing accounting use the same debit as production. Equipped catch and
+net wear are unchanged. Civic circumscription uses the effective mobile spacing
+when evaluating legally available exit sites.

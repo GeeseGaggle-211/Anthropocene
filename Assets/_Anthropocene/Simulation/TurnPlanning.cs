@@ -86,7 +86,7 @@ namespace Anthropocene.Simulation
             // destinations: of two camps closer than the spacing where at least
             // one moved, a stayer wins, then the lower ID keeps its move.
             // Pre-existing sub-spacing pairs may stay; only movers are rolled back.
-            int spacing = world.Config.MinimumCampSpacing;
+            int spacing = SubsistenceClaims.MobileSpacing(world.Config);
             var camps = world.Camps.OrderBy(c => c.Id).ToArray();
             // Spacing conflicts are local: a pair can conflict only when its destinations lie within spacing - 1 hexes.
             // Each sweep visits the rows in camp-ID order and, within a row, its later camps in ID order, exactly as the

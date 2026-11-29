@@ -1,5 +1,9 @@
 # Native subsistence playthroughs — 29 November 2026
 
+The results below describe the original PR54 rules. The follow-up
+[revision playthroughs](NeolithicSubsistenceRevision.md) test relaxed mobile-camp
+spacing, visible-crew attribution and the more efficient net chain.
+
 These are full **AI → validated Prepare → Resolve playthroughs**, not analytical
 parameter sweeps or fixed-workforce fixtures. They demonstrate organic discovery
 and use of both techniques, but do **not** establish that every feature currently

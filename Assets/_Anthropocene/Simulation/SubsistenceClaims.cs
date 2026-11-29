@@ -8,6 +8,8 @@ namespace Anthropocene.Simulation
     public sealed class SubsistenceSettings
     {
         public bool ClaimsEnabled = true, NetmakingEnabled = true, DairyingEnabled = true;
+        // Optional revision switches: absent saved fields retain the original rules.
+        [System.Runtime.Serialization.OptionalField] public bool RelaxMobileCampSpacing, IdentifyVisibleFishingCrews, EfficientNetCrafting;
         public double NetHarvestMultiplier = 1.5, NetFiber = .5;
         public double DairyFoodMultiplier = 1.5, MilkingLaborShare = .2, DairyForageMultiplier = 1.15;
         public void Validate()
@@ -57,6 +59,8 @@ namespace Anthropocene.Simulation
     }
     public static class SubsistenceClaims
     {
+        public static int MobileSpacing(SimulationConfig config) => config.Subsistence?.RelaxMobileCampSpacing == true
+            ? 1 : Math.Max(1, config.MinimumCampSpacing);
         public static bool Enabled(WorldState w) => w?.Config.Subsistence?.ClaimsEnabled == true;
         private static double Stock(EcologyView v, SubsistenceResource r) => Math.Max(0, r == SubsistenceResource.Fish ? v.Food : v.PotentialFood);
         private static double Amount(Demand d, SubsistenceResource r) => r == SubsistenceResource.Fish ? d.Food : d.PotentialFood;
@@ -193,7 +197,10 @@ namespace Anthropocene.Simulation
                         entry.Overuse = actor != claim.Camp && Policy(visitor).Overuse(resource);
                         if (!batch.Visible.TryGetValue(claim.Camp, out var visible))
                             batch.Visible[claim.Camp] = visible = sight.VisibleCached(camps[claim.Camp].Player);
-                        entry.Detected = visible.Contains(d.Tile) && visible.Contains(visitor.Tile);
+                        // Actual fish harvest identifies the visible party across resident,
+                        // hunter and passive paths. Positive realization is checked at Commit.
+                        entry.Detected = visible.Contains(d.Tile) && (visible.Contains(visitor.Tile) ||
+                            w.Config.Subsistence.IdentifyVisibleFishingCrews && resource == SubsistenceResource.Fish);
                     }
                     batch.Entries.Add(entry);
                 }
@@ -329,7 +336,7 @@ namespace Anthropocene.Simulation
                 if (e.Camp < 0) continue;
                 var r = new SubsistenceReceipt { Tile = e.Demand.Tile, Claimant = e.Claim?.Camp ?? -1,
                     Visitor = e.Camp, Resource = resource, Requested = e.Requested, Authorized = e.Authorized, Realized = realized,
-                    Excess = e.Overuse ? Math.Max(0, realized - e.Authorized) : 0, Detected = e.Detected };
+                    Excess = e.Overuse ? Math.Max(0, realized - e.Authorized) : 0, Detected = e.Detected && realized > 1e-8 };
                 record.SubsistenceReceipts.Add(r);
                 if (r.Excess > 1e-8 && r.Detected)
                 {

@@ -9,8 +9,10 @@ elapsed-day clock; they do not duplicate physical stocks. Missing settings keep
 older saves on the previous mechanics. Fingerprints include claims in canonical
 order, and normal world invariants reject invalid ranges, duplicate recognition,
 nonfinite or unbacked credits. No geography regeneration or new save envelope is
-needed. Observation schema 25 is a separate interface revision; private credits
-are not serialized into player observations. See [NeolithicSubsistence.md](NeolithicSubsistence.md).
+needed. The optional subsistence revision flags (`RelaxMobileCampSpacing`,
+`IdentifyVisibleFishingCrews`, `EfficientNetCrafting`) load false when absent.
+Observation schema 26 is a separate interface revision; private credits
+are not serialized into player observations. The effective mobile spacing is public. See [NeolithicSubsistence.md](NeolithicSubsistence.md).
 
 `SaveCodec` serializes a committed turn boundary, including authoritative
 geography, ecology, ownership, infrastructure and retained history. Saving does

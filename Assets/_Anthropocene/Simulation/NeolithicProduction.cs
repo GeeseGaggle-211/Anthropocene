@@ -350,8 +350,9 @@ namespace Anthropocene.Simulation
             }
             if (config.NeolithicFishingEnabled)
             {
+                bool efficientNets = config.Subsistence?.NetmakingEnabled == true && config.Subsistence.EfficientNetCrafting;
                 recipes = recipes.Concat(new[] {
-                    new CraftRecipe { Good = CraftGood.FishingTools, Specialist = config.Subsistence?.NetmakingEnabled == true ? WorkforceRoles.Weaver : WorkforceRoles.Carpenter, Track = config.Subsistence?.NetmakingEnabled == true ? NeolithicTech.Weaving : NeolithicTech.Carpentry, Rate = n.FarmToolsOutput, PlantFood = config.Subsistence?.NetmakingEnabled == true ? config.Subsistence.NetFiber * n.PlantFoodPerFabricUnit : 0, Stone = 1, Wood = 1, Equipment = true, FishingOnly = true }
+                    new CraftRecipe { Good = CraftGood.FishingTools, Specialist = config.Subsistence?.NetmakingEnabled == true ? WorkforceRoles.Weaver : WorkforceRoles.Carpenter, Track = config.Subsistence?.NetmakingEnabled == true ? NeolithicTech.Weaving : NeolithicTech.Carpentry, Rate = n.FarmToolsOutput * (efficientNets ? 1.25 : 1), PlantFood = config.Subsistence?.NetmakingEnabled == true ? config.Subsistence.NetFiber * n.PlantFoodPerFabricUnit * (efficientNets ? .5 : 1) : 0, Stone = efficientNets ? .5 : 1, Wood = efficientNets ? .5 : 1, Equipment = true, FishingOnly = true }
                 }).ToArray();
             }
             if (CivicGovernance.Enabled(config))
@@ -908,10 +909,11 @@ namespace Anthropocene.Simulation
             var result = new ManufacturingFoodPlan();
             if (!CultivationEconomy.EconomyEnabled(w, c) || c.Population <= 0) return result;
             var coverage = new ToolCoverageBudget(w, c, intervals);
-            var planned = MaterialEconomy.Forecast(w, c, Recipes(w.Config), intervals, years, coverage.Remaining, true, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, plantFoodBudget, animalFoodBudget, null, order);
+            var recipes = Recipes(w.Config);
+            var planned = MaterialEconomy.Forecast(w, c, recipes, intervals, years, coverage.Remaining, true, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, plantFoodBudget, animalFoodBudget, null, order);
             result.PlantFood = planned[CraftGood.Cloth] * w.Config.Neolithic.PlantFoodPerFabricUnit;
             if (w.Config.Subsistence?.NetmakingEnabled == true && planned.TryGetValue(CraftGood.FishingTools, out double fishingGear))
-                result.PlantFood += fishingGear * w.Config.Subsistence.NetFiber * w.Config.Neolithic.PlantFoodPerFabricUnit;
+                result.PlantFood += fishingGear * recipes.Single(r => r.Good == CraftGood.FishingTools).PlantFood;
             result.AnimalFood = planned[CraftGood.AnimalFabric];
             return result;
         }

@@ -233,7 +233,7 @@ namespace Anthropocene.Simulation
         // retains its original footprint threshold; a Fishing village needs
         // both mature worked grounds and enough realized catch to support meals.
         internal static void UpdateVillageAtBoundary(WorldState w, Camp camp, TurnRecord record,
-            double fishingMaturity, double fishingMealSupport, bool departing)
+            double fishingMaturity, double fishingMealSupport, bool departing, HashSet<int> villageTiles = null)
         {
             bool agriculture = Enabled(camp);
             bool fishing = NeolithicCapabilities.FeatureFishingEnabled(w, camp);
@@ -256,6 +256,13 @@ namespace Anthropocene.Simulation
             }
             if (!camp.IsVillage)
             {
+                if (w.Config.Subsistence?.RelaxMobileCampSpacing == true)
+                {
+                    // One shared index in normal resolution; direct callers retain a pure fallback.
+                    villageTiles = villageTiles ?? new HashSet<int>(w.Camps.Where(c => c.IsVillage && c.Population > 0).Select(c => c.Tile));
+                    if (w.Map.Radius(camp.Tile, Math.Max(0, w.Config.MinimumCampSpacing - 1)).Any(villageTiles.Contains)) return;
+                    villageTiles.Add(camp.Tile);
+                }
                 camp.IsVillage = true;
                 camp.VillageTurns = 0;
                 string reason = agriculturalQualification

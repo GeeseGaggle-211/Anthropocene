@@ -1,5 +1,24 @@
 # Validation - September 25, 2026
 
+## Camp proximity, fishing attribution and net-chain revision — 29 November 2026
+
+[The revised native audit](NeolithicSubsistenceRevision.md) records 37 additional
+AI → Prepare → Resolve playthroughs (8,784 turns), with zero rejected orders,
+invariants, pure observation/planning and exact saved continuation. Camps can
+neighbor camps/villages, while village promotion retains three-tile spacing.
+Actual visitor grazing reaches 144,858 units in the five-world combined histories;
+combined population falls 5.14% to 442,401. Visible actual fishing-party harvest
+now identifies resident, hunter and passive paths: all 15,624 units of excess in
+the matched detection test become attributed without changing physical outcomes.
+Five 201-year continuations of a naturally established grazing encounter show
+closed access blocking all visitor forage, and an explicit closed-policy breach
+producing 16,463 units of harvest and observed pasture grievance. Native net
+production uses half the inputs and 20% less craft labor per unit, but the wider
+supply chain still does not realize its theoretical Fisher labor saving.
+Twenty relevant suites pass 57,452 assertions; Unity UI remains untested here.
+The older results below describe the prior rules and remain historical evidence.
+
+
 ## Native subsistence playthroughs — 29 November 2026
 
 [The native audit](NeolithicSubsistencePlaythrough.md) completes 38 matched

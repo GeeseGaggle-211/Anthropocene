@@ -19,7 +19,7 @@ internal static class SubsistencePlaythrough
     {
         var ai = AiPlanning.Decide(w);
         var orders = ai.Orders.ToDictionary(p => p.Key, p => p.Value.ToList());
-        if (arm == "open" || arm == "closed" || arm == "reserved" || arm == "overuse")
+        if (arm == "open" || arm == "closed" || arm == "reserved" || arm == "overuse" || arm == "closed-overuse")
             foreach (var c in w.Camps.Where(c => c.Population > 0 && (CultivationEconomy.Enabled(c) || CultivationEconomy.HusbandryEnabled(c) || FishingEconomy.FeatureEnabled(w, c))))
             {
                 if (!orders.TryGetValue(c.Player, out var playerOrders)) orders[c.Player] = playerOrders = new List<Order>();
@@ -33,9 +33,9 @@ internal static class SubsistencePlaythrough
                 // reservations (which may exceed a shrunken resident cohort).
                 intent.Assignments.Clear(); intent.Labor = null;
                 intent.AutomationTurns = -1;
-                intent.Subsistence = new SubsistencePolicy { FishHomePercent = arm == "open" ? 0 : arm == "closed" ? 100 : 70,
-                    PastureHomePercent = arm == "open" ? 0 : arm == "closed" ? 100 : 70,
-                    OveruseFish = arm == "overuse", OverusePasture = arm == "overuse" };
+                intent.Subsistence = new SubsistencePolicy { FishHomePercent = arm == "open" ? 0 : (arm == "closed" || arm == "closed-overuse") ? 100 : 70,
+                    PastureHomePercent = arm == "open" ? 0 : (arm == "closed" || arm == "closed-overuse") ? 100 : 70,
+                    OveruseFish = arm == "overuse" || arm == "closed-overuse", OverusePasture = arm == "overuse" || arm == "closed-overuse" };
                 playerOrders.RemoveAll(o => o.Entity == c.Id && !TurnPlanner.IsPolicyOrder(o.Kind));
                 playerOrders.Add(new Order(OrderKind.Economy, c.Id) { Economy = intent });
             }
@@ -56,6 +56,9 @@ internal static class SubsistencePlaythrough
             landBiomass = w.Tiles.Where(t => t.TraversableLand).Sum(t => LazyEcology.ProjectEcology(w, t.Id, w.Days).PotentialFood),
             claimedFish = claims.Where(c => c.Resource == SubsistenceResource.Fish).Sum(c => sites[c.Tile].Food),
             claimedPasture = claims.Where(c => c.Resource == SubsistenceResource.Pasture).Sum(c => sites[c.Tile].PotentialFood),
+            mobileCamps = w.Camps.Count(c => !c.IsVillage && c.Population > 0),
+            closeCampPairs = w.Camps.Where(c => c.Population > 0).Sum(c => w.Camps.Count(d => d.Population > 0 && d.Id > c.Id && w.Map.Distance(c.Tile,d.Tile) < w.Config.MinimumCampSpacing)),
+            closeVillagePairs = w.Camps.Where(c => c.IsVillage && c.Population > 0).Sum(c => w.Camps.Count(d => d.IsVillage && d.Population > 0 && d.Id > c.Id && w.Map.Distance(c.Tile,d.Tile) < w.Config.MinimumCampSpacing)),
             grievances = w.Camps.Sum(c => c.SubsistenceGrievances?.Sum(g => g.Amount) ?? 0),
             camps = w.Camps.Where(c => c.Population > 0).OrderBy(c => c.Id).Select(c => {
                 var herd = index.CampHerds(c.Id);
@@ -84,25 +87,35 @@ internal static class SubsistencePlaythrough
         string output=Arg("--output","TestResults/SubsistenceNative"); Directory.CreateDirectory(output);
         string baseline=Arg("--baseline","TestResults/SubsistenceNative/checkpoints"); Directory.CreateDirectory(baseline);
         int[] seeds=Arg("--seeds","11,23,47,101,1729").Split(',').Select(int.Parse).ToArray();
+        string startFile=Arg("--start",null);
+        if(startFile!=null && seeds.Length!=1) throw new ArgumentException("A saved encounter requires exactly one seed");
+        bool policyTechniques=args.Contains("--policy-techniques");
+        string revision=Arg("--revision","original");
+        if(!new[]{"original","spacing","detection","nets","revised"}.Contains(revision)) throw new ArgumentException("Unknown revision");
         string[] arms=Arg("--arms","prior,fishing,claims,net,dairy,full").Split(',');
+        ResolutionMetrics.CaptureCraftWorkDiagnostics = args.Contains("--craft-diagnostics");
         double years=double.Parse(Arg("--years","2000"),System.Globalization.CultureInfo.InvariantCulture);
-        if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
+        if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
-            method="Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,policyTechniques,createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+            method=(startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
-            byte[] checkpoint=Program.Checkpoint(seed,600,baseline,96,48,4);
+            byte[] checkpoint=startFile==null ? Program.Checkpoint(seed,600,baseline,96,48,4) : File.ReadAllBytes(startFile);
             foreach(string arm in arms)
             {
                 var w=SaveCodec.Load(checkpoint);
+                if(startFile!=null && w.Seed!=seed) throw new ArgumentException("Saved encounter seed does not match");
                 var profile=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
                 w.Config.Civic=profile.Civic; w.Config.Civic.StratificationFeedbackStrength=.2; w.Config.Civic.CooperativeInstitutionsEnabled=true;
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";
                 w.Config.Subsistence=arm=="prior"||arm=="fishing" ? null : new SubsistenceSettings {
-                    ClaimsEnabled=true,NetmakingEnabled=arm=="net"||arm=="full",DairyingEnabled=arm=="dairy"||arm=="full" };
+                    RelaxMobileCampSpacing=revision=="spacing"||revision=="revised",
+                    IdentifyVisibleFishingCrews=revision=="detection"||revision=="revised",
+                    EfficientNetCrafting=revision=="nets"||revision=="revised",
+                    ClaimsEnabled=true,NetmakingEnabled=policyTechniques||arm=="net"||arm=="full",DairyingEnabled=policyTechniques||arm=="dairy"||arm=="full" };
                 w.Config.Validate();
                 double start=w.Days,next=0; int turns=0; var timer=Stopwatch.StartNew();
                 var totals=new Dictionary<string,double>(); var first=new Dictionary<string,double>();
@@ -121,6 +134,12 @@ internal static class SubsistencePlaythrough
                     var openingDairy=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Dairying)).Select(c=>c.Id).ToHashSet();
                     double fishers=grounds.Sum(g=>g.AssignedFisherYears),covered=grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears);
                     var r=new TurnResolver().Resolve(w,prepared); turns++;
+                    if(w.Config.Subsistence?.RelaxMobileCampSpacing == true)
+                    {
+                        var villageTiles = w.Camps.Where(c=>c.IsVillage && c.Population>0).Select(c=>c.Tile).ToHashSet();
+                        if(w.Camps.Select(c=>c.Tile).Distinct().Count()!=w.Camps.Count || villageTiles.Any(t=>w.Map.Radius(t,w.Config.MinimumCampSpacing-1).Any(n=>n!=t && villageTiles.Contains(n))))
+                            throw new Exception("Camp occupancy or village spacing violated");
+                    }
                     var flows=r.SubsistenceReceipts ?? new List<SubsistenceReceipt>();
                     var stats=new Dictionary<string,double> {
                         ["residentFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest").Sum(t=>t.Food),
@@ -154,6 +173,7 @@ internal static class SubsistencePlaythrough
                             (c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id))).Select(c=>new {c.Id,c.SocietyId,
                                 net=c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id),
                                 dairy=c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id)}),
+                        craftLimits=r.ProductionLimits.Where(p=>p.Good==CraftGood.FishingTools).Select(p=>new {p.Camp,p.Role,p.Requested,p.LaborToolLimit,p.MaterialLimit,p.FoodLimit,p.DependencyLimit,p.StorageLimit,p.OpeningStone,p.OpeningWood,p.OpeningPlantFood}),
                         managed=r.ManagedHerds,flows,gear=r.Production.Where(p=>p.Good==CraftGood.FishingTools),
                         fish=prepared.FishingPlans.Values.Select(p=>new {p.CampId,p.FisherCount,net=openingNet.Contains(p.CampId),
                             realized=r.Transfers.Where(t=>t.Entity==p.CampId&&t.Kind=="FisheryHarvest").Sum(t=>t.Food),
@@ -166,7 +186,7 @@ internal static class SubsistencePlaythrough
                 byte[] final=SaveCodec.Save(w);File.WriteAllBytes(Path.Combine(output,$"seed-{seed}-{arm}-final.anthro"),final);
                 var loaded=SaveCodec.Load(final);new TurnResolver().Resolve(w,Prepare(w,arm));new TurnResolver().Resolve(loaded,Prepare(loaded,arm));
                 if(SaveCodec.Fingerprint(w)!=SaveCodec.Fingerprint(loaded))throw new Exception("Save continuation diverged");
-                File.WriteAllText(Path.Combine(output,$"seed-{seed}-{arm}-result.json"),JsonSerializer.Serialize(new {seed,arm,turns,checkpointSha256=Hash(checkpoint),finalSha256=Hash(final),first,totals,endpoint,censusPure=true,saveContinuation=true,seconds=timer.Elapsed.TotalSeconds},J));
+                File.WriteAllText(Path.Combine(output,$"seed-{seed}-{arm}-result.json"),JsonSerializer.Serialize(new {seed,arm,revision,turns,checkpointSha256=Hash(checkpoint),finalSha256=Hash(final),first,totals,endpoint,censusPure=true,saveContinuation=true,seconds=timer.Elapsed.TotalSeconds},J));
                 Console.WriteLine($"PASS seed={seed} arm={arm} turns={turns} seconds={timer.Elapsed.TotalSeconds:F1}");
             }
         }

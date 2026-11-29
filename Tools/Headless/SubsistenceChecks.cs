@@ -127,6 +127,79 @@ internal static class SubsistenceChecks
             Check(SaveCodec.Fingerprint(w) == fp, "observation is pure");
         }
     }
+    private static void RevisedDetection()
+    {
+        foreach(bool fish in new[]{true,false})
+        {
+            var w=Fixture(fish); w.Config.Subsistence.IdentifyVisibleFishingCrews=true;
+            w.Camps[1].Tile=w.Map.At(0,0);
+            w.Camps[1].SubsistencePolicy=new SubsistencePolicy {OveruseFish=true,OverusePasture=true};
+            var r=Harvest(w,Requests(w,fish));
+            Check(r.SubsistenceReceipts.Single(x=>x.Visitor==2).Detected==fish,
+                "visible resident fishing crew identifies source; private herd owner remains hidden");
+            var observed=SubsistenceClaims.ObserveReceipts(w,0).Where(x=>x.Visitor==2).ToArray();
+            Check(fish ? observed.Length==1 && observed[0].Requested==0 && observed[0].Authorized==0 && observed[0].Excess>0 : observed.Length==0,
+                "witnessed actual catch exposes no private request or herd association");
+            if(fish) Check(w.Camps[0].SubsistenceGrievances.Single(g=>g.Visitor==2).Amount>0,"witnessed violation creates grievance");
+        }
+        foreach(string kind in new[]{"Camp","Fishing","Foraging"})
+        {
+            var w=Fixture(true);w.Config.Subsistence.IdentifyVisibleFishingCrews=true;
+            var visitor=w.Camps[1];visitor.Tile=w.Map.At(0,0);
+            visitor.SubsistencePolicy=new SubsistencePolicy{OveruseFish=true};
+            var requests=Requests(w,true);
+            var demand=requests.Single(d=>d.Entity==visitor.Id);demand.Kind=kind;
+            if(kind!="Camp")
+            {
+                var hunter=new Hunter{Id=710,SourceCamp=visitor.Id,Tile=Site(w),Population=10,Player=visitor.Player,SocietyId=visitor.SocietyId};
+                w.Hunters.Add(hunter);demand.Entity=hunter.Id;
+            }
+            var observed=Harvest(w,requests).SubsistenceReceipts.Single(x=>x.Visitor==visitor.Id);
+            Check(observed.Detected && observed.Excess>0,"visible actual fishing identifies the party across "+kind);
+            Check(SubsistenceClaims.ObserveReceipts(w,0).Single(x=>x.Visitor==visitor.Id).Requested==0,"party attribution keeps intent private for "+kind);
+        }
+        var closed=Fixture(true,100);closed.Config.Subsistence.IdentifyVisibleFishingCrews=true;
+        closed.Camps[1].Tile=closed.Map.At(0,0);
+        var none=Harvest(closed,Requests(closed,true));
+        Check(none.SubsistenceReceipts.All(x=>!x.Detected),"zero-catch requests do not reveal visiting crews");
+        Check(!SubsistenceClaims.ObserveReceipts(closed,0).Any(x=>x.Visitor==2),"claimant cannot see hidden zero-output intent");
+        var hidden=Fixture(true);hidden.Config.Subsistence.IdentifyVisibleFishingCrews=true;
+        int site=Site(hidden), far=hidden.Map.Radius(hidden.Camps[0].Tile,3).First(t=>hidden.Map.Distance(t,hidden.Camps[0].Tile)==3);
+        var source=hidden.Tiles[site]; var destination=hidden.Tiles[far];
+        destination.Terrain=source.Terrain;destination.ElevationLevel=source.ElevationLevel;
+        destination.WaterBody=source.WaterBody;destination.Food=destination.PotentialFood=100;
+        for(int k=0;k<4;k++) destination.Seasons[k]=source.Seasons[k];
+        source.Food=source.PotentialFood=0;
+        hidden.Camps[0].LastSelectedFishingGrounds=new List<int>{far};
+        hidden.Camps[1].SubsistencePolicy=new SubsistencePolicy{OveruseFish=true};
+        var unseen=Harvest(hidden,Requests(hidden,true));
+        Check(unseen.SubsistenceReceipts.Any(x=>x.Visitor==2 && x.Claimant==1 && x.Realized>0),"hidden-ground privacy check includes actual claimed catch");
+        Check(unseen.SubsistenceReceipts.Where(x=>x.Visitor==2).All(x=>!x.Detected),"fishing outside claimant vision stays unobserved");
+    }
+    private static void EfficientNets()
+    {
+        var w=Fixture(true);var c=w.Camps[0];
+        var original=NeolithicProduction.Recipes(w.Config).Single(r=>r.Good==CraftGood.FishingTools);
+        w.Config.Subsistence.EfficientNetCrafting=true;
+        var net=NeolithicProduction.Recipes(w.Config).Single(r=>r.Good==CraftGood.FishingTools);
+        Near(net.PlantFood,original.PlantFood*.5,"revised net uses half the fiber");
+        Near(net.Stone,original.Stone*.5,"revised net uses half the stone");
+        Near(net.Wood,original.Wood*.5,"revised net uses half the wood");
+        Near(net.Rate,original.Rate*1.25,"revised net is 25 percent faster to weave");
+        c.Inventory.Wood=c.Inventory.Stone=c.Inventory.Tools=100;c.PlantFood=100;c.Inventory.FishingTools=0;
+        var record=new TurnRecord();double equipment=100;
+        NeolithicProduction.Produce(w,c,net,WorkforceRoles.Weaver,100,1,4,ref equipment,record,new ToolCoverageBudget(w,c,1));
+        Near(record.Production.Sum(r=>r.Output),4,"actual revised net production meets demand");
+        Near(100-c.PlantFood,4*net.PlantFood,"actual revised fiber debit matches recipe");
+        Near(100-c.Inventory.Stone,4*net.Stone,"actual revised stone debit matches recipe");
+        Near(100-c.Inventory.Wood,4*net.Wood,"actual revised wood debit matches recipe");
+        var loaded=SaveCodec.Load(SaveCodec.Save(w));
+        Check(loaded.Config.Subsistence.EfficientNetCrafting,"crafting switch persists");
+        w.Config.Subsistence.NetmakingEnabled=false;
+        var plain=NeolithicProduction.Recipes(w.Config).Single(r=>r.Good==CraftGood.FishingTools);
+        Near(plain.PlantFood,0,"ordinary fishing gear retains original recipe");Near(plain.Wood,1,"ordinary gear gets no net material discount");
+    }
+
     private static void Technologies()
     {
         var w = Fixture(true); var c = w.Camps[0];
@@ -432,7 +505,7 @@ internal static class SubsistenceChecks
     }
     public static int Run()
     {
-        checks = 0; Rights(); SharedTerritory(); RenewingRights(); SharedFishingPaths(); Technologies(); Replay(); DairyTarget();
+        checks = 0; RevisedDetection(); EfficientNets(); Rights(); SharedTerritory(); RenewingRights(); SharedFishingPaths(); Technologies(); Replay(); DairyTarget();
         Console.WriteLine("PASS: " + checks + " subsistence assertions"); return checks;
     }
 }

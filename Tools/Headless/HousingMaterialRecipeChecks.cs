@@ -254,12 +254,12 @@ internal static class HousingMaterialRecipeChecks
         var observed = new AgentObservationBuilder().Build(w, own.Player);
         string json = ObservationContract.Serialize(observed, own.People.Mandate);
         var dto = ObservationContract.Deserialize(json);
-        Check(AgentObservation.SchemaVersion == 25 && dto.Schema == 25, "observation schema is 23");
+        Check(AgentObservation.SchemaVersion == 26 && dto.Schema == 26, "observation schema is 26");
         Near(dto.Settlements.Single(s => s.Id == own.Id).HousingMaterial, 2.75, "owned Housing Material stock is exposed");
         Check(dto.Settlements.All(s => s.Id != rival.Id) && !json.Contains("6543.5"), "foreign Housing Material stays private");
         Near(observed.Settlements.Single(s => s.Id == own.Id).HousingMaterial, 2.75, "the in-process observation exposes the same stock");
         Check(SaveCodec.Fingerprint(w) == before, "building the observation leaves state unchanged");
-        Check(!ObservationContract.Serialize(observed, own.People.Mandate).Replace("\"Schema\":25", "").Contains("\"Schema\":15"), "no schema 15 remains");
+        Check(!ObservationContract.Serialize(observed, own.People.Mandate).Replace("\"Schema\":26", "").Contains("\"Schema\":15"), "no schema 15 remains");
     }
 
     private static string RunChain(PhaseExecution execution, bool reverse)
