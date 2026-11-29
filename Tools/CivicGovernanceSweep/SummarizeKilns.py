@@ -8,7 +8,7 @@ p = argparse.ArgumentParser()
 p.add_argument("root", type=Path)
 p.add_argument("output", type=Path)
 a = p.parse_args()
-rows, runs = [], []
+rows, runs, camps = [], [], []
 for seed in (11, 47, 1729):
     checkpoint = None
     for directory, arm, enabled in (("control", "control", "0"), ("final-kiln", "kiln", "1")):
@@ -36,13 +36,19 @@ for seed in (11, 47, 1729):
                    starvationDeaths=t["starvationDeaths"], prepareSeconds=d["prepareSeconds"],
                    resolveSeconds=d["resolveSeconds"], peakWorkingSetBytes=d["peakWorkingSetBytes"])
         rows.append(row)
+        camps.extend(dict(seed=seed, arm=arm, **c) for c in e.pop("camps"))
         runs.append(dict(arm=arm, manifest=manifest, result=d))
 a.output.parent.mkdir(parents=True, exist_ok=True)
 with a.output.with_suffix(".csv").open("w", newline="") as f:
-    w = csv.DictWriter(f, fieldnames=rows[0].keys())
+    w = csv.DictWriter(f, fieldnames=rows[0].keys(), lineterminator="\n")
     w.writeheader()
     w.writerows(rows)
+census = a.output.with_name(a.output.name + "-camps").with_suffix(".csv")
+with census.open("w", newline="") as f:
+    w = csv.DictWriter(f, fieldnames=camps[0].keys(), lineterminator="\n")
+    w.writeheader()
+    w.writerows(camps)
 a.output.with_suffix(".json").write_text(json.dumps(dict(
     baseline="44eac4129c39964bdac4f7f88c619762bae57442",
-    implementation="a6fd2db", rows=rows, runs=runs), indent=2) + "\n")
+    implementation="a6fd2db", censusFile=census.name, rows=rows, runs=runs), indent=2) + "\n")
 print(json.dumps(rows, indent=2))

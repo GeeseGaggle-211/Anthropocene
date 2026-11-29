@@ -22,8 +22,10 @@ The final candidates include the manual-workforce fallback correction: an
 installed kiln cannot reserve all ordinary pot demand when no Potter is staffed.
 Earlier exploratory candidate runs are excluded from the reported pairs. The
 control simulation is unchanged by that correction. Binary hashes, checkpoint
-hashes, complete endpoint censuses and accumulated production receipts accompany
-the [machine-readable results](Experiments/KilnCapital80-20261129.json).
+hashes and accumulated production receipts accompany the
+[machine-readable results](Experiments/KilnCapital80-20261129.json); the
+[complete endpoint census](Experiments/KilnCapital80-20261129-camps.csv) retains
+every camp's population, technology, capacity and production-related state.
 
 Native histories are useful for adoption and economy behavior, but populations,
 herds, targets and staffing diverge. Their aggregate ratios are not fixed-output
