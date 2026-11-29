@@ -320,6 +320,12 @@ namespace Anthropocene.Simulation
             IrrigationOverlay? IrrigationOverlayAt(int id)
                 => irrigation.Fields.TryGetValue(id, out var overlay) ? overlay : (IrrigationOverlay?)null;
 
+            var access = SubsistenceClaims.Prepare(w, claims, horizon.StartDays, horizon.Days,
+                (tile, requested) => EcologicalPressure.Integrate(w, tile, requested, horizon.StartDays, horizon.Days,
+                    averageCapital.TryGetValue(tile, out double avg) ? avg : (double?)null,
+                    endingCapital.TryGetValue(tile, out double ending) ? ending : (double?)null,
+                    projectWood: false, aquaticOverlay: FisheryOverlay(tile), irrigationOverlay: IrrigationOverlayAt(tile)));
+
             // Empty field tiles still need one ecology transition for their
             // capital/condition/wood endpoint even without a food claim.
             var byTile = claims.GroupBy(d => d.Tile).ToDictionary(g => g.Key,
@@ -434,6 +440,8 @@ namespace Anthropocene.Simulation
                 }
             }
 
+            SubsistenceClaims.Commit(w, access, results, record, horizon.StartDays + horizon.Days);
+
             // Tools present at the opening support this turn's harvest only;
             // newly crafted tools arrive after resolution and cannot be spent
             // retroactively. The prepared coverage is charged once per camp.
@@ -485,10 +493,12 @@ namespace Anthropocene.Simulation
             }
             // Preserve the pre-fishing path exactly when the feature is disabled:
             // only agricultural camps are visited and no fishing indexes are built.
+            var villageTiles = w.Config.Subsistence?.RelaxMobileCampSpacing == true
+                ? new HashSet<int>(w.Camps.Where(c => c.IsVillage && c.Population > 0).Select(c => c.Tile)) : null;
             if (!fishingEnabled)
             {
-                foreach (var camp in agriculturalCamps)
-                    CultivationEconomy.UpdateVillageAtBoundary(w, camp, record);
+                foreach (var camp in agriculturalCamps.OrderBy(c => c.Id))
+                    CultivationEconomy.UpdateVillageAtBoundary(w, camp, record, 0, 0, false, villageTiles);
             }
             else
             {
@@ -533,7 +543,7 @@ namespace Anthropocene.Simulation
                         report.FishingVillageMealSupport = mealSupport;
                     }
                     CultivationEconomy.UpdateVillageAtBoundary(w, camp, record,
-                        maturity, mealSupport, abandoningVillages.Contains(campId));
+                        maturity, mealSupport, abandoningVillages.Contains(campId), villageTiles);
                 }
             }
             LastMetrics.HorizonCommitMilliseconds = commitTimer.Elapsed.TotalMilliseconds;

@@ -176,9 +176,10 @@ namespace Anthropocene.Simulation
                 : ResolveHorizonFlow(v, capacity, duration, humanRate, herdRate, waterRate, annualLand);
             double humans = flow.Humans, herds = flow.Herds, water = flow.Water, spilled = flow.Spilled;
             // Each finite tile pool has one integrated harvest ledger. On a
-            // contested tile, claimant IDs debit that ledger in stable order.
-            double[] contestedFoodReceipts = contestedFood ? AllocateContestedPool(requests, humans, ClaimPool.Food) : null;
-            double[] contestedBiomassReceipts = contestedBiomass ? AllocateContestedPool(requests, herds, ClaimPool.Biomass) : null;
+            // contested tile, legacy pools use stable ID order; opt-in fish
+            // and grazing pools divide it in proportion to effective demand.
+            double[] contestedFoodReceipts = contestedFood ? AllocateContestedPool(requests, humans, ClaimPool.Food, SubsistenceClaims.Enabled(w) && tile.Aquatic) : null;
+            double[] contestedBiomassReceipts = contestedBiomass ? AllocateContestedPool(requests, herds, ClaimPool.Biomass, SubsistenceClaims.Enabled(w)) : null;
             double[] contestedWaterReceipts = contestedWater ? AllocateContestedPool(requests, water, ClaimPool.Water) : null;
             if (contestedFood && humans > 0)
             {
@@ -463,8 +464,13 @@ namespace Anthropocene.Simulation
         private enum ClaimPool { Food, Biomass, Water }
         private static double Requested(Demand demand, ClaimPool pool) => pool == ClaimPool.Food
             ? demand.Food : pool == ClaimPool.Biomass ? demand.PotentialFood : demand.Freshwater;
-        private static double[] AllocateContestedPool(Demand[] requests, double realized, ClaimPool pool)
+        private static double[] AllocateContestedPool(Demand[] requests, double realized, ClaimPool pool, bool proportional = false)
         {
+            if (proportional)
+            {
+                double demand = requests.Sum(r => Requested(r, pool));
+                return requests.Select(r => demand > 0 ? realized * Requested(r, pool) / demand : 0).ToArray();
+            }
             var receipts = new double[requests.Length];
             double remaining = Math.Max(0, realized);
             for (int first = 0; first < requests.Length;)

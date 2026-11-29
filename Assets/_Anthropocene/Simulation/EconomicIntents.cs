@@ -41,6 +41,7 @@ namespace Anthropocene.Simulation
         public List<PopulationAssignment> Assignments = new List<PopulationAssignment>();
         public CraftingPriorities Priorities = new CraftingPriorities();
         public int Focus = -1;
+        [System.Runtime.Serialization.OptionalField] public SubsistencePolicy Subsistence;
         [System.Runtime.Serialization.OptionalField] public int AutomationTurns;
         [System.Runtime.Serialization.OptionalField] public EconomicLaborPlan Labor;
         [System.Runtime.Serialization.OptionalField] public double ManagedBreedingIntensity = .55;
@@ -48,9 +49,9 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public bool HerdTargetSet;
         [System.Runtime.Serialization.OptionalField] public int HerdTarget;
         public double StonePriority = 1, ClayPriority = 1, WoodPriority = 1, PotsTarget, FarmToolsTarget;
-        public EconomicIntent Copy() => new EconomicIntent { Assignments = Assignments?.Select(a => a == null ? null : new PopulationAssignment { Role = a.Role, Population = a.Population }).ToList(), Priorities = Priorities == null ? null : new CraftingPriorities { HandTools = Priorities.HandTools, Pots = Priorities.Pots, Cloth = Priorities.Cloth, FarmTools = Priorities.FarmTools, Housing = Priorities.Housing, Tools = Priorities.Tools, AnimalFabric = Priorities.AnimalFabric, LightHousing = Priorities.LightHousing, HerdingTools = Priorities.HerdingTools, FishingTools = Priorities.FishingTools }, Focus = Focus, AutomationTurns = AutomationTurns, Labor = Labor?.Copy(), StonePriority = StonePriority, ClayPriority = ClayPriority, WoodPriority = WoodPriority, PotsTarget = PotsTarget, FarmToolsTarget = FarmToolsTarget, ManagedBreedingIntensity = ManagedBreedingIntensity, HerdTargetSet = HerdTargetSet, HerdTarget = HerdTarget };
-        public static EconomicIntent From(Camp c) => new EconomicIntent { Assignments = c.Workforce.Assignments, Priorities = c.CraftingPriorities, Focus = c.CultivationFocusTile, AutomationTurns = c.EconomyAutomationTurns, Labor = c.EconomicLabor, StonePriority = c.StonePriority, ClayPriority = c.ClayPriority, WoodPriority = c.WoodPriority, PotsTarget = c.PotsTarget, FarmToolsTarget = c.FarmToolsTarget, ManagedBreedingIntensity = c.ManagedBreedingIntensity, HerdTargetSet = c.HerdTargetSet, HerdTarget = c.HerdTarget }.Copy();
-        public string Stamp => string.Join(",", (Assignments ?? new List<PopulationAssignment>()).OrderBy(a => a?.Role, StringComparer.Ordinal).Select(a => a == null ? "invalid" : a.Role + "=" + a.Population)) + ":" + Focus + ":" + AutomationTurns + ":" + (Labor == null ? "manual" : string.Join(",", Labor.Values().Select(v => v.ToString("R", CultureInfo.InvariantCulture)))) + ":" + string.Join(",", Values().Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + ":" + (HerdTargetSet ? HerdTarget : -1);
+        public EconomicIntent Copy() => new EconomicIntent { Subsistence = Subsistence?.Copy(), Assignments = Assignments?.Select(a => a == null ? null : new PopulationAssignment { Role = a.Role, Population = a.Population }).ToList(), Priorities = Priorities == null ? null : new CraftingPriorities { HandTools = Priorities.HandTools, Pots = Priorities.Pots, Cloth = Priorities.Cloth, FarmTools = Priorities.FarmTools, Housing = Priorities.Housing, Tools = Priorities.Tools, AnimalFabric = Priorities.AnimalFabric, LightHousing = Priorities.LightHousing, HerdingTools = Priorities.HerdingTools, FishingTools = Priorities.FishingTools }, Focus = Focus, AutomationTurns = AutomationTurns, Labor = Labor?.Copy(), StonePriority = StonePriority, ClayPriority = ClayPriority, WoodPriority = WoodPriority, PotsTarget = PotsTarget, FarmToolsTarget = FarmToolsTarget, ManagedBreedingIntensity = ManagedBreedingIntensity, HerdTargetSet = HerdTargetSet, HerdTarget = HerdTarget };
+        public static EconomicIntent From(Camp c) => new EconomicIntent { Subsistence = c.SubsistencePolicy?.Copy(), Assignments = c.Workforce.Assignments, Priorities = c.CraftingPriorities, Focus = c.CultivationFocusTile, AutomationTurns = c.EconomyAutomationTurns, Labor = c.EconomicLabor, StonePriority = c.StonePriority, ClayPriority = c.ClayPriority, WoodPriority = c.WoodPriority, PotsTarget = c.PotsTarget, FarmToolsTarget = c.FarmToolsTarget, ManagedBreedingIntensity = c.ManagedBreedingIntensity, HerdTargetSet = c.HerdTargetSet, HerdTarget = c.HerdTarget }.Copy();
+        public string Stamp => string.Join(",", (Assignments ?? new List<PopulationAssignment>()).OrderBy(a => a?.Role, StringComparer.Ordinal).Select(a => a == null ? "invalid" : a.Role + "=" + a.Population)) + ":" + Focus + ":" + AutomationTurns + ":" + (Labor == null ? "manual" : string.Join(",", Labor.Values().Select(v => v.ToString("R", CultureInfo.InvariantCulture)))) + ":" + string.Join(",", Values().Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + ":" + (HerdTargetSet ? HerdTarget : -1) + ":" + (Subsistence?.Stamp ?? "legacy");
         public IEnumerable<double> Values() => Priorities == null ? Array.Empty<double>() : new[] { Priorities.HandTools, Priorities.Pots, Priorities.Cloth, Priorities.FarmTools, Priorities.Housing, Priorities.Tools, Priorities.AnimalFabric, Priorities.LightHousing, Priorities.HerdingTools, Priorities.FishingTools, StonePriority, ClayPriority, WoodPriority, PotsTarget, FarmToolsTarget, ManagedBreedingIntensity };
     }
     public static class EconomicIntents
@@ -58,7 +59,7 @@ namespace Anthropocene.Simulation
         public static string RequiredTechnology(string role) => role == WorkforceRoles.Toolmaker || role == WorkforceRoles.Stonecutter ? NeolithicTech.Toolmaking : role == WorkforceRoles.Potter || role == WorkforceRoles.ClayMiner ? NeolithicTech.Pottery : role == WorkforceRoles.Weaver ? NeolithicTech.Weaving : role == WorkforceRoles.Carpenter || role == WorkforceRoles.Woodcutter ? NeolithicTech.Carpentry : role == WorkforceRoles.Builder ? NeolithicTech.Construction : null;
         public static string Validate(AgentObservation o, SettlementObservation c, EconomicIntent e)
             => Validate(Constraints(o, c), e);
-        public static EconomicConstraints Constraints(AgentObservation o, SettlementObservation c) => c == null ? null : new EconomicConstraints { Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, Population = c.Population, Technologies = c.Technologies.ToArray(), FocusTiles = o.Tiles.Values.Where(t => t.Cultivable && o.Map.Distance(c.Tile, t.Id) <= 1).Select(t => t.Id).OrderBy(id => id).ToArray() };
+        public static EconomicConstraints Constraints(AgentObservation o, SettlementObservation c) => c == null ? null : new EconomicConstraints { SubsistenceEnabled = c.SubsistenceEnabled, Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, Population = c.Population, Technologies = c.Technologies.ToArray(), FocusTiles = o.Tiles.Values.Where(t => t.Cultivable && o.Map.Distance(c.Tile, t.Id) <= 1).Select(t => t.Id).OrderBy(id => id).ToArray() };
         public static string Validate(EconomicConstraints c, EconomicIntent e)
         {
             if (c == null) return "Economic capability information is unavailable.";
@@ -77,23 +78,24 @@ namespace Anthropocene.Simulation
             if (!c.Husbandry && e.Assignments.Any(a => a.Role == WorkforceRoles.Herder)) return "Herder assignments require Animal Husbandry.";
             if (!c.FishingEnabled && e.Assignments.Any(a => a.Role == WorkforceRoles.Fisher)) return "Fisher assignments require feature-enabled Watercraft Fishing.";
             if (!c.StewardEnabled && e.Assignments.Any(a => a.Role == WorkforceRoles.Steward)) return "Steward assignments require Ceremonial Integration with Civic Governance enabled.";
+            if (e.Subsistence != null && !e.Subsistence.Valid) return "Subsistence reservations must be between 0 and 100%.";
             if (e.ManagedBreedingIntensity > 1) return "Managed breeding intensity must be at most one.";
             if (e.HerdTargetSet && (e.HerdTarget < 0 || !c.Husbandry)) return e.HerdTarget < 0 ? "Herd target cannot be negative." : "A herd target requires Animal Husbandry.";
             return null;
         }
         public static void Apply(Camp c, EconomicIntent intent)
         {
-            var e = intent.Copy(); c.Workforce.Assignments = e.Assignments; c.CraftingPriorities = e.Priorities;
+            var e = intent.Copy(); c.SubsistencePolicy = e.Subsistence; c.Workforce.Assignments = e.Assignments; c.CraftingPriorities = e.Priorities;
             c.EconomyAutomationTurns = e.AutomationTurns; c.EconomicLabor = e.Labor;
             c.CultivationFocusTile = e.Focus; c.StonePriority = e.StonePriority; c.ClayPriority = e.ClayPriority; c.WoodPriority = e.WoodPriority; c.PotsTarget = e.PotsTarget; c.FarmToolsTarget = e.FarmToolsTarget;
             c.ManagedBreedingIntensity = e.ManagedBreedingIntensity; c.ManagedBreedingPolicyInitialized = true;
             c.HerdTargetSet = e.HerdTargetSet; c.HerdTarget = e.HerdTargetSet ? e.HerdTarget : 0;
         }
         // A policy proposal, copied into an ordinary validated order before use.
-        public static EconomicIntent Automatic(WorldState w, Camp c, bool reset = false)
+        public static EconomicIntent Automatic(WorldState w, Camp c, bool reset = false, PlanningIndex index = null)
         {
             if (!reset && c.EconomyAutomationTurns == 0 && c.Workforce.Assignments.Count > 0) return EconomicIntent.From(c);
-            return EconomicAllocationStrategy.Plan(w, c, EconomicIntent.From(c), out _);
+            return EconomicAllocationStrategy.Plan(w, c, EconomicIntent.From(c), null, out _, out _, index);
         }
     }
     [Serializable]
@@ -103,6 +105,7 @@ namespace Anthropocene.Simulation
         public bool Husbandry;
         public bool FishingEnabled;
         public bool StewardEnabled;
+        public bool SubsistenceEnabled;
         public int Population;
         public string[] Technologies = Array.Empty<string>();
         public int[] FocusTiles = Array.Empty<int>();

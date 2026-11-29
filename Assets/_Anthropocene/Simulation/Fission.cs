@@ -379,7 +379,7 @@ namespace Anthropocene.Simulation
             // are still restricted to tiles the Society knows, and the owner's observation carries only the chosen tile.
             public bool Blocked(int tile)
             {
-                int reach = World.Config.MinimumCampSpacing - 1;
+                int reach = SubsistenceClaims.MobileSpacing(World.Config) - 1;
                 foreach (int n in World.Map.Radius(tile, Math.Max(0, reach))) if (CampTiles.Contains(n)) return true;
                 return false;
             }
@@ -476,7 +476,7 @@ namespace Anthropocene.Simulation
             var context = new Context(w, opportunities, forecasts);
             var evaluations = (execution ?? new PhaseExecution()).Map(camps,
                 c => legacyDecision ? EvaluateLegacy(context, c) : Evaluate(context, c));
-            var committed = new List<int>(); int spacing = Math.Max(1, w.Config.MinimumCampSpacing);
+            var committed = new List<int>(); int spacing = SubsistenceClaims.MobileSpacing(w.Config);
             Dictionary<int, List<MaterialKnowledge>> knowledge = null; Dictionary<int, DemographicReport> demographics = null;
             // Canonical reconcile and commit in camp ID order. A conflicting proposal is dropped this turn and keeps its cache.
             foreach (var e in evaluations)

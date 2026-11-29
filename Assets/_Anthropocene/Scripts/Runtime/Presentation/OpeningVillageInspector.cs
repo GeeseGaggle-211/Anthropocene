@@ -41,7 +41,7 @@ namespace Anthropocene.Presentation
             float livestockRows = husbandry ? ownedLivestock.Length * 54 : 0;
             float fishingRows = fishing ? observation.FishingGrounds.Count(g => world.Map.Distance(camp.Tile, g.Tile) <= FishingEconomy.GroundRange + 1) * 24 : 0;
             float civicPanelExtra = civicEnabled ? (sanitationEnabled ? 430f : 380f) : (world.Config.FissionEnabled ? 110f : 0f);
-            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra;
+            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0);
             villageInspectorScroll = GUI.BeginScrollView(new Rect(12, 52, width - 24, height - 64), villageInspectorScroll, new Rect(0, 0, scrollContentWidth, contentHeight));
             float y = 4;
             var inventory = camp.Inventory;
@@ -141,7 +141,10 @@ namespace Anthropocene.Presentation
                 int fishers = draft.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
                 double coverage = Math.Min(fishers * potYears,
                     Math.Max(0, camp.Inventory.FishingTools) * world.Config.Neolithic.FishingToolFisherYearsPerUnit);
-                GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: 1 Wood + 1 Stone each; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {world.Config.Neolithic.FishingToolHarvestMultiplier:F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
+                var fishingRecipe = NeolithicProduction.Recipes(world.Config).First(r => r.Good == CraftGood.FishingTools);
+                string fishingInputs = $"{fishingRecipe.Wood:G3} Wood + {fishingRecipe.Stone:G3} Stone";
+                if (fishingRecipe.PlantFood > 0) fishingInputs += $" + {fishingRecipe.PlantFood:G3} plant food for fiber";
+                GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: {fishingInputs} each, made by {fishingRecipe.Specialist}; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {SubsistenceTechnology.NetMultiplier(world, camp):F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
             }
             double storageIntervals = world.Config.TurnDays / world.Config.BaseDays;
             double potStorage = camp.Inventory.Pots * world.Config.Neolithic.PotStorageFoodPerUnit;
@@ -284,6 +287,36 @@ namespace Anthropocene.Presentation
                     DrawPolicyToggleRow("Civic focus", camp.Id, OrderKind.CivicFocus, (int)camp.CivicFocus,
                         new[] { "Auto", "Communal", "Centralized" }, px, ref py, pw);
                 }
+            }
+            if (SubsistenceClaims.Enabled(world))
+            {
+                float sy = contentHeight - 480;
+                float sx = 8, sw = scrollContentWidth - 16;
+                draft.Subsistence ??= SubsistenceClaims.Policy(camp).Copy();
+                var access = draft.Subsistence;
+                GUI.Label(new Rect(sx, sy, sw, 24), "FISHING AND PASTURE ACCESS", section); sy += 28;
+                GUI.Label(new Rect(sx, sy, sw, 42), "Home reservations apply across your village's waters and pasture. Visitors share the remainder. Unused home rights stay reserved.", small); sy += 46;
+                GUI.Label(new Rect(sx, sy, 210, 24), "Fish home reservation: " + access.FishHomePercent + "%", small);
+                access.FishHomePercent = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(sx + 220, sy + 5, sw - 230, 20), access.FishHomePercent, 0, 100)); sy += 30;
+                GUI.Label(new Rect(sx, sy, 210, 24), "Pasture home reservation: " + access.PastureHomePercent + "%", small);
+                access.PastureHomePercent = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(sx + 220, sy + 5, sw - 230, 20), access.PastureHomePercent, 0, 100)); sy += 30;
+                access.Automatic = GUI.Toggle(new Rect(sx, sy, sw, 24), access.Automatic, "Let the Elder adjust reservations from local food pressure and civic policy"); sy += 28;
+                access.OveruseFish = GUI.Toggle(new Rect(sx, sy, sw, 24), access.OveruseFish, "Deliberately exceed visitors' fishing allowance (observed excess creates grievances)"); sy += 28;
+                access.OverusePasture = GUI.Toggle(new Rect(sx, sy, sw, 24), access.OverusePasture, "Deliberately exceed visitors' grazing allowance (observed excess creates grievances)"); sy += 28;
+                var reports = observation.SubsistenceReceipts.Where(r => r.Visitor == camp.Id || r.Claimant == camp.Id).ToArray();
+                foreach (var resource in new[] { SubsistenceResource.Fish, SubsistenceResource.Pasture })
+                {
+                    var flows = reports.Where(r => r.Resource == resource && r.Visitor == camp.Id).ToArray();
+                    GUI.Label(new Rect(sx, sy, sw, 24), resource + ": last harvest " + flows.Sum(r => r.Realized).ToString("F1") +
+                        ", authorized " + flows.Sum(r => r.Authorized).ToString("F1") + ", observed breaches " +
+                        reports.Where(r => r.Resource == resource && r.Detected).Sum(r => r.Excess).ToString("F1"), small); sy += 26;
+                }
+                var subsistence = observation.Settlements.First(s => s.Id == camp.Id);
+                GUI.Label(new Rect(sx, sy, sw, 24), $"Last dairying: {subsistence.DairyFood:F1} extra food within Animal Products; {subsistence.MilkingWorkerYears:F2} Herder-years spent milking.", small); sy += 28;
+                string claims = string.Join(" · ", observation.SubsistenceClaims.Take(12).Select(c => c.Resource + " tile " + c.Tile + ": village " + c.Camp + " reserves " + c.Percent + "%"));
+                GUI.Label(new Rect(sx, sy, sw, 60), "Visible claims: " + claims, small); sy += 64;
+                GUI.Label(new Rect(sx, sy, sw, 40), "Netmaking: " + (camp.People.HasTech(SubsistenceTechnology.Netmaking) ? "known" : "learned through useful weaving while fishing") +
+                    ". Dairying: " + (camp.People.HasTech(SubsistenceTechnology.Dairying) ? "known; milking shares Herder time" : "learned through useful managed animal production"), small);
             }
             GUI.EndScrollView(); GUI.EndGroup();
             if (draft.Stamp != before) Queue(new Order(OrderKind.Economy, camp.Id) { Economy = draft });

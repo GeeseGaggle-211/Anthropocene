@@ -1,10 +1,26 @@
 # Streaming save persistence
 
+## Additive subsistence state (November 2026)
+
+The existing save envelope also preserves optional `SimulationConfig.Subsistence`,
+`WorldState.SubsistenceClaims`, camp policies/grievances and turn receipts. Sparse
+claims carry resource/tile/claimant, home/common rights, their stock backing and
+elapsed-day clock; they do not duplicate physical stocks. Missing settings keep
+older saves on the previous mechanics. Fingerprints include claims in canonical
+order, and normal world invariants reject invalid ranges, duplicate recognition,
+nonfinite or unbacked credits. No geography regeneration or new save envelope is
+needed. The optional subsistence revision flags (`RelaxMobileCampSpacing`,
+`IdentifyVisibleFishingCrews`, `EfficientNetCrafting`, `GrowthAwareCampMobility`) load false when absent.
+Observation schema 27 is a separate interface revision; private credits
+are not serialized into player observations. The effective mobile spacing and filtered growth prospects are public. See [NeolithicSubsistence.md](NeolithicSubsistence.md).
+
 `SaveCodec` serializes a committed turn boundary, including authoritative
 geography, ecology, ownership, infrastructure and retained history. Saving does
 not advance physical time, prune receipts or regenerate state. Callers must keep
 the world locked for the complete save, as the Unity worker/busy guard does.
-No RL configuration, observation/action schema or demographic law changes.
+The streaming save refactor itself changes no RL configuration, observation/action
+schema or demographic law. The separate subsistence observation revision above
+does not change the save envelope or action encoding.
 
 ## Cause and design
 

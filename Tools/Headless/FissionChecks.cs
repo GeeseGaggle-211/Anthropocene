@@ -74,8 +74,22 @@ internal static class FissionChecks
 
     public static int Run()
     {
-        checks = 0; Config(); Levers(); Crowding(); DaughterHousing(); Calibration(); Ordering(); ShortlistSelection(); Opening(); Destination(); Knowledge(); Commit(); Conservation(); Viability(); UnbuiltCrops(); Relative(); Funnel(); Spacing(); Bounded(); WiderRadius(); Policy(); Distress(); Observations(); Persistence(); Replay(); LegacyCompatibility(); PhysicalDiagnostics();
+        checks = 0; MobileSpacing(); Config(); Levers(); Crowding(); DaughterHousing(); Calibration(); Ordering(); ShortlistSelection(); Opening(); Destination(); Knowledge(); Commit(); Conservation(); Viability(); UnbuiltCrops(); Relative(); Funnel(); Spacing(); Bounded(); WiderRadius(); Policy(); Distress(); Observations(); Persistence(); Replay(); LegacyCompatibility(); PhysicalDiagnostics();
         Console.WriteLine("PASS: " + checks + " fission assertions"); return checks;
+    }
+
+    private static void MobileSpacing()
+    {
+        var w=World(false,new[]{8,8});var parent=w.Camps[0];Explore(w,parent);
+        w.Config.Subsistence=new SubsistenceSettings {RelaxMobileCampSpacing=true};
+        var r=Pass(w,out var metrics);
+        Check(r!=null && metrics.FissionCommits==1,"relaxed spacing still uses the ordinary fission pass");
+        var daughter=Daughter(w,parent);
+        Check(w.Map.Distance(parent.Tile,daughter.Tile)==1 && !daughter.IsVillage,"native daughter can form an adjacent mobile camp");
+        var old=World(false,new[]{8,8});Explore(old,old.Camps[0]);
+        var baseline=Pass(old,out _);
+        Check(baseline==null && old.Camps.Count==1,
+            "legacy three-tile spacing blocks a Paleolithic parent with only two-tile vision");
     }
 
     private static void LegacyCompatibility()

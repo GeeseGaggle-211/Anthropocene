@@ -295,6 +295,9 @@ internal static class Program
         if (args.Contains("--kernel-mixed-checks")) { KernelMixedChecks.Run(); return 0; }
         if (args.Contains("--bound-audit")) SocialRelocationForecastCache.AuditBounds = true;
         if (args.Contains("--civic-only")) { CivicGovernanceChecks.Run(); return 0; }
+        if (args.Any(a => a.StartsWith("--subsistence-playthrough="))) { SubsistenceChecks.Playthrough(args.First(a => a.StartsWith("--subsistence-playthrough=")).Split('=')[1]); return 0; }
+        if (args.Contains("--subsistence-scale")) { SubsistenceChecks.Scale(); return 0; }
+        if (args.Contains("--subsistence-only")) { SubsistenceChecks.Run(); return 0; }
         if (args.Contains("--civic-cooperation-only")) { CivicCooperationChecks.Run(); return 0; }
         var kernelScaling = args.FirstOrDefault(a => a.StartsWith("--kernel-scaling=", StringComparison.Ordinal));
         if (kernelScaling != null)
@@ -409,6 +412,7 @@ internal static class Program
             int jobs = jobsArgument != null ? int.Parse(jobsArgument.Substring(7)) : ParallelChecks.DefaultJobs;
             var fixedChecks = new[]
             {
+                new ParallelChecks.Entry { Name = "SubsistenceChecks", Run = () => SubsistenceChecks.Run() },
                 new ParallelChecks.Entry { Name = "Program.Tests", Run = () => Tests() },
                 new ParallelChecks.Entry { Name = "SaveCodecChecks", Run = () => SaveCodecChecks.Run() },
                 new ParallelChecks.Entry { Name = "Milestone2Checks", Run = () => Milestone2Checks.Run() },
@@ -435,6 +439,7 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "ScenarioChecks", Cost = 32, Run = () => ScenarioChecks.Run() },
                 new ParallelChecks.Entry { Name = "EcologyChecks", Run = () => EcologyChecks.Run() },
                 new ParallelChecks.Entry { Name = "AgentContractChecks", Run = () => AgentContractChecks.Run() },
+                new ParallelChecks.Entry { Name = "CampGrowthMobilityChecks", Run = () => CampGrowthMobilityChecks.Run() },
                 new ParallelChecks.Entry { Name = "EconomicTransitionChecks", Run = () => EconomicTransitionChecks.Run() },
                 new ParallelChecks.Entry { Name = "ExecutionChecks", Cost = 5, Run = () => ExecutionChecks.Run() },
                 new ParallelChecks.Entry { Name = "PlanningDraftChecks", Cost = 5, Run = () => PlanningDraftChecks.Run() },

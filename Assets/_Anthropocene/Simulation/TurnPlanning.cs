@@ -86,7 +86,7 @@ namespace Anthropocene.Simulation
             // destinations: of two camps closer than the spacing where at least
             // one moved, a stayer wins, then the lower ID keeps its move.
             // Pre-existing sub-spacing pairs may stay; only movers are rolled back.
-            int spacing = world.Config.MinimumCampSpacing;
+            int spacing = SubsistenceClaims.MobileSpacing(world.Config);
             var camps = world.Camps.OrderBy(c => c.Id).ToArray();
             // Spacing conflicts are local: a pair can conflict only when its destinations lie within spacing - 1 hexes.
             // Each sweep visits the rows in camp-ID order and, within a row, its later camps in ID order, exactly as the
@@ -398,7 +398,7 @@ namespace Anthropocene.Simulation
             DemandController.Allocation demandAllocation = null;
             EconomicIntent intent;
             using (PhaseProfile.Scope("Allocator")) intent = abandoning ? settings.Copy()
-                : EconomicAllocationStrategy.Plan(world, planningCamp, settings, fishingAccess, out production, out demandAllocation);
+                : EconomicAllocationStrategy.Plan(world, planningCamp, settings, fishingAccess, out production, out demandAllocation, index);
             if (abandoning)
             {
                 intent.Assignments.Clear();
@@ -407,6 +407,7 @@ namespace Anthropocene.Simulation
             }
             var constraints = new EconomicConstraints
             {
+                SubsistenceEnabled = SubsistenceClaims.Enabled(world),
                 Agriculture = CultivationEconomy.Enabled(camp), Husbandry = CultivationEconomy.HusbandryEnabled(camp),
                 FishingEnabled = FishingEconomy.FeatureEnabled(world, camp),
                 StewardEnabled = CivicGovernance.StewardAvailable(world, camp),

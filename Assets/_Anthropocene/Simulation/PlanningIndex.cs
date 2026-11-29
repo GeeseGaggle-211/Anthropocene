@@ -15,6 +15,9 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int, Hunter[]> huntersByPlayer, huntersByTile, huntersByCamp;
         private readonly Dictionary<int, Herd[]> herdsByTile, herdsByCamp;
         private readonly Dictionary<int, Transfer[]> extractionByEntity;
+        private readonly Dictionary<int, SubsistenceClaim[]> subsistenceByTile;
+        private readonly Dictionary<int, SubsistenceReceipt[]> subsistenceByCamp;
+        private readonly Dictionary<int, ManagedHerdReport[]> managedReportsByCamp;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
         internal readonly Dictionary<int, Camp> Camps;
@@ -23,6 +26,11 @@ namespace Anthropocene.Simulation
         public PlanningIndex(WorldState w)
         {
             world = w; Camps = w.Camps.ToDictionary(c => c.Id);
+            managedReportsByCamp = (w.History.LastOrDefault()?.ManagedHerds ?? new List<ManagedHerdReport>()).GroupBy(r => r.Camp).ToDictionary(g => g.Key, g => g.ToArray());
+            subsistenceByTile = (w.SubsistenceClaims ?? new List<SubsistenceClaim>()).GroupBy(c => c.Tile).ToDictionary(g => g.Key, g => g.ToArray());
+            subsistenceByCamp = (w.History.LastOrDefault()?.SubsistenceReceipts ?? new List<SubsistenceReceipt>())
+                .SelectMany(r => (r.Detected && r.Claimant >= 0 && r.Claimant != r.Visitor ? new[] { r.Visitor, r.Claimant } : new[] { r.Visitor })
+                    .Select(c => (Camp: c, Receipt: r))).GroupBy(x => x.Camp).ToDictionary(g => g.Key, g => g.Select(x => x.Receipt).ToArray());
             societiesById = w.Societies.ToDictionary(s => s.Id);
             daughtersByParent = w.Societies.Where(s => s.ParentSociety > 0).GroupBy(s => s.ParentSociety).ToDictionary(g => g.Key, g => g.OrderBy(s => s.Id).ToArray());
             project = n => LazyEcology.ProjectEcology(world, n, world.Days);
@@ -37,6 +45,12 @@ namespace Anthropocene.Simulation
             extractionByEntity = (w.History.LastOrDefault()?.Transfers ?? new List<Transfer>()).GroupBy(t => t.Entity).ToDictionary(g => g.Key, g => g.ToArray());
         }
         private static T[] At<T>(Dictionary<int, T[]> map, int id) => map.TryGetValue(id, out var result) ? result : Array.Empty<T>();
+        internal IEnumerable<SubsistenceClaim> VisibleSubsistenceClaims(IEnumerable<int> tiles)
+            => tiles.OrderBy(t => t).SelectMany(t => At(subsistenceByTile, t));
+        internal IEnumerable<SubsistenceReceipt> OwnSubsistenceReceipts(int player)
+            => OwnCamps(player).SelectMany(c => At(subsistenceByCamp, c.Id)).Distinct();
+        internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
+        internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
         internal Camp[] OwnCamps(int player) => At(campsByPlayer, player);
         internal Society SocietyById(int id) => societiesById.TryGetValue(id, out var s) ? s : null;
         internal Society[] Daughters(int parentSociety) => At(daughtersByParent, parentSociety);
@@ -93,7 +107,9 @@ namespace Anthropocene.Simulation
     public sealed class SettlementObservation
     {
         public readonly int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
-        public readonly double FishingTools;
+        public readonly double FishingTools, DairyFood, MilkingWorkerYears;
+        public readonly bool SubsistenceEnabled;
+        public readonly SubsistenceGrievance[] SubsistenceGrievances;
         public readonly double AnimalFabric, LightHousing, HerdingTools, FixedHousing, HousingMaterial;
         // Owner-only physical demography and welfare diagnostics from the last committed turn.
         public readonly double QoL, Nutrition, ClothingCoverage, HousingCoverage, FoodDeficitYears;
@@ -122,6 +138,10 @@ namespace Anthropocene.Simulation
             FisherPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
             StewardPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
             FishingTools = c.Inventory.FishingTools;
+            DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
+            MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
+            SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);
+            SubsistenceGrievances = (c.SubsistenceGrievances ?? new List<SubsistenceGrievance>()).Select(g => g.Copy()).ToArray();
             AnimalFabric = c.Inventory.AnimalFabric; LightHousing = c.Inventory.LightHousingUnits; HerdingTools = c.Inventory.HerdingTools; HousingMaterial = c.Inventory.HousingMaterial;
             FixedHousing = forValidation ? 0 : NeolithicProduction.FixedHousingAt(index.World, c, index.World.Days);
             QoL = c.QoL; Nutrition = c.FoodNeedsMetRatio; ClothingCoverage = c.ClothPerCapita; HousingCoverage = c.HousingPerCapita; FoodDeficitYears = c.FoodDeficitYears;
@@ -152,7 +172,7 @@ namespace Anthropocene.Simulation
             FishingVillageMaturity = Knowledge.Band(lastReport?.FishingVillageMaturity ?? 0, 1, index.World.Config);
             FishingVillageMealSupport = Knowledge.Band(lastReport?.FishingVillageMealSupport ?? 0, 1, index.World.Config);
             Technologies = c.People.NeolithicTechnologies.ToArray(); Economy = EconomicIntent.From(c);
-            RecommendedEconomy = recommendEconomy && (Agriculture || Husbandry || FishingEnabled) ? EconomicIntents.Automatic(index.World, c, true) : Economy.Copy();
+            RecommendedEconomy = recommendEconomy && (Agriculture || Husbandry || FishingEnabled) ? EconomicIntents.Automatic(index.World, c, true, index) : Economy.Copy();
             MaterialSources = !forValidation && (Agriculture || Husbandry || FishingEnabled) ? MaterialEconomy.Observe(index.World, c, index.World.Days) : Array.Empty<MaterialSourceObservation>();
         }
     }

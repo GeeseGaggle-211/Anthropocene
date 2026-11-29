@@ -1588,8 +1588,9 @@ namespace Anthropocene.Simulation
 
                 // Driver 2: Circumscription & Exit Cost
                 int rExit = Math.Max(1, cfg.FissionRadius);
-                int dMin = rExit >= cfg.MinimumCampSpacing ? Math.Max(1, cfg.MinimumCampSpacing) : 1;
-                long searchRadius = (long)rExit + Math.Max(0L, (long)cfg.MinimumCampSpacing - 1L);
+                int mobileSpacing = SubsistenceClaims.MobileSpacing(cfg);
+                int dMin = rExit >= mobileSpacing ? mobileSpacing : 1;
+                long searchRadius = (long)rExit + Math.Max(0L, (long)mobileSpacing - 1L);
                 int maxMapDist = world.Map.Width / 2 + world.Map.Height;
                 var nearbyOtherTiles = new List<int>();
                 if (searchRadius >= maxMapDist)
@@ -1643,7 +1644,7 @@ namespace Anthropocene.Simulation
                     if (!world.Tiles[t].TraversableLand) continue;
                     bool blocked = false;
                     for (int i = 0; i < nearbyOtherTiles.Count; i++)
-                        if (world.Map.Distance(t, nearbyOtherTiles[i]) < cfg.MinimumCampSpacing) { blocked = true; break; }
+                        if (world.Map.Distance(t, nearbyOtherTiles[i]) < mobileSpacing) { blocked = true; break; }
                     if (blocked || !StaticFreshwaterViable(t)) continue;
                     double piT = RingProductivity(t);
                     vSum += ClampFinite(piT / piHomeDenom, 0, 1);

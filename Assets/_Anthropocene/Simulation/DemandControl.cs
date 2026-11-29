@@ -22,9 +22,15 @@ namespace Anthropocene.Simulation
             out DemandController.Allocation allocation)
             => Plan(w, c, settings, null, out production, out allocation);
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, FishingAccessPlan fishingAccess,
-            out ProductionOrder production, out DemandController.Allocation allocation)
+            out ProductionOrder production, out DemandController.Allocation allocation, PlanningIndex index = null)
         {
             allocation = null;
+            if (SubsistenceClaims.Enabled(w))
+            {
+                settings = settings.Copy();
+                var policy = settings.Subsistence ?? new SubsistencePolicy { Automatic = c.Player != 0 };
+                settings.Subsistence = SubsistenceClaims.ChoosePolicy(w, c, policy, index);
+            }
             if (IsDemandControl(w.Config)) return DemandController.Plan(w, c, settings, fishingAccess, out production, out allocation);
             return EconomicPlanner.Plan(w, c, settings, EconomicPlanner.ConfiguredRule(w.Config), out _, out production);
         }

@@ -279,7 +279,7 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 24;
+        public const int SchemaVersion = 27;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
@@ -296,13 +296,17 @@ namespace Anthropocene.Simulation
         public readonly IReadOnlyList<UnitObservation> Hunters, Rivals, ForeignHunters;
         public readonly IReadOnlyList<HerdObservation> Herds;
         public readonly IReadOnlyList<SiteCoverageObservation> SiteCoverage;
+        public readonly IReadOnlyList<CampGrowthProspect> GrowthProspects;
+        public readonly double MobilityTurnFraction;
         public readonly IReadOnlyList<AgriculturalSiteObservation> AgriculturalSites;
         public readonly IReadOnlyList<FishingGroundObservation> FishingGrounds;
+        public readonly SubsistenceClaim[] SubsistenceClaims;
+        public readonly SubsistenceReceipt[] SubsistenceReceipts;
         public readonly IReadOnlyDictionary<int, int> LikelyHerdDestinations;
         public readonly IReadOnlyList<double> Experience;
         public readonly IReadOnlyList<TechnologyStatus> TechnologyStatuses;
         public readonly HexMap Map;
-        public readonly int MinimumCamp, MinimumCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
+        public readonly int MinimumCamp, MinimumCampSpacing, MobileCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
         public readonly double Inertia;
         // forValidation builds the view TurnPlanner.Prepare validates orders against (OrderRules.Validate): the same visible tiles,
         // own settlements and hunters, rivals, herds and scalars, but without what order rules never read: remembered tiles,
@@ -326,11 +330,13 @@ namespace Anthropocene.Simulation
             FishingEnabled = w.Config.NeolithicFishingEnabled && Watercraft;
             CivicGovernanceEnabled = CivicGovernance.Enabled(w.Config);
             SanitationEnabled = CivicGovernance.SanitationEnabled(w.Config);
-            WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
+            WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; MobileCampSpacing = Anthropocene.Simulation.SubsistenceClaims.MobileSpacing(w.Config); HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
             SupplyRange = w.Config.SupplyRange; SustainableHuntPopulation = w.Config.SustainableHuntPopulation;
             using (PhaseProfile.Scope("Tiles"))
                 Tiles = new ReadOnlyDictionary<int, TileObservation>(visible.OrderBy(n => n).ToDictionary(n => n, n => new TileObservation(w, w.Tiles[n], w.Rivers, index.Ecology(n))));
             FishingGrounds = FishingGroundObservation.Build(w, camp, index, visible, Tiles, forValidation);
+            SubsistenceClaims = Anthropocene.Simulation.SubsistenceClaims.ObserveClaims(w, Player, visible, index);
+            SubsistenceReceipts = forValidation ? Array.Empty<SubsistenceReceipt>() : Anthropocene.Simulation.SubsistenceClaims.ObserveReceipts(w, Player, index);
             using (PhaseProfile.Scope("Knowledge"))
             {
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
@@ -360,6 +366,12 @@ namespace Anthropocene.Simulation
             AgriculturalSites = Array.AsReadOnly(includeCandidateForecasts && retainedFields
                 ? AgriculturalCandidates(w, camp, index, visible)
                 : Array.Empty<AgriculturalSiteObservation>());
+            MobilityTurnFraction = Math.Min(1, w.Config.TurnDays / w.Config.DaysPerYear /
+                Math.Max(1e-9, w.Config.Neolithic.PlanningHorizonYears));
+            GrowthProspects = Array.AsReadOnly(includeCandidateForecasts && !camp.IsVillage &&
+                w.Config.Subsistence?.GrowthAwareCampMobility == true && CultivationEconomy.EconomyEnabled(camp)
+                ? CampGrowthMobility.Build(w, camp, index, this, visible, herdProfile)
+                : Array.Empty<CampGrowthProspect>());
             forecastScope.Dispose();
             HuntingFieldcraft = PracticeEffects.Ramp(w.Config, camp, Domain.Hunting);
             var observedHunters = Hunters.Concat(ForeignHunters).ToArray();
@@ -678,7 +690,23 @@ namespace Anthropocene.Simulation
                 (ownedAnimals > 0 || economicCamp.FixedHousing > 1e-9 ||
                  economicCamp.LightHousing > 1e-9 || economicCamp.IsVillage ||
                  currentFields != null && currentFields.RetainedFields > 0);
-            if (retainedEconomicCapital && o.SiteCoverage.Count > 0)
+            if (o.GrowthProspects.Count > 0)
+            {
+                campCandidates.Add(new Candidate { Order = new Order(OrderKind.NoOp, o.CampId),
+                    Score = 0, Components = "SharedCatchmentGrowth + RetainedCapital" });
+                foreach (var route in o.GrowthProspects.Where(p => p.Steps > 0)
+                    .GroupBy(p => p.FirstStep).OrderBy(g => g.Key))
+                {
+                    var best = route.Select(p => new { Prospect = p, Score = CampGrowthMobility.Score(o, p, ownedAnimals > 0) })
+                        .OrderByDescending(p => p.Score).ThenBy(p => p.Prospect.Steps).ThenBy(p => p.Prospect.Tile).First();
+                    campCandidates.Add(new Candidate {
+                        Order = new Order(OrderKind.Move, o.CampId, destination: route.Key), Score = best.Score,
+                        Components = "SharedCatchmentGrowth + VisibleDestination=" + best.Prospect.Tile +
+                            " + Steps=" + best.Prospect.Steps + " + Surveyed=" + best.Prospect.KnownFraction.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                            " - Travel - Rebuilding - LostHousing" });
+                }
+            }
+            else if (retainedEconomicCapital && o.SiteCoverage.Count > 0)
             {
                 // One settlement comparison for every physical mixture of fields,
                 // housing, fishing access and livestock. Capabilities determine

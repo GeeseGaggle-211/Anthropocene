@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../Assets/_Anthropocene/Simulation/*.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="SubsistenceChecks.cs" />
     <Compile Include="AnnualLandFoodChecks.cs" />
     <Compile Include="SaveCodecChecks.cs" />
     <Compile Include="ParallelChecks.cs" />
@@ -42,6 +43,7 @@
     <Compile Include="EconomicSettlementChecks.cs" />
     <Compile Include="ClothingFeedstockChecks.cs" />
     <Compile Include="AgentContractChecks.cs" />
+    <Compile Include="CampGrowthMobilityChecks.cs" />
     <Compile Include="EconomicTransitionChecks.cs" />
     <Compile Include="EcologyChecks.cs" />
     <Compile Include="FoundationChecks.cs" />

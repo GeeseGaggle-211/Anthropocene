@@ -251,7 +251,7 @@ internal static class EconomicAutomationChecks
             "an invalid explicit economic order cannot suppress enabled automation");
 
         var blocked = Fixture(); var mover = blocked.Camps[0]; mover.EconomyAutomationTurns = -1;
-        blocked.Config.MinimumCampSpacing = 1; // this check isolates the same-tile rule; spacing rejects the adjacent order earlier
+        blocked.Config.MinimumCampSpacing = 1; // neighboring sites are legal; an observed occupied site is rejected during validation
         int occupied = blocked.Map.Neighbors(mover.Tile).Where(id => blocked.Tiles[id].TraversableLand).OrderBy(id => id).First();
         var stationary = new Camp { Id = blocked.NextId++, Player = mover.Player, SocietyId = mover.SocietyId,
             Tile = occupied, Population = 10 }; stationary.Bind(mover.People);
@@ -261,8 +261,12 @@ internal static class EconomicAutomationChecks
         blocked.Hunters.Add(associatedHunter);
         var attempted = new Dictionary<int, List<Order>> { [mover.Player] = new List<Order> { new Order(OrderKind.Move, mover.Id, destination: occupied) } };
         var blockedTurn = TurnPlanner.Prepare(blocked, attempted);
-        Check(blockedTurn.Placement.Destinations[mover.Id] == mover.Tile && blockedTurn.Placement.Blocked.Contains(mover.Id),
-            "stationary camp wins the pure placement snapshot");
+        Check(blockedTurn.Rejections.Count == 1 && blockedTurn.Placement.Destinations[mover.Id] == mover.Tile &&
+            !blockedTurn.Orders.Any(o => o.Kind == OrderKind.Move && o.Entity == mover.Id),
+            "observed occupied destination is rejected before automatic destination planning");
+        var collision = CampPlacement.Resolve(blocked, attempted[mover.Player]);
+        Check(collision.Destinations[mover.Id] == mover.Tile && collision.Blocked.Contains(mover.Id),
+            "stationary camp also wins direct pure placement reconciliation");
         var blockedIntent = blockedTurn.Orders.Single(o => o.Kind == OrderKind.Economy && o.Entity == mover.Id);
         var originIntent = EconomicPlanner.Plan(blocked, mover, EconomicIntent.From(mover));
         Check(blockedIntent.Economy.Stamp == originIntent.Stamp, "blocked movement prepares the original camp site");

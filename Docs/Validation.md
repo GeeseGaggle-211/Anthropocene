@@ -1,5 +1,109 @@
 # Validation - September 25, 2026
 
+## Optional camp growth planning — 29 November 2026
+
+[The camp growth audit](CampGrowthMobilityValidation.md) completes three matched
+80-founder, 2,000-year native pairs and one matched 200-year mature continuation:
+eight playthroughs, 1,098 ordinary turns, with eight independent final-source
+replays matching recorded live comparators. All pass invariants, zero rejected
+orders, pure observation/planning and saved continuation. All 75 registered
+headless suites pass, including 44 new camp-growth assertions.
+
+The model compares shared food/pasture, visible two-step destinations, unknown
+catchment priors and relocation costs. Aggregate fresh-world population falls
+1,797,637 → 1,449,439 (−19.37%) against the already spacing-revised controls.
+Immediate consecutive-turn returns fall 204 → 14, but the fraction of mobile
+camps within two tiles of a village rises 76.38% → 78.22%. Most established
+camps remain stationary in the mature continuation. It is an opt-in experiment,
+off in opening profiles, not an expansion fix. Schema 27 exports the filtered
+prospects. The report records executable provenance, scale timings and limits.
+
+## Native 80-founder subsistence playthroughs — 29 November 2026
+
+[The 80-founder audit](NeolithicSubsistence80Tribes.md) completes seven native
+2,000-year AI → Prepare → Resolve playthroughs / 1,208 turns on Standard
+1024×512 Continents: three identical-start original/revised pairs and a seed-11
+spacing-only continuation. All begin at turn one with 80 independent societies
+and 1,920 people, without historical checkpoints or added grants.
+
+Aggregate endpoint population is **43,431,103 → 1,797,637 (−95.86%)**, with
+10,427 → 557 fissions and all 80 founding societies represented in every run.
+Spacing alone nearly reproduces the combined seed-11 endpoint, isolating that
+world's expansion effect to placement, promotion and civic-exit changes.
+Village separation holds throughout the revised histories. Visitor pasture
+forage rises from zero to 2,488,981 units; all 216.70 units of revised visitor
+fish are identified. Ordinary harvest stays within authorization, but no
+deliberate breach occurs. Netmaking emerges in two of three revised worlds;
+actual per-gear material costs halve, and matched seed-11 crafting labor falls
+20%. Dairying emerges in all three.
+
+All simulation endpoints pass invariants, zero rejected orders and census/Prepare
+purity. Six original live/save continuation checks pass. The largest control
+writes its completed save and then exhausts memory during two-world validation.
+Two independent one-world replays recover the same next-turn fingerprint; the
+original live comparator and timing totals remain unavailable. This is recorded
+explicitly in the [recovery evidence](Experiments/NeolithicSubsistence80-20261129-recovery.json).
+The harness now persists pending metrics and compares sequentially; its repaired
+live/save path passes on a completed seed-11 save. All 74 registered headless
+suites pass. Unity compilation and interactive layout remain unverified.
+
+## Camp proximity, fishing attribution and net-chain revision — 29 November 2026
+
+[The revised native audit](NeolithicSubsistenceRevision.md) records 37 additional
+AI → Prepare → Resolve playthroughs (8,784 turns), with zero rejected orders,
+invariants, pure observation/planning and exact saved continuation. Camps can
+neighbor camps/villages, while village promotion retains three-tile spacing.
+Actual visitor grazing reaches 144,858 units in the five-world combined histories;
+combined population falls 5.14% to 442,401. Visible actual fishing-party harvest
+now identifies resident, hunter and passive paths: all 15,624 units of excess in
+the matched detection test become attributed without changing physical outcomes.
+Five 201-year continuations of a naturally established grazing encounter show
+closed access blocking all visitor forage, and an explicit closed-policy breach
+producing 16,463 units of harvest and observed pasture grievance. Native net
+production uses half the inputs and 20% less craft labor per unit, but the wider
+supply chain still does not realize its theoretical Fisher labor saving.
+Twenty relevant suites pass 57,452 assertions; Unity UI remains untested here.
+The older results below describe the prior rules and remain historical evidence.
+
+
+## Native subsistence playthroughs — 29 November 2026
+
+[The native audit](NeolithicSubsistencePlaythrough.md) completes 38 matched
+2,000-year AI playthroughs / 10,146 ordinary turns: six feature arms across five
+worlds plus four policy arms in two worlds. All pass invariants, census/Prepare
+purity, zero rejected orders and exact saved continuation. Five controls reproduce
+PR #53's published village populations and civic coordinates. Dairying raises
+food per Herder-year 24.0%; Netmaking raises catch 6.2% but raises Fisher labor
+32.3%, lowering food per Fisher-year 19.7%. Native visitor fishing is exercised,
+including zero harvest under closed access and 15,624 units of deliberate excess.
+None of that excess is detected. Radius-one pasture versus three-tile camp spacing
+prevents visitor grazing; two-tile vision plus required home-camp identification
+prevents ordinary village detection without additional owned-unit visibility.
+These are gameplay limitations, not validated successes. Both experimental
+presets now enable the resident-Fishing prerequisites they need for Netmaking.
+
+
+## Neolithic subsistence — 29 November 2026
+
+[NeolithicSubsistence.md](NeolithicSubsistence.md) records the PR #53 follow-up:
+219 focused assertions, 17 existing regression suites, 12 controlled eight-turn
+mixed-village runs with exact save continuation, scalar/reversed-four-worker replay,
+and 80/320/10,000-village preparation measurements. Fish and pasture both pass the
+100-stock/70%-home/two-20-demand-visitors => 15-each witness, zero/closed/unclaimed
+access, shared territory, actual overuse/detection, carried rights and renewing-stock
+subdivision checks. Netmaking earns discovery through actual useful craft; dairy
+through useful managed output at Close.
+
+At fixed target, two equipped net Fishers match three ordinary equipped Fishers.
+The dairy fixture produces 85.17 food with 14 animals/seven Herders versus 81.11
+with 20 animals/eight Herders, charges 1.4 milking worker-years, and slaughters none.
+Controlled reserved access leaves 251.18 fish after eight turns versus 0.66 under
+open access; deliberate overuse leaves 0.44 and accumulates 1,382.68 observed excess.
+These are synthetic comparisons, not natural-world balance evidence. Unity import,
+compilation and interactive controls remain unverified because no editor is installed.
+Machine-readable [evidence](Experiments/NeolithicSubsistence-20261129-summary.json)
+includes complete per-turn receipts, workforce, stocks, grievances and scale results.
+
 ## Field domestication — 6 November 2026
 
 The approved update uses detection/contact distances of 12/6 shortest

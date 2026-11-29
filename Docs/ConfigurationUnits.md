@@ -1,5 +1,32 @@
 # Configuration units
 
+## Opt-in subsistence settings
+
+`SimulationConfig.Subsistence` defaults to null. The annual-food and civic
+experimental presets supply a block and enable both resident-Fishing prerequisites
+(`NeolithicFishingEnabled`, `CorrectedAquaticSeasonalPressureEnabled`); the general opening and absent-field saves
+do not. Its defaults are:
+
+| Field | Default | Units and effect |
+|---|---:|---|
+| `ClaimsEnabled`, `NetmakingEnabled`, `DairyingEnabled` | true | Independent booleans within an explicitly supplied block. |
+| `RelaxMobileCampSpacing` | false | Experimental profiles set true: mobile distance 1, village distance remains `MinimumCampSpacing` (3). |
+| `IdentifyVisibleFishingCrews` | false | Experimental profiles set true: actual fish catch at visible grounds identifies the source without home visibility. |
+| `EfficientNetCrafting` | false | Experimental profiles set true: half fiber/stone/wood per net, 1.25 times craft output rate. |
+| `NetHarvestMultiplier` | 1.5 | Additional equipped catch multiplier after Netmaking; no effect on bare Fisher work. |
+| `NetFiber` | 0.5 | Fabric-equivalent plant feedstock per Fishing Tool, multiplied by `PlantFoodPerFabricUnit` and halved under `EfficientNetCrafting`; wood/stone/labor and service wear still apply. |
+| `DairyFoodMultiplier` | 1.5 | Multiplier on the existing eligible living-animal food receipt after Dairying. |
+| `MilkingLaborShare` | 0.2 | Fraction of assigned Herder time reserved for milking when eligible dairy animals are owned. |
+| `DairyForageMultiplier` | 1.15 | Multiplier on eligible managed animals' physical forage requirements and forecasts. |
+
+Camp `FishHomePercent` and `PastureHomePercent` are independent integer percentages
+in [0,100], initially 70. `Automatic` allows the Elder to adjust them using owner-local
+nutrition, own resource shortfall and PR #53 civic/cooperation signals. New automated
+non-player camps enable it; the human camp defaults to manual. `OveruseFish` and
+`OverusePasture` are explicit visitor decisions, initially false. A changed percentage
+redistributes existing rights deliberately; unchanged policy never resets a quota.
+[NeolithicSubsistence.md](NeolithicSubsistence.md) defines the stock-backed ledger.
+
 The September 20 Neolithic recipe, absolute worker-time, Housing, Fabric and
 expectation constants/sweeps are listed in
 [NeolithicRealignment.md](NeolithicRealignment.md#centralized-calibration-and-sweeps).

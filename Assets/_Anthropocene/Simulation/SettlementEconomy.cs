@@ -50,7 +50,7 @@ namespace Anthropocene.Simulation
             {
                 var species = world.Config.GetSpecies(herd.Species);
                 animals += herd.Animals;
-                food += herd.Animals * Math.Max(0, species.FoodConsumption);
+                food += herd.Animals * Math.Max(0, species.FoodConsumption) * SubsistenceTechnology.ForageMultiplier(world, camp, herd.Species);
                 water += herd.Animals * Math.Max(0, species.FreshwaterConsumption);
             }
             return animals > 0

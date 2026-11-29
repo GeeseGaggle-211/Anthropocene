@@ -229,7 +229,7 @@ namespace Anthropocene.Simulation
             foreach (var herd in herds)
             {
                 var species = w.Config.GetSpecies(herd.Species);
-                double food = Animals(herd) * species.FoodConsumption * intervals;
+                double food = Animals(herd) * species.FoodConsumption * intervals * SubsistenceTechnology.ForageMultiplier(w, c, herd.Species);
                 double water = Animals(herd) * species.FreshwaterConsumption * intervals;
                 requestedFood[herd.Id] = food; requestedWater[herd.Id] = water;
                 ManagedHerdLocalClaims.Append(w, campTile ?? c.Tile, herd.Id, food, water,
@@ -267,7 +267,7 @@ namespace Anthropocene.Simulation
                 double count = Animals(herd);
                 forecast.GrowthRate += count * species.GrowthRate;
                 forecast.CarcassFood += count * species.FoodYield;
-                forecast.FoodConsumption += count * species.FoodConsumption;
+                forecast.FoodConsumption += count * species.FoodConsumption * SubsistenceTechnology.ForageMultiplier(w, c, herd.Species);
                 forecast.WaterConsumption += count * species.FreshwaterConsumption;
                 transfers.TryGetValue(herd.Id, out var realized);
                 double foodNutrition = requestedFood[herd.Id] <= 1e-12 ? 1 : Numbers.Clamp(realized.food / requestedFood[herd.Id], 0, 1);
@@ -284,7 +284,7 @@ namespace Anthropocene.Simulation
                         ref deathRemainder);
                     producingAnimals = Math.Max(0, producingAnimals - deaths);
                 }
-                forecast.AnimalFood += ManagedAnimalFoodYield(w, producingAnimals, nutrition, management, intervals);
+                forecast.AnimalFood += ManagedAnimalFoodYield(w, producingAnimals, nutrition, management, intervals) * SubsistenceTechnology.FoodMultiplier(w, c, herd.Species);
             }
             double totalAnimals = herds.Sum(Animals);
             if (totalAnimals > 0)
@@ -414,12 +414,13 @@ namespace Anthropocene.Simulation
                 demands.Add(new Demand { Tile = hunter.Tile, Entity = hunter.Id, Kind = "Foraging", ImpactMultiplier = PracticeEffects.GatheringImpact(w.Config, w.Camps.First(c => c.Id == hunter.SourceCamp)), Food = Math.Min(need, hunter.Population * w.Config.HunterForagePerPerson * intervals) });
             }
             var campTiles = w.Camps.ToDictionary(c => c.Id, c => c.Tile);
+            var subsistenceCamps = w.Camps.ToDictionary(c => c.Id);
             // Wild herds claim first; managed herds then route their water, in herd-ID order, around sources the
             // claims already placed saturate (ManagedHerdLocalClaims.Append, residual split).
             foreach (var herd in w.Herds.OrderBy(h => h.Id))
             {
                 var species = w.Config.GetSpecies(herd.Species);
-                herd.UnmetFood = herd.Animals * species.FoodConsumption * intervals; herd.UnmetFreshwater = herd.Animals * species.FreshwaterConsumption * intervals;
+                herd.UnmetFood = herd.Animals * species.FoodConsumption * intervals * SubsistenceTechnology.ForageMultiplier(w, subsistenceCamps.TryGetValue(herd.DomesticCamp, out var owner) ? owner : null, herd.Species); herd.UnmetFreshwater = herd.Animals * species.FreshwaterConsumption * intervals;
                 if (herd.DomesticCamp >= 0) continue;
                 int source = FreshwaterAccess.Source(w, herd.Tile);
                 demands.Add(new Demand { Tile = herd.Tile, Entity = herd.Id, Kind = "Herd", PotentialFood = herd.UnmetFood, Freshwater = source == herd.Tile ? herd.UnmetFreshwater : 0 });
@@ -662,6 +663,7 @@ namespace Anthropocene.Simulation
             double intervals = horizon.ReferenceIntervals;
             double years = horizon.Years;
             double generationScale = horizon.PracticeScale;
+            var campsById = w.Camps.ToDictionary(c => c.Id);
             var managementByHerd = new Dictionary<int, double>();
             var managementPlans = new Dictionary<int, HerdingManagementPlan>();
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
@@ -688,7 +690,8 @@ namespace Anthropocene.Simulation
                 }
                 var species = w.Config.GetSpecies(herd.Species);
                 herd.StartingAnimals = herd.Animals;
-                double foodRequired = herd.Animals * species.FoodConsumption * intervals;
+                var dairyCamp = campsById[herd.DomesticCamp];
+                double foodRequired = herd.Animals * species.FoodConsumption * intervals * SubsistenceTechnology.ForageMultiplier(w, dairyCamp, herd.Species);
                 double waterRequired = herd.Animals * species.FreshwaterConsumption * intervals;
                 double foodNutrition = foodRequired <= 1e-12 ? 1 : Numbers.Clamp(1 - herd.UnmetFood / foodRequired, 0, 1);
                 double waterNutrition = waterRequired <= 1e-12 ? 1 : Numbers.Clamp(1 - herd.UnmetFreshwater / waterRequired, 0, 1);
@@ -705,7 +708,7 @@ namespace Anthropocene.Simulation
                     herd.Animals -= deaths;
                 }
                 herd.SurvivingAnimals = herd.Animals; herd.StarvationDeaths = deaths;
-                double potential = ManagedAnimalFoodYield(w, herd.Animals, nutrition, management, intervals);
+                double potential = ManagedAnimalFoodYield(w, herd.Animals, nutrition, management, intervals) * SubsistenceTechnology.FoodMultiplier(w, dairyCamp, herd.Species);
                 herd.AnimalFoodPotential = potential;
                 potentialByCamp[herd.DomesticCamp] = (potentialByCamp.TryGetValue(herd.DomesticCamp, out double total) ? total : 0) + herd.AnimalFoodPotential;
                 var managementPlan = managementPlans.TryGetValue(herd.DomesticCamp, out var realizedManagement) ? realizedManagement : null;
@@ -752,6 +755,13 @@ namespace Anthropocene.Simulation
                         record.Transfers.Add(new Transfer { Tile = herd.Tile, Entity = camp.Id, Kind = "Animal Product", Food = accepted });
                     }
                     herd.AnimalFoodProduced = accepted;
+                    var dairyReport = reportByHerd[herd.Id];
+                    double dairyMultiplier = SubsistenceTechnology.FoodMultiplier(w, camp, herd.Species);
+                    dairyReport.DairyFood = accepted * (1 - 1 / dairyMultiplier);
+                    dairyReport.MilkingWorkerYears = managementPlans[camp.Id].HerderYears *
+                        (1 - SubsistenceTechnology.HerdWorkFraction(w, camp)) * herd.StartingAnimals / Math.Max(1, managementPlans[camp.Id].Animals);
+                    SubsistenceTechnology.RecordDairy(w, camp, herd.Species, accepted,
+                        managementPlans[camp.Id].HerderYears * herd.StartingAnimals / Math.Max(1, managementPlans[camp.Id].Animals));
                     var species = w.Config.GetSpecies(herd.Species);
                     int newborns = 0;
                     if (herd.Animals > 0)
