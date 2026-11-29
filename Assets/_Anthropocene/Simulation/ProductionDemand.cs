@@ -685,7 +685,7 @@ namespace Anthropocene.Simulation
             }
             foreach (var claim in d.Claims)
             {
-                if (claim.Good == CraftGood.Pots)
+                if (claim.Good == CraftGood.Pots || claim.Good == CraftGood.KilnPots)
                 {
                     // Pots: the reserve the desired storage needs beyond natural storage, less the pots
                     // that survive this turn's decay; Quantity is the existing gap.
@@ -1005,13 +1005,15 @@ namespace Anthropocene.Simulation
         internal IrrigationOrder Irrigation;
         internal CivicOrder Civic;
         internal CivicOrder Sanitation;
-        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null;
+        internal double KilnConstruction;
+        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0;
         internal ProductionOrder CopyForPreparation()
         {
             var copy = ceilings == null
                 ? new ProductionOrder(Goods, new Dictionary<CraftGood, double>(keys))
                 : new ProductionOrder(Goods, (IReadOnlyDictionary<CraftGood, double>)ceilings);
             copy.ProtectedClothingUnits = ProtectedClothingUnits;
+            copy.KilnConstruction = KilnConstruction;
             if (Irrigation != null) copy.Irrigation = new IrrigationOrder {
                 Project = Irrigation.Project, Construction = Irrigation.Construction, Upkeep = Irrigation.Upkeep };
             if (Civic != null) copy.Civic = new CivicOrder {

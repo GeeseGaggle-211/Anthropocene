@@ -707,7 +707,10 @@ namespace Anthropocene.Simulation
             Request("fishing tools", ServiceClass.Continuity, CraftGood.FishingTools,
                 fishers > 0 ? Math.Max(0, NeolithicProduction.FishingToolDemand(w, candidate, years)) : 0);
             // Storage: the Pots the food reserve needs beyond natural storage.
-            Request("storage", ServiceClass.Recovery, CraftGood.Pots, Math.Max(0, NeolithicProduction.PotDemand(w, c, years, residents)));
+            double potNeed = Math.Max(0, NeolithicProduction.PotDemand(w, c, years, residents));
+            double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources, planStaffing: true);
+            Request("kiln storage", ServiceClass.Recovery, CraftGood.KilnPots, kilnPots);
+            Request("storage", ServiceClass.Recovery, CraftGood.Pots, potNeed - kilnPots);
             Request LabourRequest(string service, ServiceClass cls, string role, double persons)
             {
                 if (!(persons > Epsilon)) return null;
@@ -1001,6 +1004,24 @@ namespace Anthropocene.Simulation
                         canalBuild.PriorityScore = irrigationProject.AnnualFoodGain * years /
                             Math.Max(Epsilon, constructionYears * irrigationProject.Remaining + annualHarvest * years);
                     }
+                }
+            }
+            Request kilnBuild = null;
+            double kilnDemand = KilnEconomy.BuildDemand(w, c, years);
+            if (kilnDemand > Epsilon && Usable(byGood[CraftGood.KilnConstruction]) && Usable(byGood[CraftGood.KilnPots]))
+            {
+                double woodRate = SpecialistProductivity.ExtractionRate(w, c, MaterialId.Wood,
+                    c.People.HasTech(EconomicIntents.RequiredTechnology(MaterialEconomy.Specialist(MaterialId.Wood))) ? MaterialEconomy.Specialist(MaterialId.Wood) : WorkforceRoles.Gatherer) * perYear;
+                double saved = Craft(CraftGood.Pots).RoleYears.Values.Sum() - Craft(CraftGood.KilnPots).RoleYears.Values.Sum()
+                    - w.Config.Kilns.FuelPerPot / Math.Max(Epsilon, woodRate);
+                double buildCost = RecurringBundleRoleYears(CraftGood.KilnConstruction)
+                    + w.Config.Kilns.HousingMaterials * byGood[CraftGood.HousingMaterial].ConstructionMaterial / Math.Max(Epsilon, woodRate);
+                double k = Math.Log(2) / w.Config.Kilns.HalfLifeYears;
+                double saving = saved * (1 - Math.Exp(-k * w.Config.Kilns.PaybackYears)) / k;
+                if (saving > buildCost && (c.Inventory.Wood + alloc.AccessibleWood) > Epsilon)
+                {
+                    kilnBuild = Request("kiln capacity", ServiceClass.Development, CraftGood.KilnConstruction, kilnDemand);
+                    if (kilnBuild != null) kilnBuild.PriorityScore = saving / Math.Max(Epsilon, buildCost);
                 }
             }
             Request civicUpkeep = null, civicBuild = null, civicStewards = null;
@@ -2100,6 +2121,7 @@ namespace Anthropocene.Simulation
             foreach (var r in recipes) if (!order.Contains(r.Good)) order.Add(r.Good);
             foreach (var r in recipes) if (!alloc.Ceilings.ContainsKey(r.Good)) alloc.Ceilings[r.Good] = 0;
             production = new ProductionOrder(order.ToArray(), alloc.Ceilings);
+            production.KilnConstruction = kilnBuild?.Granted ?? 0;
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
                 production.Irrigation = new IrrigationOrder { Project = irrigationProject,
                     Construction = canalBuild?.Granted ?? 0, Upkeep = canalUpkeep?.Granted ?? 0 };

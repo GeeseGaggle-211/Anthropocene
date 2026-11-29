@@ -107,7 +107,7 @@ namespace Anthropocene.Simulation
     public sealed class SettlementObservation
     {
         public readonly int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
-        public readonly double FishingTools, DairyFood, MilkingWorkerYears;
+        public readonly double FishingTools, DairyFood, MilkingWorkerYears, KilnCapacity;
         public readonly bool SubsistenceEnabled;
         public readonly SubsistenceGrievance[] SubsistenceGrievances;
         public readonly double AnimalFabric, LightHousing, HerdingTools, FixedHousing, HousingMaterial;
@@ -138,6 +138,7 @@ namespace Anthropocene.Simulation
             FisherPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
             StewardPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
             FishingTools = c.Inventory.FishingTools;
+            KilnCapacity = KilnEconomy.Capacity(index.World, c, index.World.Days);
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
             SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);

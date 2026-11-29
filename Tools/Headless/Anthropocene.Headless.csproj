@@ -11,6 +11,7 @@
     <Compile Include="../../Assets/_Anthropocene/Simulation/*.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="SubsistenceChecks.cs" />
+    <Compile Include="KilnChecks.cs" />
     <Compile Include="AnnualLandFoodChecks.cs" />
     <Compile Include="SaveCodecChecks.cs" />
     <Compile Include="ParallelChecks.cs" />

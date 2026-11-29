@@ -1,5 +1,15 @@
 # Turn-resolution pass contract
 
+## Kiln capital
+
+With optional `Kilns`, installed opening capacity supplies an analytically
+integrated, finite pottery service over elapsed years. Ordinary and kiln firing
+share the useful storage demand. Potters pay clay, tools and kiln fuel through
+normal recipes; Builders compete for construction labor, Housing Materials and
+tools. Paid capacity commits after production and begins service next turn.
+Useful ordinary Potter firing advances Kiln Firing at Close. Site-keyed structures
+stay behind on departure; idle sites deteriorate lazily without map scans.
+
 ## Opt-in subsistence extension
 
 With `Subsistence.ClaimsEnabled`, resource resolution first recognizes village

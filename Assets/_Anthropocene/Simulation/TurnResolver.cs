@@ -204,6 +204,7 @@ namespace Anthropocene.Simulation
             using (PhaseProfile.Scope("Technology")) TechnologyDiscovery.Resolve(w, record);
             AgriculturalTechnology.Close(w, record);
             SubsistenceTechnology.Close(w, record);
+            KilnEconomy.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
             using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
             // Close phase, after demography and progression: freeze the post-demography snapshot, then fission (Docs/Fission.md).
@@ -592,6 +593,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
+            KilnEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

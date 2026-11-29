@@ -638,5 +638,6 @@
     "SanitationDevelopmentMinPopulation": 1200
   },
   "AnnualLandFoodEnabled": true,
+  "Kilns": { "OutputMultiplier": 2, "FuelPerPot": 0.1, "BuilderYears": 0.5, "HousingMaterials": 0.25, "HalfLifeYears": 80, "PaybackYears": 40 },
   "Subsistence": { "RelaxMobileCampSpacing": true, "IdentifyVisibleFishingCrews": true, "EfficientNetCrafting": true, "ClaimsEnabled": true, "NetmakingEnabled": true, "DairyingEnabled": true, "NetHarvestMultiplier": 1.5, "NetFiber": 0.5, "DairyFoodMultiplier": 1.5, "MilkingLaborShare": 0.2, "DairyForageMultiplier": 1.15 }
 }

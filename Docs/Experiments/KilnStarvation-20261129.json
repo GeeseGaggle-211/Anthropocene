@@ -1,0 +1,3920 @@
+{
+  "runs": [
+    {
+      "seed": 11,
+      "arm": "control",
+      "StarvationDeaths": 5131.052073177263,
+      "PersonYears": 556058362.7497121,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 87607.0,
+      "Emigrated": 87607.0,
+      "starvationInNeverKilnCamps": 5131.052073177255,
+      "starvationPer100kPersonYears": 0.9227542317328308
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "StarvationDeaths": 5164.399316524759,
+      "PersonYears": 557907289.0857496,
+      "kilnBuild": 5483.899764029688,
+      "kilnPots": 535047.9414914036,
+      "Immigrated": 100610.0,
+      "Emigrated": 100610.0,
+      "starvationDuringConstruction": 0.0,
+      "starvationDuringFiring": 0.0,
+      "starvationInNeverKilnCamps": 5164.111602824428,
+      "starvationPer100kPersonYears": 0.9256733901053223
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "StarvationDeaths": 3130.501114550185,
+      "PersonYears": 785379761.0014039,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 283761.0,
+      "Emigrated": 283761.0,
+      "starvationInNeverKilnCamps": 3130.501114550184,
+      "starvationPer100kPersonYears": 0.3985971207812406
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "StarvationDeaths": 4328.182928507769,
+      "PersonYears": 776602590.5443587,
+      "kilnBuild": 7694.169955069378,
+      "kilnPots": 733033.0338339729,
+      "Immigrated": 273459.0,
+      "Emigrated": 273459.0,
+      "starvationDuringConstruction": 0.05970560392255014,
+      "starvationDuringFiring": 0.11442998629257391,
+      "starvationInNeverKilnCamps": 4327.4494485079595,
+      "starvationPer100kPersonYears": 0.5573227518432476
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "StarvationDeaths": 6733.107637128771,
+      "PersonYears": 1119909557.0023088,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 391859.0,
+      "Emigrated": 391859.0,
+      "starvationInNeverKilnCamps": 6733.107637128773,
+      "starvationPer100kPersonYears": 0.6012188747769468
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "StarvationDeaths": 6811.006921170772,
+      "PersonYears": 1139698630.3226576,
+      "kilnBuild": 10725.003892986453,
+      "kilnPots": 1021432.1531142634,
+      "Immigrated": 393338.0,
+      "Emigrated": 393338.0,
+      "starvationDuringConstruction": 0.0,
+      "starvationDuringFiring": 0.0,
+      "starvationInNeverKilnCamps": 6810.240367393439,
+      "starvationPer100kPersonYears": 0.5976147325229761
+    }
+  ],
+  "lineages": [
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1772,
+      "starvation": 0.06057755505725946
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1775,
+      "starvation": 1267.6701496121389
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1779,
+      "starvation": 29.77023953565541
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1782,
+      "starvation": 99.34836045007515
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1784,
+      "starvation": 2023.0715224006588
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1789,
+      "starvation": 0.05802463969382823
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1793,
+      "starvation": 292.2733625929507
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1796,
+      "starvation": 45.10226998281925
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1806,
+      "starvation": 0.2877137003260829
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1810,
+      "starvation": 36.90100304830204
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1813,
+      "starvation": 1017.8836827918614
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1823,
+      "starvation": 51.70642722085061
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1824,
+      "starvation": 114.7799742399172
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1827,
+      "starvation": 0.8925727762297283
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1840,
+      "starvation": 19.579467461498623
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1841,
+      "starvation": 126.8127090246327
+    },
+    {
+      "seed": 11,
+      "arm": "control",
+      "founderCamp": 1842,
+      "starvation": 4.854016144587005
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1772,
+      "starvation": 0.06057755505725946
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1775,
+      "starvation": 634.0122574202848
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1779,
+      "starvation": 29.77023953565541
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1782,
+      "starvation": 92.42290782296276
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1784,
+      "starvation": 2024.1984418915467
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1789,
+      "starvation": 0.05802463969382823
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1793,
+      "starvation": 286.12141062710685
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1796,
+      "starvation": 76.27534865832445
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1806,
+      "starvation": 0.2877137003260829
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1810,
+      "starvation": 36.90100304830204
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1813,
+      "starvation": 1424.329505214479
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1823,
+      "starvation": 55.07959780448586
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1824,
+      "starvation": 114.7799742399172
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1827,
+      "starvation": 0.8925727762297283
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1833,
+      "starvation": 93.70170783333883
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1840,
+      "starvation": 19.579467461498623
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1841,
+      "starvation": 271.074550150954
+    },
+    {
+      "seed": 11,
+      "arm": "final-kiln",
+      "founderCamp": 1842,
+      "starvation": 4.854016144587005
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1095,
+      "starvation": 18.03621347209507
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1098,
+      "starvation": 2023.410125203039
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1112,
+      "starvation": 0.22305605377580495
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1113,
+      "starvation": 15.55053156329259
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1118,
+      "starvation": 406.6807306212763
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1120,
+      "starvation": 333.4132759458909
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1122,
+      "starvation": 0.4568580339074574
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1126,
+      "starvation": 0.6184809272997256
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1140,
+      "starvation": 0.000569086220145558
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1144,
+      "starvation": 25.6018923679912
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1145,
+      "starvation": 89.46489218310695
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1148,
+      "starvation": 14.160625733662851
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1155,
+      "starvation": 154.0203739186495
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1159,
+      "starvation": 31.65819749200821
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "founderCamp": 1161,
+      "starvation": 17.205291947964724
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1095,
+      "starvation": 18.03621347209507
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1098,
+      "starvation": 2861.416778748753
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1112,
+      "starvation": 0.22305605377580495
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1113,
+      "starvation": 15.55053156329259
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1118,
+      "starvation": 512.6211843461151
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1120,
+      "starvation": 364.4606441339329
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1122,
+      "starvation": 38.34175324068747
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1126,
+      "starvation": 0.6184809272997256
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1140,
+      "starvation": 0.000569086220145558
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1144,
+      "starvation": 25.6018923679912
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1145,
+      "starvation": 89.46489218310695
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1148,
+      "starvation": 14.160625733662851
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1155,
+      "starvation": 206.82665859807756
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1159,
+      "starvation": 163.65435610479773
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "founderCamp": 1161,
+      "starvation": 17.205291947964724
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1129,
+      "starvation": 243.342807143104
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1130,
+      "starvation": 204.24891229103523
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1139,
+      "starvation": 298.356605667713
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1146,
+      "starvation": 8.246179436157329
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1155,
+      "starvation": 198.7367627582015
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1157,
+      "starvation": 587.5775845573588
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1165,
+      "starvation": 548.2628261659161
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1168,
+      "starvation": 0.5706039736905603
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1170,
+      "starvation": 0.1958484495183195
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1171,
+      "starvation": 23.680138027875824
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1174,
+      "starvation": 460.1703818221842
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1177,
+      "starvation": 107.47782811777914
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1179,
+      "starvation": 1495.8985280495438
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1181,
+      "starvation": 36.97587624995448
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1183,
+      "starvation": 706.543694414921
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1185,
+      "starvation": 593.7213672158272
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1187,
+      "starvation": 692.8951378004451
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1192,
+      "starvation": 33.53431309776396
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1195,
+      "starvation": 102.90831369090746
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1196,
+      "starvation": 16.49874562387002
+    },
+    {
+      "seed": 1729,
+      "arm": "control",
+      "founderCamp": 1197,
+      "starvation": 373.26518257500646
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1123,
+      "starvation": 0.1173322044129306
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1129,
+      "starvation": 264.3419004922643
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1130,
+      "starvation": 148.7952100092366
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1139,
+      "starvation": 325.3265044249393
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1146,
+      "starvation": 8.246179436157329
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1155,
+      "starvation": 207.4872890543674
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1165,
+      "starvation": 600.473121236431
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1168,
+      "starvation": 0.5706039736905603
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1170,
+      "starvation": 0.1958484495183195
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1171,
+      "starvation": 52.809873081817514
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1174,
+      "starvation": 556.1724865991314
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1177,
+      "starvation": 107.47782811777914
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1179,
+      "starvation": 1599.1018574086845
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1181,
+      "starvation": 9.22658564282628
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1183,
+      "starvation": 654.5201506727933
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1185,
+      "starvation": 597.7806252225315
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1187,
+      "starvation": 598.4461169059282
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1192,
+      "starvation": 32.17698499370198
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1195,
+      "starvation": 87.452247396599
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1196,
+      "starvation": 16.49874562387002
+    },
+    {
+      "seed": 1729,
+      "arm": "final-kiln",
+      "founderCamp": 1197,
+      "starvation": 943.789430224101
+    }
+  ],
+  "witnesses": [
+    {
+      "seed": 47,
+      "arm": "control",
+      "camp": 1830,
+      "StarvationDeaths": 66.98274168304307,
+      "PersonYears": 729857.4547736883,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 5370.0,
+      "Emigrated": 892.0,
+      "yearsBelowHalfNutrition": 45.71021217530283
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "camp": 1919,
+      "StarvationDeaths": 61.348129720240216,
+      "PersonYears": 977765.4693910814,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 5100.0,
+      "Emigrated": 429.0
+    },
+    {
+      "seed": 47,
+      "arm": "control",
+      "camp": 1908,
+      "StarvationDeaths": 185.30119223860228,
+      "PersonYears": 675984.7664923162,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 7336.0,
+      "Emigrated": 916.0,
+      "yearsBelowHalfNutrition": 86.16039240453685
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "camp": 1830,
+      "StarvationDeaths": 601.791061755852,
+      "PersonYears": 521136.27565770166,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 9215.0,
+      "Emigrated": 161.0,
+      "yearsBelowHalfNutrition": 275.96470081834343
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "camp": 1919,
+      "StarvationDeaths": 465.1143399563531,
+      "PersonYears": 700175.1782806815,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 6672.0,
+      "Emigrated": 335.0
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "camp": 1908,
+      "StarvationDeaths": 433.92269025658123,
+      "PersonYears": 570730.0295723964,
+      "kilnBuild": 0.0,
+      "kilnPots": 0.0,
+      "Immigrated": 6810.0,
+      "Emigrated": 150.0,
+      "yearsBelowHalfNutrition": 140.26894437197902
+    }
+  ],
+  "details": [
+    {
+      "seed": 47,
+      "arm": "control",
+      "camp": 1830,
+      "finalTwoTurns": [
+        {
+          "Turn": 171,
+          "startYear": 1989.849650511434,
+          "endYear": 1996.7998451759697,
+          "demography": {
+            "Explanation": "Population 620 + 0 additions - 105 deaths = 515 (-16.9%). Physical food service was incomplete. 12 then moved to other settlements.",
+            "Camp": 1830,
+            "StartingPopulation": 620,
+            "Additions": 0,
+            "Deaths": 105,
+            "EndingPopulation": 515,
+            "SurplusSteps": 0,
+            "DeficitSteps": 1,
+            "RecoverySteps": 0,
+            "Years": 6.9501946645356725,
+            "FoodProduced": 14236.625626772264,
+            "FoodReceived": 14236.625626772264,
+            "TerrestrialFood": 14236.625626772264,
+            "MarineFood": 0,
+            "LakeFood": 0,
+            "HuntFood": 0,
+            "FishFood": 0,
+            "ForageFood": 0,
+            "AnimalFood": 0,
+            "Slaughtered": 0,
+            "SlaughterFood": 0,
+            "FoodRequired": 17236.482768048467,
+            "FoodConsumed": 14034.674258789903,
+            "InitialReserves": 2.1714238426098086e-06,
+            "FinalReserves": 0,
+            "DiscardedInventory": 0,
+            "FractionalProgress": -0.15369890654184165,
+            "NetPercent": -16.93548387096774,
+            "ManufacturingFood": 201.95137015378324,
+            "GrowthFoodAccepted": 0,
+            "SplitOff": 0,
+            "Emigrated": 12,
+            "Immigrated": 0,
+            "QoLMortalityReduction": 0,
+            "QoL": 0.8091282486602206,
+            "FishingVillageMaturity": 0,
+            "FishingVillageMealSupport": 0,
+            "Model": 1,
+            "GrossBirths": 0,
+            "GrossDeaths": 105,
+            "ContinuousBirths": 0,
+            "ContinuousDeaths": 105.18130281863081,
+            "ExposureDeaths": 12.772109612548528,
+            "CrowdingDeaths": 69.37142988477362,
+            "DiseaseDeaths": 23.037763321308656,
+            "StarvationDeaths": 0,
+            "AdditionalDeaths": 0,
+            "PersonYears": 3922.505455404718,
+            "Nutrition": 0.8944967966489308,
+            "ClothingCoverage": 1,
+            "HousingCoverage": 1,
+            "EffectiveFertilityRate": 0,
+            "EffectiveMortalityRate": 0.026814826394620878,
+            "ExposureMortalityRate": 0.0032561100953856347,
+            "CrowdingMortalityRate": 0.017685489714026666,
+            "DiseaseMortalityRate": 0.005873226585208575,
+            "StarvationMortalityRate": 0,
+            "EquilibriumPopulation": 0,
+            "CauseCorrection": 3.1270130574619595e-05,
+            "ConservationError": 1.4210854715202004e-14,
+            "IntegerExtinctionResidual": 0,
+            "IntegerExtinction": false,
+            "RootEvaluations": 528,
+            "BandsCrossed": 132,
+            "HazardEvaluations": 660,
+            "QuadratureEvaluations": 660,
+            "ServiceIterations": 33,
+            "CoupledPools": 1,
+            "CoupledCohorts": 1,
+            "CoupledRateEvaluations": 660,
+            "CoupledAcceptedSteps": 132,
+            "CoupledRejectedSteps": 0,
+            "CoupledServiceEvaluations": 33,
+            "CoupledScalarReductions": 1,
+            "HasPositiveEquilibrium": false,
+            "DeclineToExtinction": true,
+            "TradeFood": 0,
+            "LimitingFactor": "Physical food service was incomplete"
+          },
+          "incoming": [],
+          "outgoing": [
+            {
+              "Turn": 171,
+              "SourceCamp": 1830,
+              "DestinationCamp": 1804,
+              "SourceSociety": 1829,
+              "DestinationSociety": 1803,
+              "SourceBefore": 515,
+              "DestinationBefore": 209,
+              "Intended": 12,
+              "Migrants": 12,
+              "Distance": 1,
+              "Kin": true,
+              "SourceQoL": 0.8228218170691365,
+              "DestinationQoL": 0.6899047776597275,
+              "Utility": 0.07769956282965673,
+              "PostInflowQoL": 0.9592999030956407,
+              "Plant": 0,
+              "Animal": 0,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 0,
+              "SourceMortalityBefore": 0.02467941471784391,
+              "DestinationMortalityBefore": 0.013322313019572013,
+              "SourceMortalityAfter": 0.024178421819359336,
+              "DestinationMortalityAfter": 0.01346699123658808,
+              "MortalityGap": -0.01121242348125583,
+              "SourceNetRateAfter": 0.020821578180640662,
+              "DestinationNetRateAfter": 0.03153300876341192,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.07769956282965673,
+              "SourceUtilityChange": 0.006483760206815958,
+              "IncumbentUtilityChange": 0.008709594204619031,
+              "AggregateWelfareChange": 0.008244857943494327,
+              "ForecastSourceQoL": 0.9234166623122166,
+              "ForecastDestinationQoL": 0.9592999030956407,
+              "ForecastSourceNoMoveQoL": 0.9198711724309002,
+              "ForecastSourceNoMoveMortalityRisk": 0.1576222545101339,
+              "ForecastSourceNutrition": 1,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 1,
+              "ForecastDestinationClothing": 0.9752280197453806,
+              "ForecastSourceHousing": 1,
+              "ForecastDestinationHousing": 0.9766778291146497,
+              "ForecastSourceMortalityRisk": 0.15468398418463436,
+              "ForecastDestinationMortalityRisk": 0.08935142234521765,
+              "ForecastDestinationStability": 0.7805019015302687,
+              "ForecastSourceRenewableFoodRatio": 1.4757427251962085,
+              "ForecastDestinationRenewableFoodRatio": 1.514933334206948,
+              "ForecastDestinationPlantFoodProduction": 11323.203221320191,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.003255509888111372,
+              "ForecastSourceCrowdingRate": 0.015708974534293225,
+              "ForecastSourceDiseaseRate": 0.005213937396954738,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.0039600793187955915,
+              "ForecastDestinationCrowdingRate": 0.007142002314070871,
+              "ForecastDestinationDiseaseRate": 0.002364909603721618,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            }
+          ],
+          "orders": [],
+          "own": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 430.9120692012117
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 3816.8609234141604,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 59.378454075562786,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 2890.133501290504,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 44.961465146892806,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 4516.119419153918,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 70.25673581266346,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 2795.4270005652475,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 43.48812731331509,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "shared": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 11035.11973458945,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 64.92723962820607
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 430.9120692012117
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 9053.77856068431,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 40.70017561894669
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 161.2445162172276
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 10457.699390014435,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 51.86679860182274
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 1742.8591997866183,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 7.77337534927301,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 3816.8609234141604,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 59.378454075562786,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1883,
+              "Food": 2181.5860095635685,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1804,
+              "Food": 1319.6959130567457,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1804,
+              "Food": 5.886012869167871,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 2890.133501290504,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 44.961465146892806,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1683,
+              "Food": 4568.022059606914,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 4516.119419153918,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 70.25673581266346,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 129049,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 308.36467486548855
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1883,
+              "Food": 84.58883375369625,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1804,
+              "Food": 1276.450927352376,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1804,
+              "Food": 5.693134691805426,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 2795.4270005652475,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 43.48812731331509,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1883,
+              "Food": 1597.769622094154,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "changes": [
+            {
+              "Tile": 127002,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 16714.224390567913,
+              "BeforeFreshwater": 85.03840688615604,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 16714.224390567913,
+              "AfterFreshwater": 89.12557299941984,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127003,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 15558.907330266182,
+              "BeforeFreshwater": 73.09191458795739,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 15560.239742901487,
+              "AfterFreshwater": 73.41517104641123,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128025,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 18658.300353661438,
+              "BeforeFreshwater": 0.9496842761359796,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 4.581995513194161,
+              "AfterPotentialFood": 18653.71958017722,
+              "AfterFreshwater": 71.19751542652817,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128026,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17738.170259076785,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 17738.170259076785,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128027,
+              "BeforeFood": 1003.7169548493598,
+              "BeforePotentialFood": 20771.66290204186,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 1140.9698918214242,
+              "AfterPotentialFood": 20908.915839013924,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 129049,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17370.483163357516,
+              "BeforeFreshwater": 25.000000476837155,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 17370.483163357516,
+              "AfterFreshwater": 0,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 129050,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 19889.82137918262,
+              "BeforeFreshwater": 24.999999046325684,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 19889.82137918262,
+              "AfterFreshwater": 24.999999046325684,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            }
+          ],
+          "production": [
+            {
+              "Camp": 1830,
+              "Good": 5,
+              "Role": "Toolmaker",
+              "Output": 72.65272213054618,
+              "WorkerIntervals": 72.65272213054618,
+              "Stone": 72.65272213054618,
+              "Clay": 0,
+              "Wood": 72.65272213054618,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 2,
+              "Role": "Weaver",
+              "Output": 201.95137015378324,
+              "WorkerIntervals": 201.95137015378324,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 0,
+              "PlantFood": 201.95137015378324,
+              "EquipmentWorkerIntervals": 201.95137015378324,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 50.48784253844581,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 3,
+              "Role": "Carpenter",
+              "Output": 186.31103519791827,
+              "WorkerIntervals": 186.31103519791827,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 186.31103519791827,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 186.31103519791827,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 46.577758799479575,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            }
+          ]
+        },
+        {
+          "Turn": 172,
+          "startYear": 1996.7998451759697,
+          "endYear": 2003.7221935924888,
+          "demography": {
+            "Explanation": "Population 503 + 0 additions - 73 deaths = 430 (-14.5%). Physical food service was incomplete. 77 more arrived from other settlements.",
+            "Camp": 1830,
+            "StartingPopulation": 503,
+            "Additions": 0,
+            "Deaths": 73,
+            "EndingPopulation": 430,
+            "SurplusSteps": 0,
+            "DeficitSteps": 1,
+            "RecoverySteps": 0,
+            "Years": 6.922348416519027,
+            "FoodProduced": 11797.336344946405,
+            "FoodReceived": 11797.336344946405,
+            "TerrestrialFood": 11797.336344946405,
+            "MarineFood": 0,
+            "LakeFood": 0,
+            "HuntFood": 0,
+            "FishFood": 0,
+            "ForageFood": 0,
+            "AnimalFood": 0,
+            "Slaughtered": 0,
+            "SlaughterFood": 0,
+            "FoodRequired": 13927.765014036282,
+            "FoodConsumed": 11649.975102367674,
+            "InitialReserves": 0,
+            "FinalReserves": 0,
+            "DiscardedInventory": 0,
+            "FractionalProgress": 0.07320280965290493,
+            "NetPercent": -14.512922465208748,
+            "ManufacturingFood": 147.3612425787304,
+            "GrowthFoodAccepted": 0,
+            "SplitOff": 0,
+            "Emigrated": 0,
+            "Immigrated": 77,
+            "QoLMortalityReduction": 0,
+            "QoL": 0.8458719429687955,
+            "FishingVillageMaturity": 0,
+            "FishingVillageMealSupport": 0,
+            "Model": 1,
+            "GrossBirths": 0,
+            "GrossDeaths": 73,
+            "ContinuousBirths": 0,
+            "ContinuousDeaths": 72.77667961754992,
+            "ExposureDeaths": 10.47429764084083,
+            "CrowdingDeaths": 46.78043545955202,
+            "DiseaseDeaths": 15.521946517157069,
+            "StarvationDeaths": 0,
+            "AdditionalDeaths": 0,
+            "PersonYears": 3216.8205511952333,
+            "Nutrition": 0.9053951655804239,
+            "ClothingCoverage": 1,
+            "HousingCoverage": 1,
+            "EffectiveFertilityRate": 0,
+            "EffectiveMortalityRate": 0.022623792175945037,
+            "ExposureMortalityRate": 0.0032561025628081823,
+            "CrowdingMortalityRate": 0.014542444850450363,
+            "DiseaseMortalityRate": 0.004825244762686491,
+            "StarvationMortalityRate": 0,
+            "EquilibriumPopulation": 0,
+            "CauseCorrection": 2.6343422335565024e-05,
+            "ConservationError": 0,
+            "IntegerExtinctionResidual": 0,
+            "IntegerExtinction": false,
+            "RootEvaluations": 429,
+            "BandsCrossed": 99,
+            "HazardEvaluations": 528,
+            "QuadratureEvaluations": 528,
+            "ServiceIterations": 33,
+            "CoupledPools": 1,
+            "CoupledCohorts": 1,
+            "CoupledRateEvaluations": 528,
+            "CoupledAcceptedSteps": 99,
+            "CoupledRejectedSteps": 0,
+            "CoupledServiceEvaluations": 33,
+            "CoupledScalarReductions": 1,
+            "HasPositiveEquilibrium": false,
+            "DeclineToExtinction": true,
+            "TradeFood": 0,
+            "LimitingFactor": "Physical food service was incomplete"
+          },
+          "incoming": [
+            {
+              "Turn": 172,
+              "SourceCamp": 1683,
+              "DestinationCamp": 1830,
+              "SourceSociety": 1682,
+              "DestinationSociety": 1829,
+              "SourceBefore": 773,
+              "DestinationBefore": 430,
+              "Intended": 77,
+              "Migrants": 77,
+              "Distance": 2,
+              "Kin": true,
+              "SourceQoL": 0.7822971780778384,
+              "DestinationQoL": 0.8541825115025434,
+              "Utility": 0.22248797064691983,
+              "PostInflowQoL": 0.9222426100212416,
+              "Plant": 7842.01660156296,
+              "Animal": 2.7179456379664967e-30,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 283.21373505446866,
+              "SourceMortalityBefore": 0.03689124004788025,
+              "DestinationMortalityBefore": 0.021132565198464577,
+              "SourceMortalityAfter": 0.03224649054961183,
+              "DestinationMortalityAfter": 0.0243454099061294,
+              "MortalityGap": -0.012545830141750848,
+              "SourceNetRateAfter": 0.012753509450388174,
+              "DestinationNetRateAfter": 0.020654590093870606,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.22248797064691983,
+              "SourceUtilityChange": 0.12379366642590861,
+              "IncumbentUtilityChange": -0.040195159417307225,
+              "AggregateWelfareChange": 0.06810461693299763,
+              "ForecastSourceQoL": 0.858518720970337,
+              "ForecastDestinationQoL": 0.9222426100212416,
+              "ForecastSourceNoMoveQoL": 0.7600360236753259,
+              "ForecastSourceNoMoveMortalityRisk": 0.2253732798882806,
+              "ForecastSourceNutrition": 1,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 1,
+              "ForecastDestinationClothing": 1,
+              "ForecastSourceHousing": 1,
+              "ForecastDestinationHousing": 1,
+              "ForecastSourceMortalityRisk": 0.20006231075738312,
+              "ForecastDestinationMortalityRisk": 0.15509189558727654,
+              "ForecastDestinationStability": 1,
+              "ForecastSourceRenewableFoodRatio": 1.9060271297773412,
+              "ForecastDestinationRenewableFoodRatio": 1.5110141197499407,
+              "ForecastDestinationPlantFoodProduction": 24887.829901766494,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.003255509888111372,
+              "ForecastSourceCrowdingRate": 0.021757480509088326,
+              "ForecastSourceDiseaseRate": 0.0072335001524121345,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.003255509888111372,
+              "ForecastDestinationCrowdingRate": 0.01583421374463715,
+              "ForecastDestinationDiseaseRate": 0.005255686273380875,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            }
+          ],
+          "outgoing": [],
+          "orders": [],
+          "own": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 348.19412535090703
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 3156.9556317994834,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 39.32427024276194,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 2447.799026424936,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 30.490739066939568,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 3735.317822747389,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 46.528575195906804,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 2312.1196160390477,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 28.80066342993996,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "shared": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 11009.934911557875,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 74.60774965325763
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 348.19412535090703
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 9006.761364369322,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 35.86257909035539
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 158.52177873828572
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 10420.386139043607,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 499.79355567267373
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 411.2417118891549
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 1708.4080528687848,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 7.723611320697955,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 3156.9556317994834,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 39.32427024276194,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1883,
+              "Food": 2864.761479845367,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1804,
+              "Food": 1324.6431234021047,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1804,
+              "Food": 5.988632871762094,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 2447.799026424936,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128027,
+              "Entity": 1830,
+              "Food": 30.490739066939568,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1683,
+              "Food": 4467.73339653784,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 3735.317822747389,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1830,
+              "Food": 46.528575195906804,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129049,
+              "Entity": 1883,
+              "Food": 952.3908626242287,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1804,
+              "Food": 1251.2192858996384,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1804,
+              "Food": 5.6566880640853014,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 2312.1196160390477,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1830,
+              "Food": 28.80066342993996,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 129050,
+              "Entity": 1883,
+              "Food": 2098.119829782971,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "changes": [
+            {
+              "Tile": 127002,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 16714.224390567913,
+              "BeforeFreshwater": 89.12557299941984,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 10.099442890906655,
+              "AfterPotentialFood": 16704.129171114833,
+              "AfterFreshwater": 95.08214327541948,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127003,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 15560.239742901487,
+              "BeforeFreshwater": 73.41517104641123,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 15561.220258886491,
+              "AfterFreshwater": 73.98116259946245,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128025,
+              "BeforeFood": 4.581995513194161,
+              "BeforePotentialFood": 18653.71958017722,
+              "BeforeFreshwater": 71.19751542652817,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 18649.137584664026,
+              "AfterFreshwater": 0,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128026,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17738.170259076785,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 17738.170259076785,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128027,
+              "BeforeFood": 1140.9698918214242,
+              "BeforePotentialFood": 20908.915839013924,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 1572.6102641001364,
+              "AfterPotentialFood": 21340.55621129264,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 129049,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17370.483163357516,
+              "BeforeFreshwater": 0,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 17370.483163357516,
+              "AfterFreshwater": 24.999835423470593,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 129050,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 19889.82137918262,
+              "BeforeFreshwater": 24.999999046325684,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 19889.82137918262,
+              "AfterFreshwater": 24.999999046325684,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            }
+          ],
+          "production": [
+            {
+              "Camp": 1830,
+              "Good": 5,
+              "Role": "Toolmaker",
+              "Output": 15.87069079193678,
+              "WorkerIntervals": 15.87069079193678,
+              "Stone": 15.87069079193678,
+              "Clay": 0,
+              "Wood": 15.87069079193678,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 2,
+              "Role": "Weaver",
+              "Output": 147.3612425787304,
+              "WorkerIntervals": 147.3612425787304,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 0,
+              "PlantFood": 147.3612425787304,
+              "EquipmentWorkerIntervals": 147.3612425787304,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 36.8403106446826,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 3,
+              "Role": "Carpenter",
+              "Output": 132.11699196195693,
+              "WorkerIntervals": 132.11699196195693,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 132.11699196195693,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 132.11699196195693,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 33.02924799048924,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "final-kiln",
+      "camp": 1830,
+      "finalTwoTurns": [
+        {
+          "Turn": 171,
+          "startYear": 1989.849650511434,
+          "endYear": 1996.7998451759697,
+          "demography": {
+            "Explanation": "Population 458 + 0 additions - 65 deaths = 393 (-14.2%). Physical food service was incomplete. 21 more arrived from other settlements.",
+            "Camp": 1830,
+            "StartingPopulation": 458,
+            "Additions": 0,
+            "Deaths": 65,
+            "EndingPopulation": 393,
+            "SurplusSteps": 0,
+            "DeficitSteps": 1,
+            "RecoverySteps": 0,
+            "Years": 6.9501946645356725,
+            "FoodProduced": 1628.898417376014,
+            "FoodReceived": 1628.898417376014,
+            "TerrestrialFood": 1628.898417376014,
+            "MarineFood": 0,
+            "LakeFood": 0,
+            "HuntFood": 0,
+            "FishFood": 0,
+            "ForageFood": 0,
+            "AnimalFood": 0,
+            "Slaughtered": 0,
+            "SlaughterFood": 0,
+            "FoodRequired": 12732.756625429352,
+            "FoodConsumed": 9167.44947770037,
+            "InitialReserves": 7687.106439451577,
+            "FinalReserves": 0,
+            "DiscardedInventory": 0,
+            "FractionalProgress": 0.2562096322024152,
+            "NetPercent": -14.192139737991265,
+            "ManufacturingFood": 148.55537912722298,
+            "GrowthFoodAccepted": 0,
+            "SplitOff": 0,
+            "Emigrated": 0,
+            "Immigrated": 21,
+            "QoLMortalityReduction": 0,
+            "QoL": 0.7327184053677092,
+            "FishingVillageMaturity": 0,
+            "FishingVillageMealSupport": 0,
+            "Model": 1,
+            "GrossBirths": 0,
+            "GrossDeaths": 65,
+            "ContinuousBirths": 0,
+            "ContinuousDeaths": 65.28373546154343,
+            "ExposureDeaths": 9.621036817443667,
+            "CrowdingDeaths": 39.30052690382975,
+            "DiseaseDeaths": 13.035618687626565,
+            "StarvationDeaths": 3.3265530526434453,
+            "AdditionalDeaths": 0,
+            "PersonYears": 2954.8200430212873,
+            "Nutrition": 0.7756351777963695,
+            "ClothingCoverage": 1,
+            "HousingCoverage": 0.9999951794037939,
+            "EffectiveFertilityRate": 0,
+            "EffectiveMortalityRate": 0.022093980178498847,
+            "ExposureMortalityRate": 0.0032560483133877113,
+            "CrowdingMortalityRate": 0.013300480682960704,
+            "DiseaseMortalityRate": 0.004411645547895268,
+            "StarvationMortalityRate": 0.001125805634255162,
+            "EquilibriumPopulation": 0,
+            "CauseCorrection": 1.27608528926815e-05,
+            "ConservationError": 1.4210854715202004e-14,
+            "IntegerExtinctionResidual": 0,
+            "IntegerExtinction": false,
+            "RootEvaluations": 656,
+            "BandsCrossed": 132,
+            "HazardEvaluations": 788,
+            "QuadratureEvaluations": 788,
+            "ServiceIterations": 33,
+            "CoupledPools": 1,
+            "CoupledCohorts": 1,
+            "CoupledRateEvaluations": 788,
+            "CoupledAcceptedSteps": 132,
+            "CoupledRejectedSteps": 0,
+            "CoupledServiceEvaluations": 33,
+            "CoupledScalarReductions": 1,
+            "HasPositiveEquilibrium": false,
+            "DeclineToExtinction": true,
+            "TradeFood": 0,
+            "LimitingFactor": "Physical food service was incomplete"
+          },
+          "incoming": [
+            {
+              "Turn": 171,
+              "SourceCamp": 1656,
+              "DestinationCamp": 1830,
+              "SourceSociety": 1655,
+              "DestinationSociety": 1829,
+              "SourceBefore": 2623,
+              "DestinationBefore": 393,
+              "Intended": 4,
+              "Migrants": 4,
+              "Distance": 1,
+              "Kin": false,
+              "SourceQoL": 0.8654556419808084,
+              "DestinationQoL": 0.7388130786112088,
+              "Utility": 0.43547804383768396,
+              "PostInflowQoL": 0.9474566602078853,
+              "Plant": 9.422828352808088e-09,
+              "Animal": 0,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 3.3894116667297717e-10,
+              "SourceMortalityBefore": 0.03368923302384094,
+              "DestinationMortalityBefore": 0.020298638186428665,
+              "SourceMortalityAfter": 0.033655092728888135,
+              "DestinationMortalityAfter": 0.02046540452799968,
+              "MortalityGap": -0.01322382849584126,
+              "SourceNetRateAfter": 0.001706719672077986,
+              "DestinationNetRateAfter": 0.024534595472000317,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.43547804383768396,
+              "SourceUtilityChange": 0.0011317587357556058,
+              "IncumbentUtilityChange": -0.0019898795304690298,
+              "AggregateWelfareChange": 0.001519006113879925,
+              "ForecastSourceQoL": 0.41134231309014196,
+              "ForecastDestinationQoL": 0.9474566602078853,
+              "ForecastSourceNoMoveQoL": 0.4103983247545776,
+              "ForecastSourceNoMoveMortalityRisk": 0.20875429021775183,
+              "ForecastSourceNutrition": 0.7858180533548027,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 0.20905506641861354,
+              "ForecastDestinationClothing": 1,
+              "ForecastSourceHousing": 1,
+              "ForecastDestinationHousing": 1,
+              "ForecastSourceMortalityRisk": 0.20856651981756058,
+              "ForecastDestinationMortalityRisk": 0.1325856858538329,
+              "ForecastDestinationStability": 0.811570141387762,
+              "ForecastSourceRenewableFoodRatio": 0.7858180532826288,
+              "ForecastDestinationRenewableFoodRatio": 1.468950693135867,
+              "ForecastDestinationPlantFoodProduction": 19849.421649041215,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.014842690623127448,
+              "ForecastSourceCrowdingRate": 0.00852965329858177,
+              "ForecastSourceDiseaseRate": 0.010282748807178917,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.003255509888111372,
+              "ForecastDestinationCrowdingRate": 0.012923697467376854,
+              "ForecastDestinationDiseaseRate": 0.004286197172511455,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            },
+            {
+              "Turn": 171,
+              "SourceCamp": 1730,
+              "DestinationCamp": 1830,
+              "SourceSociety": 1729,
+              "DestinationSociety": 1829,
+              "SourceBefore": 689,
+              "DestinationBefore": 393,
+              "Intended": 51,
+              "Migrants": 17,
+              "Distance": 2,
+              "Kin": true,
+              "SourceQoL": 0.8017299902443998,
+              "DestinationQoL": 0.7388130786112088,
+              "Utility": 0.20485796354007435,
+              "PostInflowQoL": 0.9474566602078853,
+              "Plant": 40.91077862578717,
+              "Animal": 6.833076050547422e-35,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 1.4715695243235438,
+              "SourceMortalityBefore": 0.033730537949846554,
+              "DestinationMortalityBefore": 0.019756713382637618,
+              "SourceMortalityAfter": 0.03269340629551623,
+              "DestinationMortalityAfter": 0.02046540452799968,
+              "MortalityGap": -0.013265133421846872,
+              "SourceNetRateAfter": 0.012306593704483768,
+              "DestinationNetRateAfter": 0.024534595472000317,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.20485796354007435,
+              "SourceUtilityChange": 0.02816568767879679,
+              "IncumbentUtilityChange": -0.008405488340337053,
+              "AggregateWelfareChange": 0.017214928286098424,
+              "ForecastSourceQoL": 0.8014376318553883,
+              "ForecastDestinationQoL": 0.9474566602078853,
+              "ForecastSourceNoMoveQoL": 0.7789944170935225,
+              "ForecastSourceNoMoveMortalityRisk": 0.20898140627954442,
+              "ForecastSourceNutrition": 1,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 1,
+              "ForecastDestinationClothing": 1,
+              "ForecastSourceHousing": 0.9009261594355245,
+              "ForecastDestinationHousing": 1,
+              "ForecastSourceMortalityRisk": 0.20325893336261347,
+              "ForecastDestinationMortalityRisk": 0.1325856858538329,
+              "ForecastDestinationStability": 0.811570141387762,
+              "ForecastSourceRenewableFoodRatio": 1.5087879440648544,
+              "ForecastDestinationRenewableFoodRatio": 1.468950693135867,
+              "ForecastDestinationPlantFoodProduction": 19849.421649041215,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.00470692129236006,
+              "ForecastSourceCrowdingRate": 0.021004698971597395,
+              "ForecastSourceDiseaseRate": 0.006981786031558773,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.003255509888111372,
+              "ForecastDestinationCrowdingRate": 0.012923697467376854,
+              "ForecastDestinationDiseaseRate": 0.004286197172511455,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            }
+          ],
+          "outgoing": [],
+          "orders": [],
+          "own": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 1614.0412880343574,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 14.857129341656673,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "shared": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1656,
+              "Food": 10788.396388534162,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 125978,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 69.11818669518306
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1706,
+              "Food": 9378.074618072449,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 125979,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 1420.6197894310915
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 125979,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 4.091500027076532
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1656,
+              "Food": 11601.46025867941,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127001,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 1750.7263493409093
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1730,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127001,
+              "Entity": 1730,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1730,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 11042.948937033614,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 87.18573846837549
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 9072.824325123118,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 41.78517331407171
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 86.18241384024235
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 10371.435808180235,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 50.44897878783345
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 577.9555936007333,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 4.737395521649319,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 1614.0412880343574,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 14.857129341656673,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1883,
+              "Food": 2809.2867648389874,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "changes": [
+            {
+              "Tile": 125978,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 16565.744137800673,
+              "BeforeFreshwater": 97.39669251213178,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 11.140667294872493,
+              "AfterPotentialFood": 16554.608689603658,
+              "AfterFreshwater": 97.70713981345415,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 125979,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 15760.840916190069,
+              "BeforeFreshwater": 121.40336986715337,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 9.78459125054204,
+              "AfterPotentialFood": 15751.404840524088,
+              "AfterFreshwater": 7.7934731983316805,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127001,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17013.20474853489,
+              "BeforeFreshwater": 131.19821162344607,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 17013.204748534903,
+              "AfterFreshwater": 0,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127002,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 16705.41753007247,
+              "BeforeFreshwater": 98.65855276539229,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 16705.417530072504,
+              "AfterFreshwater": 123.24786782727462,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127003,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 15530.245482173514,
+              "BeforeFreshwater": 79.57362633048301,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 15530.69960997463,
+              "AfterFreshwater": 79.59223418082674,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128025,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 18735.098829858354,
+              "BeforeFreshwater": 0,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 18735.098829858354,
+              "AfterFreshwater": 71.31589614188113,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128026,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 20607.463613724005,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 20607.463613724005,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            }
+          ],
+          "production": [
+            {
+              "Camp": 1830,
+              "Good": 5,
+              "Role": "Toolmaker",
+              "Output": 42.804632396527055,
+              "WorkerIntervals": 42.804632396527055,
+              "Stone": 42.804632396527055,
+              "Clay": 0,
+              "Wood": 42.804632396527055,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 2,
+              "Role": "Weaver",
+              "Output": 148.55537912722298,
+              "WorkerIntervals": 148.55537912722298,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 0,
+              "PlantFood": 148.55537912722298,
+              "EquipmentWorkerIntervals": 148.55537912722298,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 37.138844781805744,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 9,
+              "Role": "Builder",
+              "Output": 7.731642532118684,
+              "WorkerIntervals": 82.47085367593263,
+              "Stone": 0,
+              "Clay": 5.490749601839623,
+              "Wood": 2.240892930279061,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 4,
+              "Role": "Builder",
+              "Output": 7.731642532118684,
+              "WorkerIntervals": 82.47085367593263,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 0,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 82.47085367593263,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 1.932910633029671,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 7.731642532118684
+            },
+            {
+              "Camp": 1830,
+              "Good": 3,
+              "Role": "Carpenter",
+              "Output": 2.586393290819066,
+              "WorkerIntervals": 2.586393290819066,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 2.586393290819066,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 2.586393290819066,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0.6465983227047687,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 1,
+              "Role": "Craftsperson",
+              "Output": 0.15154416192041217,
+              "WorkerIntervals": 0.6061766476816487,
+              "Stone": 0,
+              "Clay": 0.15154416192041217,
+              "Wood": 0,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0.6061766476816487,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0.037886040480103134,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            }
+          ]
+        },
+        {
+          "Turn": 172,
+          "startYear": 1996.7998451759697,
+          "endYear": 2003.7221935924888,
+          "demography": {
+            "Explanation": "Population 414 + 0 additions - 72 deaths = 342 (-17.4%). Physical food service was incomplete. 112 more arrived from other settlements.",
+            "Camp": 1830,
+            "StartingPopulation": 414,
+            "Additions": 0,
+            "Deaths": 72,
+            "EndingPopulation": 342,
+            "SurplusSteps": 0,
+            "DeficitSteps": 1,
+            "RecoverySteps": 0,
+            "Years": 6.922348416519027,
+            "FoodProduced": 1486.7427856178654,
+            "FoodReceived": 1486.7427856178654,
+            "TerrestrialFood": 1486.7427856178654,
+            "MarineFood": 0,
+            "LakeFood": 0,
+            "HuntFood": 0,
+            "FishFood": 0,
+            "ForageFood": 0,
+            "AnimalFood": 0,
+            "Slaughtered": 0,
+            "SlaughterFood": 0,
+            "FoodRequired": 11463.40897775551,
+            "FoodConsumed": 1398.7608536321495,
+            "InitialReserves": 40.910778635209994,
+            "FinalReserves": 0,
+            "DiscardedInventory": 0,
+            "FractionalProgress": 0.7303116309977451,
+            "NetPercent": -17.391304347826086,
+            "ManufacturingFood": 128.89271062092575,
+            "GrowthFoodAccepted": 0,
+            "SplitOff": 0,
+            "Emigrated": 0,
+            "Immigrated": 112,
+            "QoLMortalityReduction": 0,
+            "QoL": 0.1282318511334473,
+            "FishingVillageMaturity": 0,
+            "FishingVillageMealSupport": 0,
+            "Model": 1,
+            "GrossBirths": 0,
+            "GrossDeaths": 72,
+            "ContinuousBirths": 0,
+            "ContinuousDeaths": 71.5434544887335,
+            "ExposureDeaths": 8.490794266361089,
+            "CrowdingDeaths": 30.758396529348826,
+            "DiseaseDeaths": 10.198076265943495,
+            "StarvationDeaths": 22.096187427080096,
+            "AdditionalDeaths": 0,
+            "PersonYears": 2607.821797132297,
+            "Nutrition": 0.13409283325746252,
+            "ClothingCoverage": 1,
+            "HousingCoverage": 1,
+            "EffectiveFertilityRate": 0,
+            "EffectiveMortalityRate": 0.02743418072791883,
+            "ExposureMortalityRate": 0.0032558951212456424,
+            "CrowdingMortalityRate": 0.011794669621663733,
+            "DiseaseMortalityRate": 0.003910572523459178,
+            "StarvationMortalityRate": 0.008473043461550275,
+            "EquilibriumPopulation": 0,
+            "CauseCorrection": 2.0433167776606548e-05,
+            "ConservationError": -1.4210854715202004e-14,
+            "IntegerExtinctionResidual": 0,
+            "IntegerExtinction": false,
+            "RootEvaluations": 496,
+            "BandsCrossed": 124,
+            "HazardEvaluations": 620,
+            "QuadratureEvaluations": 620,
+            "ServiceIterations": 31,
+            "CoupledPools": 1,
+            "CoupledCohorts": 1,
+            "CoupledRateEvaluations": 620,
+            "CoupledAcceptedSteps": 124,
+            "CoupledRejectedSteps": 0,
+            "CoupledServiceEvaluations": 31,
+            "CoupledScalarReductions": 1,
+            "HasPositiveEquilibrium": false,
+            "DeclineToExtinction": true,
+            "TradeFood": 0,
+            "LimitingFactor": "Physical food service was incomplete"
+          },
+          "incoming": [
+            {
+              "Turn": 172,
+              "SourceCamp": 1656,
+              "DestinationCamp": 1830,
+              "SourceSociety": 1655,
+              "DestinationSociety": 1829,
+              "SourceBefore": 2921,
+              "DestinationBefore": 342,
+              "Intended": 73,
+              "Migrants": 73,
+              "Distance": 1,
+              "Kin": false,
+              "SourceQoL": 0.7097894536464422,
+              "DestinationQoL": 0.12924364829069038,
+              "Utility": 0.6295122875641859,
+              "PostInflowQoL": 0.92769556646252,
+              "Plant": 9.024586539778657e-07,
+              "Animal": 0,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 3.259221436414191e-08,
+              "SourceMortalityBefore": 0.05156372023590102,
+              "DestinationMortalityBefore": 0.019089867144644133,
+              "SourceMortalityAfter": 0.04931193101097305,
+              "DestinationMortalityAfter": 0.02237391875811233,
+              "MortalityGap": -0.029189801477788692,
+              "SourceNetRateAfter": -0.016764899364446875,
+              "DestinationNetRateAfter": 0.022626081241887676,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.6295122875641859,
+              "SourceUtilityChange": 0.023108349823055707,
+              "IncumbentUtilityChange": -0.04731558610996922,
+              "AggregateWelfareChange": 0.023817368723951224,
+              "ForecastSourceQoL": 0.289625916154732,
+              "ForecastDestinationQoL": 0.92769556646252,
+              "ForecastSourceNoMoveQoL": 0.2775114832401094,
+              "ForecastSourceNoMoveMortalityRisk": 0.30018694026391435,
+              "ForecastSourceNutrition": 0.7232673699228039,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 0,
+              "ForecastDestinationClothing": 1,
+              "ForecastSourceHousing": 1,
+              "ForecastDestinationHousing": 0.9835952261762233,
+              "ForecastSourceMortalityRisk": 0.28919302335548125,
+              "ForecastDestinationMortalityRisk": 0.14348209885037277,
+              "ForecastDestinationStability": 0.9835952261762233,
+              "ForecastSourceRenewableFoodRatio": 0.7232673695422694,
+              "ForecastDestinationRenewableFoodRatio": 1.4596137126166533,
+              "ForecastDestinationPlantFoodProduction": 21528.03225922269,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.01790530438461254,
+              "ForecastSourceCrowdingRate": 0.02018511426237276,
+              "ForecastSourceDiseaseRate": 0.01122151236398775,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.0034958364533912815,
+              "ForecastDestinationCrowdingRate": 0.014175200696267484,
+              "ForecastDestinationDiseaseRate": 0.004702881608453563,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            },
+            {
+              "Turn": 172,
+              "SourceCamp": 1683,
+              "DestinationCamp": 1830,
+              "SourceSociety": 1682,
+              "DestinationSociety": 1829,
+              "SourceBefore": 792,
+              "DestinationBefore": 342,
+              "Intended": 79,
+              "Migrants": 39,
+              "Distance": 2,
+              "Kin": true,
+              "SourceQoL": 0.7770456777250013,
+              "DestinationQoL": 0.12924364829069038,
+              "Utility": 0.21357653839742485,
+              "PostInflowQoL": 0.92769556646252,
+              "Plant": 3983.9178526199303,
+              "Animal": 8.09502561189085e-33,
+              "Aquatic": 0,
+              "Penalty": 0,
+              "Carried": 143.87884042043365,
+              "SourceMortalityBefore": 0.0375305719979323,
+              "DestinationMortalityBefore": 0.020507097602385137,
+              "SourceMortalityAfter": 0.03534574744763795,
+              "DestinationMortalityAfter": 0.02237391875811233,
+              "MortalityGap": -0.015156653239819969,
+              "SourceNetRateAfter": 0.009654252552362054,
+              "DestinationNetRateAfter": 0.022626081241887676,
+              "DestinationNetNonnegative": true,
+              "HigherQoLWorseMortality": false,
+              "MoverUtilityChange": 0.21357653839742485,
+              "SourceUtilityChange": 0.0553120275390766,
+              "IncumbentUtilityChange": -0.030654209257405585,
+              "AggregateWelfareChange": 0.02948653622885844,
+              "ForecastSourceQoL": 0.8029904514310494,
+              "ForecastDestinationQoL": 0.92769556646252,
+              "ForecastSourceNoMoveQoL": 0.759430882948424,
+              "ForecastSourceNoMoveMortalityRisk": 0.2287939537337016,
+              "ForecastSourceNutrition": 1,
+              "ForecastDestinationNutrition": 1,
+              "ForecastSourceClothing": 1,
+              "ForecastDestinationClothing": 1,
+              "ForecastSourceHousing": 0.9513851601456579,
+              "ForecastDestinationHousing": 0.9835952261762233,
+              "ForecastSourceMortalityRisk": 0.21704149467725042,
+              "ForecastDestinationMortalityRisk": 0.14348209885037277,
+              "ForecastDestinationStability": 0.9835952261762233,
+              "ForecastSourceRenewableFoodRatio": 1.8422209806896497,
+              "ForecastDestinationRenewableFoodRatio": 1.4596137126166533,
+              "ForecastDestinationPlantFoodProduction": 21528.03225922269,
+              "ForecastDestinationAnimalFoodProduction": 0,
+              "ForecastDestinationAquaticFoodProduction": 0,
+              "ForecastSourceExposureRate": 0.003967707301457799,
+              "ForecastSourceCrowdingRate": 0.023546060908938307,
+              "ForecastSourceDiseaseRate": 0.007831979237241844,
+              "ForecastSourceStarvationRate": 0,
+              "ForecastDestinationExposureRate": 0.0034958364533912815,
+              "ForecastDestinationCrowdingRate": 0.014175200696267484,
+              "ForecastDestinationDiseaseRate": 0.004702881608453563,
+              "ForecastDestinationStarvationRate": 0,
+              "ForecastConfidence": 95,
+              "MatchedOpportunities": 0
+            }
+          ],
+          "outgoing": [],
+          "orders": [],
+          "own": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 286.58522444388774
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 1475.6045996427254,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 11.138185975140004,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "shared": [
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1656,
+              "Food": 10754.9703820814,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 125978,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 71.70867147368254
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125978,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1706,
+              "Food": 9357.019617651937,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 125979,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 71.6561881350506
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 125979,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1656,
+              "Food": 11571.72523043048,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127001,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 96.59510851161464
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1730,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1730,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127001,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 10998.70489643071,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127002,
+              "Entity": 1656,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 73.80399912089256
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 286.58522444388774
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127002,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 9043.922362643756,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "SanitationWater",
+              "Tile": 127003,
+              "Entity": 1706,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 46.86851119392264
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 87.91382488979164
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1804,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 127003,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1656,
+              "Food": 10329.882213246126,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 1.8189894035458565e-12,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 128025,
+              "Entity": 1683,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 514.3304873473637
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1830,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Drinking",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 413.4197601139937
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128025,
+              "Entity": 1883,
+              "Food": 0,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 570.0155565190028,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1804,
+              "Food": 4.712202734220682,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Cultivation",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 1475.6045996427254,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1830,
+              "Food": 11.138185975140004,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            },
+            {
+              "Kind": "Gathering",
+              "Tile": 128026,
+              "Entity": 1883,
+              "Food": 2939.2912663398897,
+              "PotentialFood": 0,
+              "Freshwater": 0
+            }
+          ],
+          "changes": [
+            {
+              "Tile": 125978,
+              "BeforeFood": 11.140667294872493,
+              "BeforePotentialFood": 16554.608689603658,
+              "BeforeFreshwater": 97.70713981345415,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 16543.468022308807,
+              "AfterFreshwater": 97.46675255508163,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 125979,
+              "BeforeFood": 9.78459125054204,
+              "BeforePotentialFood": 15751.404840524088,
+              "BeforeFreshwater": 7.7934731983316805,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 15741.830480499031,
+              "AfterFreshwater": 120.74755057906762,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127001,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 17013.204748534903,
+              "BeforeFreshwater": 0,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 8.795356671046033,
+              "AfterPotentialFood": 17004.412490417675,
+              "AfterFreshwater": 131.29251101504633,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127002,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 16705.417530072504,
+              "BeforeFreshwater": 123.24786782727462,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 16705.417530072522,
+              "AfterFreshwater": 100.31473142733158,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 127003,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 15530.69960997463,
+              "BeforeFreshwater": 79.59223418082674,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 15531.095949925344,
+              "AfterFreshwater": 78.9779371920856,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128025,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 18735.098829858354,
+              "BeforeFreshwater": 71.31589614188113,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 18735.098829858354,
+              "AfterFreshwater": 0,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            },
+            {
+              "Tile": 128026,
+              "BeforeFood": 0,
+              "BeforePotentialFood": 20607.463613724005,
+              "BeforeFreshwater": 24.999999523162842,
+              "BeforeLandCondition": 1,
+              "BeforeAquaticCondition": 1,
+              "AfterFood": 0,
+              "AfterPotentialFood": 20607.463613724005,
+              "AfterFreshwater": 24.999999523162842,
+              "AfterLandCondition": 1,
+              "AfterAquaticCondition": 1
+            }
+          ],
+          "production": [
+            {
+              "Camp": 1830,
+              "Good": 5,
+              "Role": "Toolmaker",
+              "Output": 31.899596061562036,
+              "WorkerIntervals": 31.899596061562036,
+              "Stone": 31.899596061562036,
+              "Clay": 0,
+              "Wood": 31.899596061562036,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 2,
+              "Role": "Weaver",
+              "Output": 128.89271062092575,
+              "WorkerIntervals": 128.89271062092575,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 0,
+              "PlantFood": 128.89271062092575,
+              "EquipmentWorkerIntervals": 128.89271062092575,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 32.22317765523144,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 3,
+              "Role": "Carpenter",
+              "Output": 2.576072904991923,
+              "WorkerIntervals": 2.576072904991923,
+              "Stone": 0,
+              "Clay": 0,
+              "Wood": 2.576072904991923,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 2.576072904991923,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0.6440182262479794,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            },
+            {
+              "Camp": 1830,
+              "Good": 1,
+              "Role": "Craftsperson",
+              "Output": 0.023166632600458925,
+              "WorkerIntervals": 0.0926665304018357,
+              "Stone": 0,
+              "Clay": 0.023166632600458925,
+              "Wood": 0,
+              "PlantFood": 0,
+              "EquipmentWorkerIntervals": 0.0926665304018357,
+              "HandToolsConsumed": 0,
+              "ToolsConsumed": 0.0057916581501160636,
+              "CopperToolsConsumed": 0,
+              "AnimalFood": 0,
+              "AnimalFabric": 0,
+              "HousingMaterial": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
