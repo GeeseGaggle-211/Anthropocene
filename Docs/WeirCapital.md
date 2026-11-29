@@ -1,5 +1,8 @@
 # River-connected lake weirs (#58)
 
+Implementation: [PR #61](https://github.com/GeeseGaggle-211/Anthropocene/pull/61),
+stacked on #60.
+
 Approved scope: use existing lake fish stocks at river mouths. No new river-fish
 stock, renewal equation or territorial entitlement is introduced. Existing fishery
 capital raises accessibility/recovery; a weir adds a separately paid reduction in
@@ -81,7 +84,6 @@ The sparse dictionary service probe uses synthetic occupancies of 80, 1,000 and
 10,000 sites at 20- and 2,000-year horizons, with 100,000 queries each and zero
 query allocations. It measures lookup/service cost only; it does not construct
 10,000 geographically valid installations or establish whole-game RL throughput.
-The complete 77-suite regression and documentation checks are required before
-pushing. Unity compilation and interactive UI verification are unavailable here.
+The complete 77-suite regression and documentation checks pass. Unity compilation and interactive UI verification are unavailable here.
 Native 80-founder evidence will be reported separately, including absence of
 eligible grounds or adoption if that is what the unmodified starts produce.
