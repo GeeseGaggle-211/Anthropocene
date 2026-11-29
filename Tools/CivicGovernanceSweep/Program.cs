@@ -154,6 +154,7 @@ internal static class Program
 
     private static void Main(string[] args)
     {
+        if (args.Contains("--weir-opportunity-audit")) { WeirOpportunityAudit.Run(args); return; }
         if (args.Contains("--kiln-starvation-audit")) { KilnStarvationAudit.Run(args); return; }
         if (args.Contains("--subsistence-playthrough")) { SubsistencePlaythrough.Run(args); return; }
         if (args.Contains("--civic-playthrough")) { CivicPlaythrough.Run(args); return; }

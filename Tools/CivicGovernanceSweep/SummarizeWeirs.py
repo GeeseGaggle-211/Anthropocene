@@ -16,6 +16,7 @@ for seed in (11, 47, 1729):
         manifest = json.loads((folder / 'manifest.json').read_text())
         d = json.loads((folder / f'seed-{seed}-full-result.json').read_text())
         assert manifest['kilns'] == '1' and manifest['weirs'] == flag and manifest['freshTribes'] == 80
+        assert manifest['seeds'] == [seed] and manifest['arms'] == ['full'] and manifest['revision'] == 'revised'
         assert not manifest['growthAwareMobility'] and not manifest['policyTechniques']
         assert d['censusPure'] and d['saveContinuation'] and d['totals']['rejectedOrders'] == 0
         assert d['endpoint']['years'] >= 2000 and d['initialCamps'] == 80
@@ -52,5 +53,9 @@ a.output.with_suffix('.json').write_text(json.dumps(dict(
     implementation='d58adecdcede43fa1d9b3eddfc40a48c62f692a0',
     baseline='c39392827642f4256ecd55c2a66d4bd3e9e9e7e4',
     control11Note='Earlier frozen binary predates adding tool replacement to weir payback. With Weirs disabled, that branch is unreachable; all other final runs use the final binary.',
+    comparisons=[dict(seed=seed, identicalCumulativeReceipts=runs[i]['result']['totals']==runs[i+1]['result']['totals'],
+                      populationChange=rows[i+1]['population']-rows[i]['population'],
+                      starvationChange=rows[i+1]['starvationDeaths']-rows[i]['starvationDeaths'])
+                 for i,seed in zip(range(0,len(rows),2),(11,47,1729))],
     rows=rows,runs=runs),indent=2)+'\n')
 print(json.dumps(rows,indent=2))

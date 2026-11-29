@@ -29,9 +29,11 @@ are Lake and Shallows, while terrestrial river edges have no separate aquatic
 stock. The recommendation is a first implementation at river-connected lake
 sites, drawing from the existing lake stock. The alternative adds river-fish
 stocks and ecology and therefore requires a wider resource-model change. The user approved the river-connected lake scope on 29 November 2026.
-The implementation now passes the 77-suite headless regression, including 56
-focused weir assertions. Native paired 80-founder runs are the next gate; see
-[the weir contract](WeirCapital.md).
+Implemented in [PR #61](https://github.com/GeeseGaggle-211/Anthropocene/pull/61).
+All 77 headless suites pass, including 56 focused weir assertions. Six paired
+80-founder runs pass but show no adoption because no eligible sites receive
+resident fishing; see [the contract](WeirCapital.md) and
+[native evidence and limitation](WeirCapitalPlaythroughs.md).
 
 The accepted validation compares ordinary improved fishing with a
 practice-unlocked fixed weir at equal edible catch. Charge construction,

@@ -85,5 +85,7 @@ The sparse dictionary service probe uses synthetic occupancies of 80, 1,000 and
 query allocations. It measures lookup/service cost only; it does not construct
 10,000 geographically valid installations or establish whole-game RL throughput.
 The complete 77-suite regression and documentation checks pass. Unity compilation and interactive UI verification are unavailable here.
-Native 80-founder evidence will be reported separately, including absence of
-eligible grounds or adoption if that is what the unmodified starts produce.
+The [six native 80-founder runs](WeirCapitalPlaythroughs.md) pass their invariants
+and exact save continuation. They show no adoption: no resident fishing uses an
+eligible site in any saved history. Population and starvation remain identical
+to kiln-only controls. They do not establish an organic tending-labor payoff.

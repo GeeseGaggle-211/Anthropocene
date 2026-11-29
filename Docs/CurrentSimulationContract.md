@@ -7,6 +7,9 @@ construction/repair, useful lake-fishing discovery, fixed owned ground capacity
 and bounded tending efficiency. Existing lake stocks and home/common claims are
 unchanged. Experimental profiles enable it; absent settings remain off.
 Observation schema **29** adds owner-only weir capacity to known fishing grounds.
+[Native evidence](WeirCapitalPlaythroughs.md): three matched 80-founder pairs
+pass, with zero eligible resident fishing, no adoption and unchanged demographic
+outcomes. This does not establish organic weir use or fix the migration forecast.
 
 ## Kiln capital (#57)
 

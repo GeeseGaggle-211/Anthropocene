@@ -1,0 +1,13 @@
+{
+  "Seed": 1729,
+  "Turn": 175,
+  "years": 2004.3243727639647,
+  "lakeTiles": 616,
+  "riverConnectedLakeTiles": 67,
+  "historicEligibleResidentFishingReceipts": 0,
+  "historicEligibleResidentFish": 0,
+  "campsNearEligibleLake": 0,
+  "fishingCampsNearEligibleLake": 0,
+  "campsWithKnownEligibleGround": 0,
+  "camps": []
+}
