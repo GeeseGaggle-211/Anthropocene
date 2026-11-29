@@ -51,6 +51,8 @@ for whole-game mature-empire or RL-throughput profiling.
 
 All 80 founding societies survive in every arm. Villages and daughter camps can
 change; this is society survival, not survival of every original settlement.
+Population totals include residents and people in hunter groups; the summary
+records both components separately.
 
 | Seed | Control population | Kiln population | Change | First Kiln Firing (year) | Camps with installed kilns | Potter labor per Pot change |
 |---|---:|---:|---:|---:|---:|---:|

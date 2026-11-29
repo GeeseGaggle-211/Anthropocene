@@ -25,6 +25,8 @@ for seed in (11, 47, 1729):
         pots = t["ordinaryPots"] + t["kilnPots"]
         row = dict(seed=seed, arm=arm, years=e["years"], turns=d["turns"],
                    population=e["population"], founders=d["foundersSurviving"], villages=e["villages"],
+                   residentPopulation=sum(c["Population"] for c in e["camps"]),
+                   hunterGroupPopulation=e["population"]-sum(c["Population"] for c in e["camps"]),
                    firstKilnYear=d["first"].get("KilnFiring"),
                    campsWithKnowledge=sum(c["kilnFiring"] for c in e["camps"]),
                    campsWithKilns=sum(c["kilnCapacity"] > 1e-9 for c in e["camps"]),
