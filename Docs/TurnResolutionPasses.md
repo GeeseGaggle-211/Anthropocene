@@ -1,5 +1,24 @@
 # Turn-resolution pass contract
 
+## Opt-in subsistence extension
+
+With `Subsistence.ClaimsEnabled`, resource resolution first recognizes village
+claims after accepted movement, then bounds lawful fish/forage requests by carried
+home/common rights across each claimant's territory. Pure ecology capacity probes
+bound renewal credits by **actual net renewal under the allowed plan**; gross
+potential renewal is only a search bound. The final tile integration commits each
+physical pool once. Final transfers debit rights and create owner/observing-claimant
+receipts and bounded grievances. Zero home reservation means common access,
+100% means no authorized visitors, and unclaimed locations are open. Terrestrial
+human food and freshwater retain their previous allocation rules.
+
+Netmaking uses ordinary equipped fishing service, Weaver production and plant
+fiber feedstock. Dairying charges milking inside Herder time and additional forage
+inside managed-herd claims; the extra food is part of the single Animal Product
+receipt. Useful craft/animal output earns discovery, applied at Close for the next
+turn. See [NeolithicSubsistence.md](NeolithicSubsistence.md) for exact recognition,
+renewal, privacy, compatibility and verification boundaries.
+
 This is the normative one-way contract for the production resolver. The
 September 25 seasonal implementation is preserved at commit `c33a5b7` for
 calibration; its 80 agricultural barriers are historical, not a required

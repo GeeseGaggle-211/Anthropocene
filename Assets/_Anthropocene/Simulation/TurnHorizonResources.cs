@@ -320,6 +320,12 @@ namespace Anthropocene.Simulation
             IrrigationOverlay? IrrigationOverlayAt(int id)
                 => irrigation.Fields.TryGetValue(id, out var overlay) ? overlay : (IrrigationOverlay?)null;
 
+            var access = SubsistenceClaims.Prepare(w, claims, horizon.StartDays, horizon.Days,
+                (tile, requested) => EcologicalPressure.Integrate(w, tile, requested, horizon.StartDays, horizon.Days,
+                    averageCapital.TryGetValue(tile, out double avg) ? avg : (double?)null,
+                    endingCapital.TryGetValue(tile, out double ending) ? ending : (double?)null,
+                    projectWood: false, aquaticOverlay: FisheryOverlay(tile), irrigationOverlay: IrrigationOverlayAt(tile)));
+
             // Empty field tiles still need one ecology transition for their
             // capital/condition/wood endpoint even without a food claim.
             var byTile = claims.GroupBy(d => d.Tile).ToDictionary(g => g.Key,
@@ -433,6 +439,8 @@ namespace Anthropocene.Simulation
                             + transfer.Food;
                 }
             }
+
+            SubsistenceClaims.Commit(w, access, results, record, horizon.StartDays + horizon.Days);
 
             // Tools present at the opening support this turn's harvest only;
             // newly crafted tools arrive after resolution and cannot be spent

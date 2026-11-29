@@ -1,5 +1,17 @@
 # Streaming save persistence
 
+## Additive subsistence state (November 2026)
+
+The existing save envelope also preserves optional `SimulationConfig.Subsistence`,
+`WorldState.SubsistenceClaims`, camp policies/grievances and turn receipts. Sparse
+claims carry resource/tile/claimant, home/common rights, their stock backing and
+elapsed-day clock; they do not duplicate physical stocks. Missing settings keep
+older saves on the previous mechanics. Fingerprints include claims in canonical
+order, and normal world invariants reject invalid ranges, duplicate recognition,
+nonfinite or unbacked credits. No geography regeneration or new save envelope is
+needed. Observation schema 25 is a separate interface revision; private credits
+are not serialized into player observations. See [NeolithicSubsistence.md](NeolithicSubsistence.md).
+
 `SaveCodec` serializes a committed turn boundary, including authoritative
 geography, ecology, ownership, infrastructure and retained history. Saving does
 not advance physical time, prune receipts or regenerate state. Callers must keep

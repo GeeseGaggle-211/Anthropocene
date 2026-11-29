@@ -49,7 +49,7 @@ namespace Anthropocene.Simulation
         public const string Toolmaking = "Toolmaking", Pottery = "Pottery", Weaving = "Weaving", Carpentry = "Carpentry", Construction = "Construction";
         public const string KilnFiring = "KilnFiring", Plough = "Plough", Irrigation = "Irrigation", Sailing = "Sailing", WheelAndAxle = "WheelAndAxle", CopperWorking = "CopperWorking";
         public static readonly string[] FirstTier = { Toolmaking, Pottery, Weaving, Carpentry, Construction };
-        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing };
+        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing, SubsistenceTechnology.Netmaking, SubsistenceTechnology.Dairying };
         public static readonly string[] Convergence = { WheelAndAxle, CopperWorking };
     }
     // Append new values so existing saved/history enum ordinals remain stable.
@@ -246,6 +246,7 @@ namespace Anthropocene.Simulation
             double availableCoveredHerders = Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit / years;
             double covered = Math.Min(availableCoveredHerders, animals / n.StoneHerdingToolAnimalsPerHerder);
             double requiredHerders = covered + Math.Max(0, animals - covered * n.StoneHerdingToolAnimalsPerHerder) / Math.Max(1e-12, w.Config.AnimalsPerHerder);
+            requiredHerders /= SubsistenceTechnology.HerdWorkFraction(w, c);
             return Math.Min(c.Population, Math.Max(0, (int)Math.Ceiling(requiredHerders - 1e-10)));
         }
         // Animals `herders` herders manage at full fulfilment (the inverse of RequiredHerdersFor for a herd at least that large): tool-covered
@@ -254,8 +255,9 @@ namespace Anthropocene.Simulation
         {
             if (herders <= 0 || years <= 0) return 0;
             var n = w.Config.Neolithic;
-            double coveredHerders = Math.Min(herders, Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit / years);
-            return coveredHerders * n.StoneHerdingToolAnimalsPerHerder + (herders - coveredHerders) * w.Config.AnimalsPerHerder;
+            double workingHerders = herders * SubsistenceTechnology.HerdWorkFraction(w, c);
+            double coveredHerders = Math.Min(workingHerders, Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit / years);
+            return coveredHerders * n.StoneHerdingToolAnimalsPerHerder + (workingHerders - coveredHerders) * w.Config.AnimalsPerHerder;
         }
         public static int RequiredHerders(WorldState w, Camp c, TurnHorizon horizon)
             => RequiredHerders(w, c, horizon.Years);
@@ -268,7 +270,8 @@ namespace Anthropocene.Simulation
             double animals = animalsOverride >= 0 ? animalsOverride : DomesticAnimals(w, c), herderYears = Math.Max(0, assigned * years);
             // A tool provides a fixed number of herder-years over the whole
             // horizon. The ratio is average coverage, never a breakage date.
-            double serviceDemand = Math.Min(Math.Max(0, assigned), animals / n.StoneHerdingToolAnimalsPerHerder) * Math.Max(0, years);
+            double herdingWorkers = Math.Max(0, assigned) * SubsistenceTechnology.HerdWorkFraction(w, c);
+            double serviceDemand = Math.Min(herdingWorkers, animals / n.StoneHerdingToolAnimalsPerHerder) * Math.Max(0, years);
             double serviceSupply = Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit;
             double coveredHerderYears = Math.Min(serviceDemand, serviceSupply);
             if (years <= 0) return new HerdingManagementPlan
@@ -277,7 +280,7 @@ namespace Anthropocene.Simulation
                 ToolServiceSupplyYears = serviceSupply, ToolCoverage = 1
             };
             double coveredHerders = coveredHerderYears / years;
-            double uncoveredHerders = Math.Min(Math.Max(0, assigned - coveredHerders), Math.Max(0, animals - coveredHerders * n.StoneHerdingToolAnimalsPerHerder) / Math.Max(1e-12, w.Config.AnimalsPerHerder));
+            double uncoveredHerders = Math.Min(Math.Max(0, herdingWorkers - coveredHerders), Math.Max(0, animals - coveredHerders * n.StoneHerdingToolAnimalsPerHerder) / Math.Max(1e-12, w.Config.AnimalsPerHerder));
             double capacity = coveredHerders * n.StoneHerdingToolAnimalsPerHerder + uncoveredHerders * w.Config.AnimalsPerHerder;
             return new HerdingManagementPlan
             {
@@ -348,7 +351,7 @@ namespace Anthropocene.Simulation
             if (config.NeolithicFishingEnabled)
             {
                 recipes = recipes.Concat(new[] {
-                    new CraftRecipe { Good = CraftGood.FishingTools, Specialist = WorkforceRoles.Carpenter, Track = NeolithicTech.Carpentry, Rate = n.FarmToolsOutput, Stone = 1, Wood = 1, Equipment = true, FishingOnly = true }
+                    new CraftRecipe { Good = CraftGood.FishingTools, Specialist = config.Subsistence?.NetmakingEnabled == true ? WorkforceRoles.Weaver : WorkforceRoles.Carpenter, Track = config.Subsistence?.NetmakingEnabled == true ? NeolithicTech.Weaving : NeolithicTech.Carpentry, Rate = n.FarmToolsOutput, PlantFood = config.Subsistence?.NetmakingEnabled == true ? config.Subsistence.NetFiber * n.PlantFoodPerFabricUnit : 0, Stone = 1, Wood = 1, Equipment = true, FishingOnly = true }
                 }).ToArray();
             }
             if (CivicGovernance.Enabled(config))
@@ -907,6 +910,8 @@ namespace Anthropocene.Simulation
             var coverage = new ToolCoverageBudget(w, c, intervals);
             var planned = MaterialEconomy.Forecast(w, c, Recipes(w.Config), intervals, years, coverage.Remaining, true, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, plantFoodBudget, animalFoodBudget, null, order);
             result.PlantFood = planned[CraftGood.Cloth] * w.Config.Neolithic.PlantFoodPerFabricUnit;
+            if (w.Config.Subsistence?.NetmakingEnabled == true && planned.TryGetValue(CraftGood.FishingTools, out double fishingGear))
+                result.PlantFood += fishingGear * w.Config.Subsistence.NetFiber * w.Config.Neolithic.PlantFoodPerFabricUnit;
             result.AnimalFood = planned[CraftGood.AnimalFabric];
             return result;
         }
@@ -1121,6 +1126,7 @@ namespace Anthropocene.Simulation
             if (demographic != null) demographic.ManufacturingFood += amount * (recipe.PlantFood + recipe.AnimalFood);
             double work = amount / recipe.Rate;
             AgriculturalTechnology.RecordCraft(w, c, recipe, role, work);
+            SubsistenceTechnology.RecordCraft(w, c, recipe, role, work);
             c.People.CraftExperience.TryGetValue(recipe.Track, out double experience); c.People.CraftExperience[recipe.Track] = experience + work;
             if (experience + work >= w.Config.Neolithic.CraftMasteryThreshold && !c.People.HasTech(recipe.Track))
             {

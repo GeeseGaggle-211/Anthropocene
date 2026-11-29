@@ -28,6 +28,7 @@ namespace Anthropocene.Simulation
         // Absent/null is legacy fixed timing. Enabled only by an explicit new-game profile.
         [System.Runtime.Serialization.OptionalField] public SmoothCalendarSettings SmoothCalendar;
         [System.Runtime.Serialization.OptionalField] public CivicGovernanceSettings Civic;
+        [System.Runtime.Serialization.OptionalField] public SubsistenceSettings Subsistence;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -315,6 +316,7 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
+            Subsistence?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
             if (double.IsNaN(LandFoodRegeneration) || double.IsInfinity(LandFoodRegeneration)
@@ -579,6 +581,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public CivicFocus CivicFocus;
         [System.Runtime.Serialization.OptionalField] public double RecentTradeVolume;
         [System.Runtime.Serialization.OptionalField] public CivicSocialMemory CivicSocialMemory;
+        [System.Runtime.Serialization.OptionalField] public SubsistencePolicy SubsistencePolicy;
+        [System.Runtime.Serialization.OptionalField] public List<SubsistenceGrievance> SubsistenceGrievances;
         [System.Runtime.Serialization.OptionalField] public double SanitationWaterRatio;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalComplexity;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalStratification;
@@ -595,6 +599,8 @@ namespace Anthropocene.Simulation
         {
             var view = (Camp)MemberwiseClone();
             view.Inventory = Inventory.Copy();
+            view.SubsistencePolicy = SubsistencePolicy?.Copy();
+            view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
             view.TradeOwed = null;
@@ -685,6 +691,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public int Slaughtered;
         [System.Runtime.Serialization.OptionalField] public double SlaughterFood;
         [System.Runtime.Serialization.OptionalField] public double CoveredHerderYears, HerdingToolsConsumed;
+        [System.Runtime.Serialization.OptionalField] public double MilkingWorkerYears, DairyFood;
     }
     [Serializable]
     public sealed class Mandate
@@ -757,6 +764,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<LineageWelfareReport> LineageWelfare = new List<LineageWelfareReport>();
         [System.Runtime.Serialization.OptionalField] public List<SanitationWaterReceipt> SanitationWater;
         [System.Runtime.Serialization.OptionalField] public List<CivicTurnReport> CivicReports;
+        [System.Runtime.Serialization.OptionalField] public List<SubsistenceReceipt> SubsistenceReceipts;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]
@@ -887,6 +895,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<MaterialKnowledge> MaterialKnowledge = new List<MaterialKnowledge>();
         [System.Runtime.Serialization.OptionalField] public List<FixedHousingStock> FixedHousing = new List<FixedHousingStock>();
         [System.Runtime.Serialization.OptionalField] public List<FisherySite> FisherySites = new List<FisherySite>();
+        [System.Runtime.Serialization.OptionalField] public List<SubsistenceClaim> SubsistenceClaims;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.

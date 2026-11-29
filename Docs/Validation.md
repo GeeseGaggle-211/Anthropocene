@@ -1,5 +1,26 @@
 # Validation - September 25, 2026
 
+## Neolithic subsistence — 29 November 2026
+
+[NeolithicSubsistence.md](NeolithicSubsistence.md) records the PR #53 follow-up:
+219 focused assertions, 17 existing regression suites, 12 controlled eight-turn
+mixed-village runs with exact save continuation, scalar/reversed-four-worker replay,
+and 80/320/10,000-village preparation measurements. Fish and pasture both pass the
+100-stock/70%-home/two-20-demand-visitors => 15-each witness, zero/closed/unclaimed
+access, shared territory, actual overuse/detection, carried rights and renewing-stock
+subdivision checks. Netmaking earns discovery through actual useful craft; dairy
+through useful managed output at Close.
+
+At fixed target, two equipped net Fishers match three ordinary equipped Fishers.
+The dairy fixture produces 85.17 food with 14 animals/seven Herders versus 81.11
+with 20 animals/eight Herders, charges 1.4 milking worker-years, and slaughters none.
+Controlled reserved access leaves 251.18 fish after eight turns versus 0.66 under
+open access; deliberate overuse leaves 0.44 and accumulates 1,382.68 observed excess.
+These are synthetic comparisons, not natural-world balance evidence. Unity import,
+compilation and interactive controls remain unverified because no editor is installed.
+Machine-readable [evidence](Experiments/NeolithicSubsistence-20261129-summary.json)
+includes complete per-turn receipts, workforce, stocks, grievances and scale results.
+
 ## Field domestication — 6 November 2026
 
 The approved update uses detection/contact distances of 12/6 shortest

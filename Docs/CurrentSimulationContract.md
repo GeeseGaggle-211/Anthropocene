@@ -1,5 +1,18 @@
 # Current simulation contract index
 
+## Neolithic subsistence claims and techniques (November 2026)
+
+The follow-up to [PR #53's request](https://github.com/GeeseGaggle-211/Anthropocene/pull/53#issuecomment-7247384206)
+is defined in [NeolithicSubsistence.md](NeolithicSubsistence.md). The optional
+`Subsistence` block enables recognized fishing/pasture claims, carried home/common
+rights, proportional fish/grazing scarcity, observable deliberate overuse,
+Netmaking and Dairying. Annual-land-food and civic experimental profiles enable
+it; general opening and older saves leave it disabled. Observation schema **25**
+adds filtered claims, receipts and ordinary economy controls. Physical stocks,
+ownership, crop/wild/forage accounting and the authoritative turn boundary remain
+shared with the existing systems. This supersedes stable-ID priority only for
+feature-enabled aquatic food and edible grazing biomass.
+
 This index separates approved architecture from calibration evidence and work
 that remains open. The integration baseline is `c519cd4f1d35520bb0788171f8fb3e9c851a6dcf`;
 issues #26 and #28 are implemented at `5e34e7f`. The completed

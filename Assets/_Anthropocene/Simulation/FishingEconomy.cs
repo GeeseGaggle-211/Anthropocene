@@ -397,7 +397,7 @@ namespace Anthropocene.Simulation
             if (!FeatureEnabled(world, camp) || residents <= 0 || world.Tiles == null || acceptedTile < 0 || acceptedTile >= world.Tiles.Length ||
                 !world.Tiles[acceptedTile].TraversableLand || horizonDays <= 0)
                 return new FishingAccessPlan(camp.Id, acceptedTile, Math.Max(0, residents), startDays, Math.Max(0, horizonDays), years,
-                    world.Config.Neolithic.FishingToolFisherYearsPerUnit, world.Config.Neolithic.FishingToolHarvestMultiplier,
+                    world.Config.Neolithic.FishingToolFisherYearsPerUnit, SubsistenceTechnology.NetMultiplier(world, camp),
                     Array.Empty<FishingGroundPlan>(), Array.Empty<FishingGroundPlan>());
 
             var visible = cache.Visible(camp.Player);
@@ -407,7 +407,7 @@ namespace Anthropocene.Simulation
                 (world.Tiles[id].Environment == EnvironmentKind.Shallows || world.Tiles[id].Environment == EnvironmentKind.Lake));
             if (!HasLegalNeighbor())
                 return new FishingAccessPlan(camp.Id, acceptedTile, residents, startDays, horizonDays, years,
-                    world.Config.Neolithic.FishingToolFisherYearsPerUnit, world.Config.Neolithic.FishingToolHarvestMultiplier,
+                    world.Config.Neolithic.FishingToolFisherYearsPerUnit, SubsistenceTechnology.NetMultiplier(world, camp),
                     Array.Empty<FishingGroundPlan>(), Array.Empty<FishingGroundPlan>());
 
             var lastSelected = camp.LastSelectedFishingGrounds == null
@@ -517,7 +517,7 @@ namespace Anthropocene.Simulation
             var selectedIds = new HashSet<int>(selectedGrounds.Select(g => g.TileId));
             var selected = candidates.Where(g => selectedIds.Contains(g.TileId)).OrderBy(g => g.TileId).ToArray();
             return new FishingAccessPlan(camp.Id, acceptedTile, residents, startDays, horizonDays, years,
-                world.Config.Neolithic.FishingToolFisherYearsPerUnit, world.Config.Neolithic.FishingToolHarvestMultiplier,
+                world.Config.Neolithic.FishingToolFisherYearsPerUnit, SubsistenceTechnology.NetMultiplier(world, camp),
                 candidates.OrderBy(g => g.TileId).ToArray(), selected);
         }
 
@@ -536,7 +536,7 @@ namespace Anthropocene.Simulation
                 return new FishingPlan(camp.Id, tile, residents, fisherCount, horizonDays, years, fishingTools,
                     departing, false, candidates, Array.Empty<FishingGroundPlan>());
 
-            double toolMultiplier = Math.Max(1, world.Config.Neolithic.FishingToolHarvestMultiplier);
+            double toolMultiplier = Math.Max(1, SubsistenceTechnology.NetMultiplier(world, camp));
             AllocateHarvestWork(grounds, fisherCount * years, fishingTools,
                 world.Config.Neolithic.FishingToolFisherYearsPerUnit, toolMultiplier,
                 out var harvestEffort, out var covered);

@@ -636,5 +636,6 @@
     "SanitationDeathFoodYears": 15.0,
     "DevelopmentMinPopulation": 300,
     "SanitationDevelopmentMinPopulation": 1200
-  }
+  },
+  "Subsistence": { "ClaimsEnabled": true, "NetmakingEnabled": true, "DairyingEnabled": true, "NetHarvestMultiplier": 1.5, "NetFiber": 0.5, "DairyFoodMultiplier": 1.5, "MilkingLaborShare": 0.2, "DairyForageMultiplier": 1.15 }
 }

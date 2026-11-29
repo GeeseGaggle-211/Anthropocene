@@ -398,7 +398,7 @@ namespace Anthropocene.Simulation
             DemandController.Allocation demandAllocation = null;
             EconomicIntent intent;
             using (PhaseProfile.Scope("Allocator")) intent = abandoning ? settings.Copy()
-                : EconomicAllocationStrategy.Plan(world, planningCamp, settings, fishingAccess, out production, out demandAllocation);
+                : EconomicAllocationStrategy.Plan(world, planningCamp, settings, fishingAccess, out production, out demandAllocation, index);
             if (abandoning)
             {
                 intent.Assignments.Clear();
@@ -407,6 +407,7 @@ namespace Anthropocene.Simulation
             }
             var constraints = new EconomicConstraints
             {
+                SubsistenceEnabled = SubsistenceClaims.Enabled(world),
                 Agriculture = CultivationEconomy.Enabled(camp), Husbandry = CultivationEconomy.HusbandryEnabled(camp),
                 FishingEnabled = FishingEconomy.FeatureEnabled(world, camp),
                 StewardEnabled = CivicGovernance.StewardAvailable(world, camp),

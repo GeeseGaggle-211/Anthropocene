@@ -279,7 +279,7 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 24;
+        public const int SchemaVersion = 25;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
@@ -298,6 +298,8 @@ namespace Anthropocene.Simulation
         public readonly IReadOnlyList<SiteCoverageObservation> SiteCoverage;
         public readonly IReadOnlyList<AgriculturalSiteObservation> AgriculturalSites;
         public readonly IReadOnlyList<FishingGroundObservation> FishingGrounds;
+        public readonly SubsistenceClaim[] SubsistenceClaims;
+        public readonly SubsistenceReceipt[] SubsistenceReceipts;
         public readonly IReadOnlyDictionary<int, int> LikelyHerdDestinations;
         public readonly IReadOnlyList<double> Experience;
         public readonly IReadOnlyList<TechnologyStatus> TechnologyStatuses;
@@ -331,6 +333,8 @@ namespace Anthropocene.Simulation
             using (PhaseProfile.Scope("Tiles"))
                 Tiles = new ReadOnlyDictionary<int, TileObservation>(visible.OrderBy(n => n).ToDictionary(n => n, n => new TileObservation(w, w.Tiles[n], w.Rivers, index.Ecology(n))));
             FishingGrounds = FishingGroundObservation.Build(w, camp, index, visible, Tiles, forValidation);
+            SubsistenceClaims = Anthropocene.Simulation.SubsistenceClaims.ObserveClaims(w, Player, visible, index);
+            SubsistenceReceipts = forValidation ? Array.Empty<SubsistenceReceipt>() : Anthropocene.Simulation.SubsistenceClaims.ObserveReceipts(w, Player, index);
             using (PhaseProfile.Scope("Knowledge"))
             {
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()

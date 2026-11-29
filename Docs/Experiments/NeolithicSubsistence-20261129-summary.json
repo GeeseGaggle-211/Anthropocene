@@ -1,0 +1,4158 @@
+{
+  "date": "2026-11-29",
+  "base": "035e1592e24c00cdf89d30ed57762a3d3e03efba",
+  "method": "Controlled three-village mixed fixture, annual land food plus PR53 civic feedback, fixed ordinary workforce and ordinary Prepare/Resolve. Seeds are replay variants on identical synthetic geography, not independent generated worlds. Eight one-year turns and exact saved continuation per arm.",
+  "focusedAssertions": 219,
+  "regressions": [
+    {
+      "assertions": 54,
+      "suite": "save codec"
+    },
+    {
+      "assertions": 13,
+      "suite": "Fishing observation"
+    },
+    {
+      "assertions": 47,
+      "suite": "Fishing economy"
+    },
+    {
+      "assertions": 43,
+      "suite": "Fishing resource"
+    },
+    {
+      "assertions": 23,
+      "suite": "fishing state"
+    },
+    {
+      "assertions": 34222,
+      "suite": "agent-contract"
+    },
+    {
+      "assertions": 27,
+      "suite": "economic-transition"
+    },
+    {
+      "assertions": 411,
+      "suite": "planning draft"
+    },
+    {
+      "assertions": 136,
+      "suite": "contact knowledge"
+    },
+    {
+      "assertions": 1927,
+      "suite": "annual land food"
+    },
+    {
+      "assertions": 4649,
+      "suite": "civic governance"
+    },
+    {
+      "assertions": 44,
+      "suite": "civic cooperation"
+    },
+    {
+      "assertions": 659,
+      "suite": "pastoral craft"
+    },
+    {
+      "assertions": 154,
+      "suite": "Housing Material recipe"
+    },
+    {
+      "assertions": 11589,
+      "suite": "physical demography"
+    },
+    {
+      "assertions": 22,
+      "suite": "demographic-structure"
+    },
+    {
+      "assertions": 1688,
+      "suite": "herd-labour"
+    }
+  ],
+  "fixedTarget": {
+    "net": {
+      "ordinaryFishers": 3,
+      "netFishers": 2,
+      "ordinaryTwoFisherCatch": 7.8,
+      "netTwoFisherCatch": 11.7
+    },
+    "dairy": {
+      "baselineFood": 81.11111111111111,
+      "dairyFood": 85.16666666666663,
+      "herders": [
+        8,
+        7
+      ],
+      "animals": [
+        20,
+        14
+      ],
+      "milkingWorkerYears": 1.4,
+      "slaughter": [
+        0,
+        0
+      ]
+    }
+  },
+  "scaleScope": "Preparation only: recognition, indexed visibility, actual ecological previews, allocation; prepared demands supplied. Includes JIT; single observations, not whole-world throughput. Renewable stress invokes 26 probes/site; elapsed horizon changes no work count.",
+  "scale": [
+    {
+      "camps": "80",
+      "claims": "160",
+      "recognized": "560",
+      "renewable": "False",
+      "years": "1",
+      "previews": "80",
+      "ms": "125.02",
+      "bytes": "1962256"
+    },
+    {
+      "camps": "80",
+      "claims": "160",
+      "recognized": "560",
+      "renewable": "False",
+      "years": "2000",
+      "previews": "80",
+      "ms": "4.79",
+      "bytes": "1949440"
+    },
+    {
+      "camps": "80",
+      "claims": "160",
+      "recognized": "560",
+      "renewable": "True",
+      "years": "1",
+      "previews": "2080",
+      "ms": "46.42",
+      "bytes": "9839424"
+    },
+    {
+      "camps": "80",
+      "claims": "160",
+      "recognized": "560",
+      "renewable": "True",
+      "years": "2000",
+      "previews": "2080",
+      "ms": "39.52",
+      "bytes": "9839144"
+    },
+    {
+      "camps": "320",
+      "claims": "640",
+      "recognized": "2240",
+      "renewable": "False",
+      "years": "1",
+      "previews": "320",
+      "ms": "20.88",
+      "bytes": "7866976"
+    },
+    {
+      "camps": "320",
+      "claims": "640",
+      "recognized": "2240",
+      "renewable": "False",
+      "years": "2000",
+      "previews": "320",
+      "ms": "28.65",
+      "bytes": "7866976"
+    },
+    {
+      "camps": "320",
+      "claims": "640",
+      "recognized": "2240",
+      "renewable": "True",
+      "years": "1",
+      "previews": "8320",
+      "ms": "152.56",
+      "bytes": "39422600"
+    },
+    {
+      "camps": "320",
+      "claims": "640",
+      "recognized": "2240",
+      "renewable": "True",
+      "years": "2000",
+      "previews": "8320",
+      "ms": "167.33",
+      "bytes": "39422600"
+    },
+    {
+      "camps": "10000",
+      "claims": "20000",
+      "recognized": "70000",
+      "renewable": "False",
+      "years": "1",
+      "previews": "10000",
+      "ms": "520.11",
+      "bytes": "243140488"
+    },
+    {
+      "camps": "10000",
+      "claims": "20000",
+      "recognized": "70000",
+      "renewable": "False",
+      "years": "2000",
+      "previews": "10000",
+      "ms": "303.21",
+      "bytes": "243140456"
+    },
+    {
+      "camps": "10000",
+      "claims": "20000",
+      "recognized": "70000",
+      "renewable": "True",
+      "years": "1",
+      "previews": "260000",
+      "ms": "1132.37",
+      "bytes": "1229221520"
+    },
+    {
+      "camps": "10000",
+      "claims": "20000",
+      "recognized": "70000",
+      "renewable": "True",
+      "years": "2000",
+      "previews": "260000",
+      "ms": "1098.67",
+      "bytes": "1229221520"
+    }
+  ],
+  "aggregate": [
+    {
+      "seed": 11,
+      "arm": "open",
+      "turns": 8,
+      "totals": {
+        "fish": 2635.175465477724,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2537.1555565132194,
+        "visitorForage": 253.79268097572242,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 0.657615975887737,
+        "remainingBiomass": 32841.4614125405,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turns": 8,
+      "totals": {
+        "fish": 1828.6919443755191,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 893.052321747455,
+        "visitorForage": 253.79727868583342,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 251.17623525104287,
+        "remainingBiomass": 33098.37401465783,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turns": 8,
+      "totals": {
+        "fish": 2642.17967064358,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2543.2393342823448,
+        "visitorForage": 253.79267914738685,
+        "observedExcess": 1382.6845749966678
+      },
+      "endpoint": {
+        "remainingFish": 0.4442008433700773,
+        "remainingBiomass": 32841.260023613926,
+        "grievances": 1382.6845749966676,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turns": 8,
+      "totals": {
+        "fish": 2559.6348404182763,
+        "forage": 932.7777777777777,
+        "animalFood": 4866.666666666666,
+        "dairyFood": 1622.2222222222224,
+        "milkingWorkerYears": 79.99999999999997,
+        "slaughter": 0,
+        "visitorFish": 1013.8120156304158,
+        "visitorForage": 291.7764340115486,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 73.93629605219176,
+        "remainingBiomass": 32893.343911281336,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turns": 8,
+      "totals": {
+        "fish": 2635.175465477724,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2537.1555565132194,
+        "visitorForage": 253.79268097572242,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 0.657615975887737,
+        "remainingBiomass": 32841.4614125405,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turns": 8,
+      "totals": {
+        "fish": 1828.6919443755191,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 893.052321747455,
+        "visitorForage": 253.79727868583342,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 251.17623525104287,
+        "remainingBiomass": 33098.37401465783,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turns": 8,
+      "totals": {
+        "fish": 2642.17967064358,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2543.2393342823448,
+        "visitorForage": 253.79267914738685,
+        "observedExcess": 1382.6845749966678
+      },
+      "endpoint": {
+        "remainingFish": 0.4442008433700773,
+        "remainingBiomass": 32841.260023613926,
+        "grievances": 1382.6845749966676,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turns": 8,
+      "totals": {
+        "fish": 2559.6348404182763,
+        "forage": 932.7777777777777,
+        "animalFood": 4866.666666666666,
+        "dairyFood": 1622.2222222222224,
+        "milkingWorkerYears": 79.99999999999997,
+        "slaughter": 0,
+        "visitorFish": 1013.8120156304158,
+        "visitorForage": 291.7764340115486,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 73.93629605219176,
+        "remainingBiomass": 32893.343911281336,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turns": 8,
+      "totals": {
+        "fish": 2635.175465477724,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2537.1555565132194,
+        "visitorForage": 253.79268097572242,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 0.657615975887737,
+        "remainingBiomass": 32841.4614125405,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turns": 8,
+      "totals": {
+        "fish": 1828.6919443755191,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 893.052321747455,
+        "visitorForage": 253.79727868583342,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 251.17623525104287,
+        "remainingBiomass": 33098.37401465783,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turns": 8,
+      "totals": {
+        "fish": 2642.17967064358,
+        "forage": 811.1111111111111,
+        "animalFood": 3244.4444444444443,
+        "dairyFood": 0,
+        "milkingWorkerYears": 0,
+        "slaughter": 0,
+        "visitorFish": 2543.2393342823448,
+        "visitorForage": 253.79267914738685,
+        "observedExcess": 1382.6845749966678
+      },
+      "endpoint": {
+        "remainingFish": 0.4442008433700773,
+        "remainingBiomass": 32841.260023613926,
+        "grievances": 1382.6845749966676,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turns": 8,
+      "totals": {
+        "fish": 2559.6348404182763,
+        "forage": 932.7777777777777,
+        "animalFood": 4866.666666666666,
+        "dairyFood": 1622.2222222222224,
+        "milkingWorkerYears": 79.99999999999997,
+        "slaughter": 0,
+        "visitorFish": 1013.8120156304158,
+        "visitorForage": 291.7764340115486,
+        "observedExcess": 0
+      },
+      "endpoint": {
+        "remainingFish": 73.93629605219176,
+        "remainingBiomass": 32893.343911281336,
+        "grievances": 0,
+        "population": 360
+      },
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    }
+  ],
+  "turns": [
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 3,
+      "population": 315,
+      "fish": 352.53882805070253,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 321.78651631329103,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.3371785016901,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.692776837617578,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.12258486714728,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.11151743213463,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6565726495893023,
+      "remainingBiomass": 33294.01573967647,
+      "visitorFish": 239.10510803928744,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.55025764622934,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6608269073186068,
+      "remainingBiomass": 33188.59003786929,
+      "visitorFish": 242.3120345054329,
+      "visitorForage": 31.420433904776203,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.7217840426589,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.65924564694395,
+      "remainingBiomass": 33070.474393513185,
+      "visitorFish": 245.43807369555913,
+      "visitorForage": 31.4297436805428,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.3295535075487,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6584938436607977,
+      "remainingBiomass": 32961.21142197133,
+      "visitorFish": 248.26242436473785,
+      "visitorForage": 31.44152595643463,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "open",
+      "turn": 9,
+      "population": 360,
+      "fish": 265.9196796300934,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.657615975887737,
+      "remainingBiomass": 32841.4614125405,
+      "visitorFish": 251.0515078092032,
+      "visitorForage": 31.45496323454818,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 2,
+      "population": 306,
+      "fish": 365.5162925934799,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 493.73564580716743,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 329.520858818677,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 3,
+      "population": 315,
+      "fish": 201.26532269783297,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 413.82323857003644,
+      "remainingBiomass": 33608.85213259807,
+      "visitorFish": 64.22806812434422,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 4,
+      "population": 321,
+      "fish": 206.03846241353722,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 359.8396882118444,
+      "remainingBiomass": 33569.79365973813,
+      "visitorFish": 72.68392935547601,
+      "visitorForage": 31.414240375663233,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 5,
+      "population": 327,
+      "fish": 209.04224701639905,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 323.04530771969877,
+      "remainingBiomass": 33502.80092766783,
+      "visitorFish": 78.57524659961948,
+      "visitorForage": 31.415186980553123,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 6,
+      "population": 336,
+      "fish": 210.86619402448835,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 297.35214717625934,
+      "remainingBiomass": 33420.8080379751,
+      "visitorFish": 82.80979930829841,
+      "visitorForage": 31.421243654022028,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 7,
+      "population": 342,
+      "fish": 211.68481519704702,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 278.04424671611474,
+      "remainingBiomass": 33315.91675144581,
+      "visitorFish": 86.0154726740009,
+      "visitorForage": 31.43074554880466,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 8,
+      "population": 351,
+      "fish": 212.15902679654965,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 263.47572214944296,
+      "remainingBiomass": 33213.55251692971,
+      "visitorFish": 88.55321794004931,
+      "visitorForage": 31.44258916147426,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "reserved",
+      "turn": 9,
+      "population": 360,
+      "fish": 212.11958363618496,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 251.17623525104287,
+      "remainingBiomass": 33098.37401465783,
+      "visitorFish": 90.66572892698964,
+      "visitorForage": 31.455990271739154,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 403.87159262378873,
+      "grievances": 403.87159262378873,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 3,
+      "population": 315,
+      "fish": 358.29909614256366,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 327.0443105045283,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 218.06021684942502,
+      "grievances": 621.9318094732137,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.6656255806074,
+      "forage": 101.38888888888887,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4470663734585299,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.39610650038355,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 120.60684864679467,
+      "grievances": 742.5386581200084,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.2870043456669,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4465090413740451,
+      "remainingBiomass": 33293.93929877451,
+      "visitorFish": 239.19288321807005,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 123.4164861263222,
+      "grievances": 865.9551442463305,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.7429102069454,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.445940846301706,
+      "remainingBiomass": 33188.47056887094,
+      "visitorFish": 242.42842324277953,
+      "visitorForage": 31.42043374129405,
+      "observedExcess": 125.80732948474716,
+      "grievances": 991.7624737310776,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.90761275057497,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44536526128613046,
+      "remainingBiomass": 33070.32055961609,
+      "visitorFish": 245.55227283469736,
+      "visitorForage": 31.429743294331423,
+      "observedExcess": 128.17221527322727,
+      "grievances": 1119.9346890043048,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.51225958197904,
+      "forage": 101.38888888888889,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44478470089379407,
+      "remainingBiomass": 32961.03156832889,
+      "visitorFish": 248.378676995379,
+      "visitorForage": 31.441525381829038,
+      "observedExcess": 130.3028886156219,
+      "grievances": 1250.237577619927,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "overuse",
+      "turn": 9,
+      "population": 360,
+      "fish": 266.09849536857587,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4442008433700773,
+      "remainingBiomass": 32841.260023613926,
+      "visitorFish": 251.16935406794613,
+      "visitorForage": 31.454962530511743,
+      "observedExcess": 132.4469973767408,
+      "grievances": 1382.6845749966676,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 2,
+      "population": 306,
+      "fish": 482.12367469456615,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 428.9820603471967,
+      "remainingBiomass": 33538.45803367756,
+      "visitorFish": 333.286183756072,
+      "visitorForage": 38.86574074074074,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 3,
+      "population": 315,
+      "fish": 286.6752909443288,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 304.71916667733285,
+      "remainingBiomass": 33552.145668928744,
+      "visitorFish": 73.90295806239921,
+      "visitorForage": 36.12746634249882,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 4,
+      "population": 321,
+      "fish": 293.90353794914523,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.77777777777777,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 220.52154876481444,
+      "remainingBiomass": 33486.41452915505,
+      "visitorFish": 86.40163320910803,
+      "visitorForage": 36.11640450329513,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 5,
+      "population": 327,
+      "fish": 298.4548035585755,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 163.5446799743478,
+      "remainingBiomass": 33391.50040406156,
+      "visitorFish": 95.02527549004782,
+      "visitorForage": 36.11517250189667,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 6,
+      "population": 336,
+      "fish": 301.1735457043932,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 124.90017260671053,
+      "remainingBiomass": 33282.60712498705,
+      "visitorFish": 101.05506716158214,
+      "visitorForage": 36.12049243396814,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 7,
+      "population": 342,
+      "fish": 302.33908245778855,
+      "forage": 116.59722222222224,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 98.17648526974045,
+      "remainingBiomass": 33152.29089016764,
+      "visitorFish": 105.3613382651637,
+      "visitorForage": 36.13024879985449,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 8,
+      "population": 351,
+      "fish": 300.91694424360435,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 81.3002580530611,
+      "remainingBiomass": 33027.519806497796,
+      "visitorFish": 108.41701329510524,
+      "visitorForage": 36.14303773559136,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 11,
+      "arm": "techniques",
+      "turn": 9,
+      "population": 360,
+      "fish": 294.04796086587436,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 73.93629605219176,
+      "remainingBiomass": 32893.343911281336,
+      "visitorFish": 110.36254639093772,
+      "visitorForage": 36.15787095370325,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 3,
+      "population": 315,
+      "fish": 352.53882805070253,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 321.78651631329103,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.3371785016901,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.692776837617578,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.12258486714728,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.11151743213463,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6565726495893023,
+      "remainingBiomass": 33294.01573967647,
+      "visitorFish": 239.10510803928744,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.55025764622934,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6608269073186068,
+      "remainingBiomass": 33188.59003786929,
+      "visitorFish": 242.3120345054329,
+      "visitorForage": 31.420433904776203,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.7217840426589,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.65924564694395,
+      "remainingBiomass": 33070.474393513185,
+      "visitorFish": 245.43807369555913,
+      "visitorForage": 31.4297436805428,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.3295535075487,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6584938436607977,
+      "remainingBiomass": 32961.21142197133,
+      "visitorFish": 248.26242436473785,
+      "visitorForage": 31.44152595643463,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "open",
+      "turn": 9,
+      "population": 360,
+      "fish": 265.9196796300934,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.657615975887737,
+      "remainingBiomass": 32841.4614125405,
+      "visitorFish": 251.0515078092032,
+      "visitorForage": 31.45496323454818,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 2,
+      "population": 306,
+      "fish": 365.5162925934799,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 493.73564580716743,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 329.520858818677,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 3,
+      "population": 315,
+      "fish": 201.26532269783297,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 413.82323857003644,
+      "remainingBiomass": 33608.85213259807,
+      "visitorFish": 64.22806812434422,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 4,
+      "population": 321,
+      "fish": 206.03846241353722,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 359.8396882118444,
+      "remainingBiomass": 33569.79365973813,
+      "visitorFish": 72.68392935547601,
+      "visitorForage": 31.414240375663233,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 5,
+      "population": 327,
+      "fish": 209.04224701639905,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 323.04530771969877,
+      "remainingBiomass": 33502.80092766783,
+      "visitorFish": 78.57524659961948,
+      "visitorForage": 31.415186980553123,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 6,
+      "population": 336,
+      "fish": 210.86619402448835,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 297.35214717625934,
+      "remainingBiomass": 33420.8080379751,
+      "visitorFish": 82.80979930829841,
+      "visitorForage": 31.421243654022028,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 7,
+      "population": 342,
+      "fish": 211.68481519704702,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 278.04424671611474,
+      "remainingBiomass": 33315.91675144581,
+      "visitorFish": 86.0154726740009,
+      "visitorForage": 31.43074554880466,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 8,
+      "population": 351,
+      "fish": 212.15902679654965,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 263.47572214944296,
+      "remainingBiomass": 33213.55251692971,
+      "visitorFish": 88.55321794004931,
+      "visitorForage": 31.44258916147426,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "reserved",
+      "turn": 9,
+      "population": 360,
+      "fish": 212.11958363618496,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 251.17623525104287,
+      "remainingBiomass": 33098.37401465783,
+      "visitorFish": 90.66572892698964,
+      "visitorForage": 31.455990271739154,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 403.87159262378873,
+      "grievances": 403.87159262378873,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 3,
+      "population": 315,
+      "fish": 358.29909614256366,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 327.0443105045283,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 218.06021684942502,
+      "grievances": 621.9318094732137,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.6656255806074,
+      "forage": 101.38888888888887,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4470663734585299,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.39610650038355,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 120.60684864679467,
+      "grievances": 742.5386581200084,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.2870043456669,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4465090413740451,
+      "remainingBiomass": 33293.93929877451,
+      "visitorFish": 239.19288321807005,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 123.4164861263222,
+      "grievances": 865.9551442463305,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.7429102069454,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.445940846301706,
+      "remainingBiomass": 33188.47056887094,
+      "visitorFish": 242.42842324277953,
+      "visitorForage": 31.42043374129405,
+      "observedExcess": 125.80732948474716,
+      "grievances": 991.7624737310776,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.90761275057497,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44536526128613046,
+      "remainingBiomass": 33070.32055961609,
+      "visitorFish": 245.55227283469736,
+      "visitorForage": 31.429743294331423,
+      "observedExcess": 128.17221527322727,
+      "grievances": 1119.9346890043048,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.51225958197904,
+      "forage": 101.38888888888889,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44478470089379407,
+      "remainingBiomass": 32961.03156832889,
+      "visitorFish": 248.378676995379,
+      "visitorForage": 31.441525381829038,
+      "observedExcess": 130.3028886156219,
+      "grievances": 1250.237577619927,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "overuse",
+      "turn": 9,
+      "population": 360,
+      "fish": 266.09849536857587,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4442008433700773,
+      "remainingBiomass": 32841.260023613926,
+      "visitorFish": 251.16935406794613,
+      "visitorForage": 31.454962530511743,
+      "observedExcess": 132.4469973767408,
+      "grievances": 1382.6845749966676,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 2,
+      "population": 306,
+      "fish": 482.12367469456615,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 428.9820603471967,
+      "remainingBiomass": 33538.45803367756,
+      "visitorFish": 333.286183756072,
+      "visitorForage": 38.86574074074074,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 3,
+      "population": 315,
+      "fish": 286.6752909443288,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 304.71916667733285,
+      "remainingBiomass": 33552.145668928744,
+      "visitorFish": 73.90295806239921,
+      "visitorForage": 36.12746634249882,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 4,
+      "population": 321,
+      "fish": 293.90353794914523,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.77777777777777,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 220.52154876481444,
+      "remainingBiomass": 33486.41452915505,
+      "visitorFish": 86.40163320910803,
+      "visitorForage": 36.11640450329513,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 5,
+      "population": 327,
+      "fish": 298.4548035585755,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 163.5446799743478,
+      "remainingBiomass": 33391.50040406156,
+      "visitorFish": 95.02527549004782,
+      "visitorForage": 36.11517250189667,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 6,
+      "population": 336,
+      "fish": 301.1735457043932,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 124.90017260671053,
+      "remainingBiomass": 33282.60712498705,
+      "visitorFish": 101.05506716158214,
+      "visitorForage": 36.12049243396814,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 7,
+      "population": 342,
+      "fish": 302.33908245778855,
+      "forage": 116.59722222222224,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 98.17648526974045,
+      "remainingBiomass": 33152.29089016764,
+      "visitorFish": 105.3613382651637,
+      "visitorForage": 36.13024879985449,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 8,
+      "population": 351,
+      "fish": 300.91694424360435,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 81.3002580530611,
+      "remainingBiomass": 33027.519806497796,
+      "visitorFish": 108.41701329510524,
+      "visitorForage": 36.14303773559136,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 23,
+      "arm": "techniques",
+      "turn": 9,
+      "population": 360,
+      "fish": 294.04796086587436,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 73.93629605219176,
+      "remainingBiomass": 32893.343911281336,
+      "visitorFish": 110.36254639093772,
+      "visitorForage": 36.15787095370325,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 3,
+      "population": 315,
+      "fish": 352.53882805070253,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 321.78651631329103,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.3371785016901,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.692776837617578,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.12258486714728,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.11151743213463,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6565726495893023,
+      "remainingBiomass": 33294.01573967647,
+      "visitorFish": 239.10510803928744,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.55025764622934,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6608269073186068,
+      "remainingBiomass": 33188.59003786929,
+      "visitorFish": 242.3120345054329,
+      "visitorForage": 31.420433904776203,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.7217840426589,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.65924564694395,
+      "remainingBiomass": 33070.474393513185,
+      "visitorFish": 245.43807369555913,
+      "visitorForage": 31.4297436805428,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.3295535075487,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.6584938436607977,
+      "remainingBiomass": 32961.21142197133,
+      "visitorFish": 248.26242436473785,
+      "visitorForage": 31.44152595643463,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "open",
+      "turn": 9,
+      "population": 360,
+      "fish": 265.9196796300934,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.657615975887737,
+      "remainingBiomass": 32841.4614125405,
+      "visitorFish": 251.0515078092032,
+      "visitorForage": 31.45496323454818,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 2,
+      "population": 306,
+      "fish": 365.5162925934799,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 493.73564580716743,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 329.520858818677,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 3,
+      "population": 315,
+      "fish": 201.26532269783297,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 413.82323857003644,
+      "remainingBiomass": 33608.85213259807,
+      "visitorFish": 64.22806812434422,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 4,
+      "population": 321,
+      "fish": 206.03846241353722,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 359.8396882118444,
+      "remainingBiomass": 33569.79365973813,
+      "visitorFish": 72.68392935547601,
+      "visitorForage": 31.414240375663233,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 5,
+      "population": 327,
+      "fish": 209.04224701639905,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 323.04530771969877,
+      "remainingBiomass": 33502.80092766783,
+      "visitorFish": 78.57524659961948,
+      "visitorForage": 31.415186980553123,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 6,
+      "population": 336,
+      "fish": 210.86619402448835,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 297.35214717625934,
+      "remainingBiomass": 33420.8080379751,
+      "visitorFish": 82.80979930829841,
+      "visitorForage": 31.421243654022028,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 7,
+      "population": 342,
+      "fish": 211.68481519704702,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 278.04424671611474,
+      "remainingBiomass": 33315.91675144581,
+      "visitorFish": 86.0154726740009,
+      "visitorForage": 31.43074554880466,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 8,
+      "population": 351,
+      "fish": 212.15902679654965,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 263.47572214944296,
+      "remainingBiomass": 33213.55251692971,
+      "visitorFish": 88.55321794004931,
+      "visitorForage": 31.44258916147426,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "reserved",
+      "turn": 9,
+      "population": 360,
+      "fish": 212.11958363618496,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 251.17623525104287,
+      "remainingBiomass": 33098.37401465783,
+      "visitorFish": 90.66572892698964,
+      "visitorForage": 31.455990271739154,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 2,
+      "population": 306,
+      "fish": 632.6666666666666,
+      "forage": 101.38888888888891,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 138.1287113801587,
+      "remainingBiomass": 33574.003083847136,
+      "visitorFish": 754.0773069185607,
+      "visitorForage": 33.796296296296305,
+      "observedExcess": 403.87159262378873,
+      "grievances": 403.87159262378873,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 3,
+      "population": 315,
+      "fish": 358.29909614256366,
+      "forage": 101.38888888888887,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44760784883356963,
+      "remainingBiomass": 33524.12705147454,
+      "visitorFish": 327.0443105045283,
+      "visitorForage": 31.420986397280664,
+      "observedExcess": 218.06021684942502,
+      "grievances": 621.9318094732137,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 4,
+      "population": 321,
+      "fish": 282.6656255806074,
+      "forage": 101.38888888888887,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4470663734585299,
+      "remainingBiomass": 33404.96621762914,
+      "visitorFish": 235.39610650038355,
+      "visitorForage": 31.414056331378884,
+      "observedExcess": 120.60684864679467,
+      "grievances": 742.5386581200084,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 5,
+      "population": 327,
+      "fish": 280.2870043456669,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4465090413740451,
+      "remainingBiomass": 33293.93929877451,
+      "visitorFish": 239.19288321807005,
+      "visitorForage": 31.414675174464737,
+      "observedExcess": 123.4164861263222,
+      "grievances": 865.9551442463305,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 6,
+      "population": 336,
+      "fish": 277.7429102069454,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.445940846301706,
+      "remainingBiomass": 33188.47056887094,
+      "visitorFish": 242.42842324277953,
+      "visitorForage": 31.42043374129405,
+      "observedExcess": 125.80732948474716,
+      "grievances": 991.7624737310776,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 7,
+      "population": 342,
+      "fish": 273.90761275057497,
+      "forage": 101.38888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44536526128613046,
+      "remainingBiomass": 33070.32055961609,
+      "visitorFish": 245.55227283469736,
+      "visitorForage": 31.429743294331423,
+      "observedExcess": 128.17221527322727,
+      "grievances": 1119.9346890043048,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 8,
+      "population": 351,
+      "fish": 270.51225958197904,
+      "forage": 101.38888888888889,
+      "animalFood": 405.5555555555555,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.44478470089379407,
+      "remainingBiomass": 32961.03156832889,
+      "visitorFish": 248.378676995379,
+      "visitorForage": 31.441525381829038,
+      "observedExcess": 130.3028886156219,
+      "grievances": 1250.237577619927,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "overuse",
+      "turn": 9,
+      "population": 360,
+      "fish": 266.09849536857587,
+      "forage": 101.3888888888889,
+      "animalFood": 405.55555555555554,
+      "dairyFood": 0,
+      "milkingWorkerYears": 0,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 0.4442008433700773,
+      "remainingBiomass": 32841.260023613926,
+      "visitorFish": 251.16935406794613,
+      "visitorForage": 31.454962530511743,
+      "observedExcess": 132.4469973767408,
+      "grievances": 1382.6845749966676,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 2,
+      "population": 306,
+      "fish": 482.12367469456615,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 428.9820603471967,
+      "remainingBiomass": 33538.45803367756,
+      "visitorFish": 333.286183756072,
+      "visitorForage": 38.86574074074074,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 3,
+      "population": 315,
+      "fish": 286.6752909443288,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 304.71916667733285,
+      "remainingBiomass": 33552.145668928744,
+      "visitorFish": 73.90295806239921,
+      "visitorForage": 36.12746634249882,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 4,
+      "population": 321,
+      "fish": 293.90353794914523,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.77777777777777,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 220.52154876481444,
+      "remainingBiomass": 33486.41452915505,
+      "visitorFish": 86.40163320910803,
+      "visitorForage": 36.11640450329513,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 5,
+      "population": 327,
+      "fish": 298.4548035585755,
+      "forage": 116.5972222222222,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 163.5446799743478,
+      "remainingBiomass": 33391.50040406156,
+      "visitorFish": 95.02527549004782,
+      "visitorForage": 36.11517250189667,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 6,
+      "population": 336,
+      "fish": 301.1735457043932,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 124.90017260671053,
+      "remainingBiomass": 33282.60712498705,
+      "visitorFish": 101.05506716158214,
+      "visitorForage": 36.12049243396814,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 7,
+      "population": 342,
+      "fish": 302.33908245778855,
+      "forage": 116.59722222222224,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 98.17648526974045,
+      "remainingBiomass": 33152.29089016764,
+      "visitorFish": 105.3613382651637,
+      "visitorForage": 36.13024879985449,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 8,
+      "population": 351,
+      "fish": 300.91694424360435,
+      "forage": 116.59722222222221,
+      "animalFood": 608.3333333333334,
+      "dairyFood": 202.77777777777783,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 81.3002580530611,
+      "remainingBiomass": 33027.519806497796,
+      "visitorFish": 108.41701329510524,
+      "visitorForage": 36.14303773559136,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    },
+    {
+      "seed": 47,
+      "arm": "techniques",
+      "turn": 9,
+      "population": 360,
+      "fish": 294.04796086587436,
+      "forage": 116.59722222222223,
+      "animalFood": 608.3333333333333,
+      "dairyFood": 202.7777777777778,
+      "milkingWorkerYears": 9.999999999999996,
+      "slaughter": 0,
+      "toolsUsed": 1.858736059479554,
+      "remainingFish": 73.93629605219176,
+      "remainingBiomass": 32893.343911281336,
+      "visitorFish": 110.36254639093772,
+      "visitorForage": 36.15787095370325,
+      "observedExcess": 0,
+      "grievances": 0,
+      "workforce": [
+        {
+          "Id": 1,
+          "Fishers": 10,
+          "Herders": 10
+        },
+        {
+          "Id": 2,
+          "Fishers": 30,
+          "Herders": 10
+        },
+        {
+          "Id": 3,
+          "Fishers": 0,
+          "Herders": 30
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Unity compilation and interactive controls not run: no Unity editor installed.",
+    "No natural-world long-run balance claim or RL training/throughput claim.",
+    "10,000-village renewable stress allocates about 1.23 GB cumulatively per preparation; not a resident-memory measurement.",
+    "No retaliation, war or diplomatic response."
+  ]
+}
