@@ -43,6 +43,7 @@
     <Compile Include="EconomicSettlementChecks.cs" />
     <Compile Include="ClothingFeedstockChecks.cs" />
     <Compile Include="AgentContractChecks.cs" />
+    <Compile Include="CampGrowthMobilityChecks.cs" />
     <Compile Include="EconomicTransitionChecks.cs" />
     <Compile Include="EcologyChecks.cs" />
     <Compile Include="FoundationChecks.cs" />

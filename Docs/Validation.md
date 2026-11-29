@@ -1,5 +1,23 @@
 # Validation - September 25, 2026
 
+## Optional camp growth planning — 29 November 2026
+
+[The camp growth audit](CampGrowthMobilityValidation.md) completes three matched
+80-founder, 2,000-year native pairs and one matched 200-year mature continuation:
+eight playthroughs, 1,098 ordinary turns, with eight independent final-source
+replays matching recorded live comparators. All pass invariants, zero rejected
+orders, pure observation/planning and saved continuation. All 75 registered
+headless suites pass, including 44 new camp-growth assertions.
+
+The model compares shared food/pasture, visible two-step destinations, unknown
+catchment priors and relocation costs. Aggregate fresh-world population falls
+1,797,637 → 1,449,439 (−19.37%) against the already spacing-revised controls.
+Immediate consecutive-turn returns fall 204 → 14, but the fraction of mobile
+camps within two tiles of a village rises 76.38% → 78.22%. Most established
+camps remain stationary in the mature continuation. It is an opt-in experiment,
+off in opening profiles, not an expansion fix. Schema 27 exports the filtered
+prospects. The report records executable provenance, scale timings and limits.
+
 ## Native 80-founder subsistence playthroughs — 29 November 2026
 
 [The 80-founder audit](NeolithicSubsistence80Tribes.md) completes seven native

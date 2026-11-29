@@ -7,7 +7,7 @@ is defined in [NeolithicSubsistence.md](NeolithicSubsistence.md). The optional
 `Subsistence` block enables recognized fishing/pasture claims, carried home/common
 rights, proportional fish/grazing scarcity, observable deliberate overuse,
 Netmaking and Dairying. Annual-land-food and civic experimental profiles enable
-it; general opening and older saves leave it disabled. Observation schema **26**
+it; general opening and older saves leave it disabled. Observation schema **27**
 includes filtered claims, receipts, ordinary economy controls and effective mobile-camp spacing. Physical stocks,
 ownership, crop/wild/forage accounting and the authoritative turn boundary remain
 shared with the existing systems. This supersedes stable-ID priority only for
@@ -19,6 +19,15 @@ The [80-founder native audit](NeolithicSubsistence80Tribes.md) starts these rule
 at turn one on Standard Continents worlds. It distinguishes the much larger
 settlement-expansion effect from the earlier four-founder, mature-checkpoint
 results, and records actual permission, crafting and scale evidence.
+
+[Camp growth mobility](CampGrowthMobility.md) adds an optional, fog-filtered
+two-step comparison of shared land, herd headroom, development and relocation
+costs. `Subsistence.GrowthAwareCampMobility` is opt-in, including in experimental
+profiles; absent saved switches retain the prior policy. Observation schema 27
+exposes the same prospects to AI/RL. [Eight native playthroughs](CampGrowthMobilityValidation.md)
+show fewer immediate return trips but 19.37% less population across the three
+fresh pairs, with persistent clustering. This is an experimental decision model,
+not a demonstrated expansion fix. Village spacing and physical demography are unchanged.
 
 This index separates approved architecture from calibration evidence and work
 that remains open. The integration baseline is `c519cd4f1d35520bb0788171f8fb3e9c851a6dcf`;

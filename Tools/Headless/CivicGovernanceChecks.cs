@@ -1178,7 +1178,7 @@ internal static class CivicGovernanceChecks
         string json = ObservationContract.Serialize(obs, own.People.Mandate);
         var dto = ObservationContract.Deserialize(json);
 
-        Check(AgentObservation.SchemaVersion == 26 && dto.Schema == 26, "SchemaVersion is 26 on observation and DTO");
+        Check(AgentObservation.SchemaVersion == 27 && dto.Schema == 27, "SchemaVersion is 27 on observation and DTO");
         Check(obs.CivicGovernanceEnabled && obs.SanitationEnabled && dto.CivicGovernanceEnabled && dto.SanitationEnabled,
             "observation and DTO expose CivicGovernanceEnabled and SanitationEnabled");
         var sd = dto.Settlements.Single(s => s.Id == own.Id);
@@ -1198,7 +1198,7 @@ internal static class CivicGovernanceChecks
         Check(SaveCodec.Fingerprint(w) == fpBefore, "building observation does not mutate authoritative state");
 
         // Schema 22 payload must be rejected
-        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":26", "\"Schema\":22")),
+        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":27", "\"Schema\":22")),
             "ObservationContract.Deserialize rejects Schema 22 payload");
 
         // Zero rival leakage + fog-of-war safety: mutate rival civic state AND a hidden tile -> bit-identical owner JSON!

@@ -8,7 +8,8 @@ using Anthropocene.Simulation;
 
 // One world per process. Run twice on the same endpoint and compare fingerprints.
 // This verifies saved-state replay, not an unavailable pre-save live continuation.
-if (args.Length != 2) throw new ArgumentException("Usage: NativeSaveReplay <save> <result.json>");
+if (args.Length < 2 || args.Length > 3 || args.Length == 3 && args[2] != "--settlement-audit")
+    throw new ArgumentException("Usage: NativeSaveReplay <save> <result.json> [--settlement-audit]");
 string HashFile(string path)
 {
     using var file = File.OpenRead(path);
@@ -19,6 +20,7 @@ string inputSha256 = HashFile(args[0]);
 var world = SaveCodec.Load(File.ReadAllBytes(args[0]));
 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
 Console.WriteLine($"Loaded turn={world.Turn} camps={world.Camps.Count} history={world.History.Count}");
+object settlementAudit = args.Length == 3 ? SettlementAudit.Measure(world) : null;
 int initialTurn = world.Turn, historyCount = world.History.Count;
 double initialDays = world.Days;
 long population = world.Camps.Sum(c => (long)c.Population) + world.Hunters.Sum(h => (long)h.Population);
@@ -36,7 +38,7 @@ TurnResolver.Invariants(world);
 string nextFingerprint = SaveCodec.Fingerprint(world);
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
     inputSha256, initialFingerprint, nextFingerprint, initialTurn, initialDays, historyCount, population,
-    survivingSocieties, nextTurn = world.Turn, nextDays = world.Days, preparePure = true, invariants = true,
+    survivingSocieties, settlementAudit, nextTurn = world.Turn, nextDays = world.Days, preparePure = true, invariants = true,
     rejectedOrders = 0, seconds = timer.Elapsed.TotalSeconds,
     peakWorkingSetBytes = Process.GetCurrentProcess().PeakWorkingSet64,
     simulationAssemblySha256 = HashFile(typeof(WorldState).Assembly.Location)

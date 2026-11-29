@@ -87,7 +87,7 @@ internal static class SubsistencePlaythrough
         if(File.Exists(path)) return File.ReadAllBytes(path);
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
         config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
-        config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
+        config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
         config.Validate();
         Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
         var timer=Stopwatch.StartNew();var w=new WorldGenerator().Generate(seed,config);
@@ -117,7 +117,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -134,6 +134,7 @@ internal static class SubsistencePlaythrough
                     RelaxMobileCampSpacing=revision=="spacing"||revision=="revised",
                     IdentifyVisibleFishingCrews=revision=="detection"||revision=="revised",
                     EfficientNetCrafting=revision=="nets"||revision=="revised",
+                    GrowthAwareCampMobility=args.Contains("--growth-aware-mobility"),
                     ClaimsEnabled=true,NetmakingEnabled=policyTechniques||arm=="net"||arm=="full",DairyingEnabled=policyTechniques||arm=="dairy"||arm=="full" };
                 w.Config.Validate();
                 if(freshTribes>0 && (w.Camps.Count!=freshTribes || w.History.Count!=0 || w.Config.Width!=1024 || w.Config.Height!=512))
@@ -158,6 +159,7 @@ internal static class SubsistencePlaythrough
                     var openingNet=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Netmaking)).Select(c=>c.Id).ToHashSet();
                     var openingDairy=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Dairying)).Select(c=>c.Id).ToHashSet();
                     double fishers=grounds.Sum(g=>g.AssignedFisherYears),covered=grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears);
+                    var openingMobile = w.Camps.Where(c=>!c.IsVillage).ToDictionary(c=>c.Id,c=>c.Tile);
                     phase.Restart();var r=new TurnResolver().Resolve(w,prepared);resolveSeconds+=phase.Elapsed.TotalSeconds; turns++;
                     if(w.Config.Subsistence?.RelaxMobileCampSpacing == true)
                     {
@@ -167,6 +169,9 @@ internal static class SubsistencePlaythrough
                     }
                     var flows=r.SubsistenceReceipts ?? new List<SubsistenceReceipt>();
                     var stats=new Dictionary<string,double> {
+                        ["mobileMoves"]=w.Camps.Count(c=>openingMobile.TryGetValue(c.Id,out var oldTile)&&oldTile!=c.Tile),
+                        ["growthMoveChoices"]=r.Decisions.Sum(d=>d.Candidates.Count(c=>c.Selected&&c.Plan.StartsWith("Move:")&&c.Components.StartsWith("SharedCatchmentGrowth"))),
+                        ["growthTwoStepChoices"]=r.Decisions.Sum(d=>d.Candidates.Count(c=>c.Selected&&c.Plan.StartsWith("Move:")&&c.Components.Contains(" + Steps=2 +"))),
                         ["residentFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest").Sum(t=>t.Food),
                         ["allAquaticFood"]=r.Transfers.Where(t=>w.Tiles[t.Tile].Aquatic).Sum(t=>t.Food),
                         ["forage"]=r.Transfers.Where(t=>t.Kind=="Herd").Sum(t=>t.PotentialFood),

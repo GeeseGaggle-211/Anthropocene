@@ -68,6 +68,69 @@ and deliberate overuse still require the explicit-policy native
 encounters in [the earlier revision audit](NeolithicSubsistenceRevision.md).
 An absent encounter is not a passing demonstration of the permission fix.
 
+## Why settlement expansion stalls
+
+Follow-up: [camp growth planning and eight native playthroughs](CampGrowthMobilityValidation.md)
+implements the visible sharing-versus-relocation comparison. It reduces return
+trips but does not resolve clustering or recover expansion; it remains opt-in.
+
+A follow-up reads the saved native histories and runs one ordinary AI → Prepare →
+Resolve turn from each seed-11 endpoint. No gameplay rules are changed. Camp
+positions are reconstructed from committed movement events and fission records;
+they match every surviving camp's saved endpoint position. The resulting
+[diagnostic counts](Experiments/NeolithicSubsistence80-20261129-settlement-diagnosis.json)
+support a placement/relocation mismatch, while leaving the contribution of civic
+feedback to the full population difference unresolved.
+
+| Seed | Revised mobile camps | Within two tiles of a village |
+|---|---:|---:|
+| 11 | 54 | 46 |
+| 47 | 124 | 88 |
+| 1729 | 203 | 157 |
+
+Across the three endpoints, 291 of 381 mobile camps lie inside a village's
+three-tile exclusion distance. In revised seed 11, 39 of 84 daughters were
+founded one or two tiles from their parent; none of the original 2,041 daughters
+were founded that close. Only 30 surviving revised daughters are villages,
+versus 2,036 original daughters. All 54 remaining revised mobile camps know
+Agriculture: this label does not imply a pastoral or nomadic economic strategy.
+Thirty have never moved. Eleven already meet the agricultural intensity
+qualification for village promotion but fail its spacing gate. The other 43
+cannot be described as blocked *only* by village spacing.
+
+The movement policy in `Agents.cs` compares one-step food/herd support against
+retained fields, fixed housing and relocation inertia. It has no explicit value
+for reaching a village-eligible site and no multi-step migration plan. In the
+diagnostic next turn, none of these 54 camps chooses to move. For example, camp
+2225 has 755 residents, cultivation intensity 0.442, and sits two tiles from its
+parent without having moved since founding. Its best available movement score
+is −8.93, versus zero for staying. Relaxing spacing permits adjacent settlement
+without teaching this policy how to disperse later; the previous spacing rule
+implicitly supplied that initial separation. Fission site ranking prioritizes
+ecological support and only uses shorter distance as a tie-breaker, so this is
+not an explicit preference for kin proximity.
+
+Further fission also stalls. In the revised endpoint's next native turn, 59 camps
+reject their candidate because the movers' welfare gain is insufficient, 45 fail
+the optimistic mover bound before site evaluation, 56 are excluded because of
+immigration, and two fail minimum size. No fission commits. Of 162 surviving
+camps, 161 retain cached targets and 151 targets are at least 100 turns old.
+`Fission.cs` keeps a cached site while it is physically habitable, even when its
+welfare evaluation fails; the active ecological-selection mode does not then
+try another site. This identifies a reconsideration limitation, not proof that
+another destination would pass. The original endpoint also has rejected cached
+sites and no next-turn fissions, so this behavior is not unique to the revision.
+
+The spacing switch additionally changes the civic estimate of available exit
+land, with downstream welfare and fission incentives. The spacing-only
+2,000-year playthrough reproduces the population reduction, but does not separate
+that feedback from placement and promotion. The evidence supports suppressed
+settlement expansion and persistent nearby camps; it does not establish that
+promotion blockage alone causes the entire 95.86% population difference. A
+follow-up correction should preserve legal mobile camps and village separation,
+value viable destinations and migration paths, and reconsider failed fission
+targets. Its demographic effect still requires matched native playthroughs.
+
 ## Validation and scale
 
 All **seven native playthroughs / 1,208 turns** reach their endpoints with resolver invariants, zero rejected orders and census/Prepare purity. Six original live-versus-saved next-turn checks pass. The original seed-1729 check runs out of managed memory after writing its completed save; its endpoint is recovered and independently replayed in two one-world processes with identical next-turn fingerprints. This establishes deterministic saved-state replay, but the original pre-save live comparator was not persisted and remains unverified. The three pairs share identical starting bytes. Revised and spacing-only runs retain village separation and unique occupied sites at every turn boundary. The summarizer also reconciles every raw turn total, checks every material debit and verifies `Realized ≤ Authorized ≤ Requested` (relative tolerance `1e-8`) for all ordinary-AI permission receipts.

@@ -1,0 +1,85 @@
+{
+  "scope": "Read-only saved histories plus one ordinary AI/Prepare/Resolve turn per seed-11 endpoint. No gameplay changes.",
+  "sourceCommit": "f9749d6b47bbb02a5d8654d58c979dcdab86ad49",
+  "limitations": [
+    "The spacing-only full playthrough isolates the spacing switch, which changes placement, promotion and civic exit geometry together. This diagnosis does not partition their contributions to the population difference.",
+    "A cached rejected site demonstrates lack of reconsideration, not that another site would pass.",
+    "The next-turn checks are diagnostic continuations, not a new 2000-year treatment playthrough."
+  ],
+  "threeSeedProximity": [
+    {
+      "seed": 11,
+      "mobile": 54,
+      "withinTwoTilesOfVillage": 46
+    },
+    {
+      "seed": 47,
+      "mobile": 124,
+      "withinTwoTilesOfVillage": 88
+    },
+    {
+      "seed": 1729,
+      "mobile": 203,
+      "withinTwoTilesOfVillage": 157
+    }
+  ],
+  "seed11": {
+    "original": {
+      "endpointTurn": 173,
+      "survivingCamps": 2121,
+      "fissions": 2041,
+      "foundingDistanceFromParent": {
+        "3": 1033,
+        "4": 1000,
+        "5": 5,
+        "6": 1,
+        "7": 1,
+        "8": 1
+      },
+      "survivingDaughters": 2041,
+      "daughterVillages": 2036,
+      "mobile": 5,
+      "mobileNeverMoved": 1,
+      "mobileWithAgriculture": 5,
+      "agriculturallyQualifiedMobileBlockedByVillage": 0,
+      "cachedTargets": 340,
+      "cachedTargetsAtLeast100TurnsOld": 138,
+      "nativeNextTurnFissionStages": {
+        "excluded-immigration": 40,
+        "screen-mover-bound": 847,
+        "reject-mover": 207,
+        "no-known-site": 775,
+        "no-viable-site": 252
+      },
+      "nativeNextTurnMobileMoveChoices": 0,
+      "movementReconstructionMatchesAllSurvivingEndpoints": true
+    },
+    "revised": {
+      "endpointTurn": 173,
+      "survivingCamps": 162,
+      "fissions": 84,
+      "foundingDistanceFromParent": {
+        "1": 19,
+        "2": 20,
+        "3": 18,
+        "4": 27
+      },
+      "survivingDaughters": 82,
+      "daughterVillages": 30,
+      "mobile": 54,
+      "mobileNeverMoved": 30,
+      "mobileWithAgriculture": 54,
+      "agriculturallyQualifiedMobileBlockedByVillage": 11,
+      "cachedTargets": 161,
+      "cachedTargetsAtLeast100TurnsOld": 151,
+      "nativeNextTurnFissionStages": {
+        "excluded-immigration": 56,
+        "screen-mover-bound": 45,
+        "reject-mover": 59,
+        "not-legal-size": 2
+      },
+      "nativeNextTurnMobileMoveChoices": 0,
+      "movementReconstructionMatchesAllSurvivingEndpoints": true
+    }
+  }
+}

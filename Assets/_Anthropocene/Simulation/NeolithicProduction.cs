@@ -484,11 +484,16 @@ namespace Anthropocene.Simulation
         // Allocation-free form for the hot cohesion and coverage reads: one pass over the stock list, no camp lookup. The legacy carried
         // HousingUnits (old-save migration only) is read from the camp passed in, which is the authoritative camp or an exact copy of it.
         public static double FixedHousingAt(WorldState w, Camp c, double days)
+            => FixedHousingAt(w, c, c.Tile, days);
+
+        // Candidate-site read with a known owner. Avoid the legacy global camp
+        // lookup for empty sites while retaining exactly the same save fallback.
+        internal static double FixedHousingAt(WorldState w, Camp c, int tile, double days)
         {
             using var profile = PhaseProfile.Scope("Housing.FixedAt");
-            var positions = FixedHousingIndex.Positions(w, c.Id, c.Tile); double units = 0; bool found = positions.Length > 0;
+            var positions = FixedHousingIndex.Positions(w, c.Id, tile); double units = 0; bool found = positions.Length > 0;
             foreach (int p in positions) units += ProjectFixedHousing(w, w.FixedHousing[p], days);
-            if (!found && c.Inventory != null && c.Inventory.HousingUnits > 0)
+            if (!found && c.Tile == tile && c.Inventory != null && c.Inventory.HousingUnits > 0)
                 units += c.Inventory.HousingUnits * Math.Pow(1 - w.Config.Neolithic.HousingDecayPerTurn, Math.Max(0, days - w.Days) / (w.Config.DaysPerYear * w.Config.Neolithic.ReferenceTurnYears));
             return units;
         }

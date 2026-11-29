@@ -10,6 +10,7 @@ namespace Anthropocene.Simulation
         public bool ClaimsEnabled = true, NetmakingEnabled = true, DairyingEnabled = true;
         // Optional revision switches: absent saved fields retain the original rules.
         [System.Runtime.Serialization.OptionalField] public bool RelaxMobileCampSpacing, IdentifyVisibleFishingCrews, EfficientNetCrafting;
+        [System.Runtime.Serialization.OptionalField] public bool GrowthAwareCampMobility;
         public double NetHarvestMultiplier = 1.5, NetFiber = .5;
         public double DairyFoodMultiplier = 1.5, MilkingLaborShare = .2, DairyForageMultiplier = 1.15;
         public void Validate()

@@ -126,6 +126,8 @@ public sealed class ObservedFishingGroundDto
         public ObservedExtractionDto[] RecentOwnExtraction;
         public ObservedPredictionDto[] LikelyHerdDestinations;
         public ObservedSiteCoverageDto[] SiteCoverage;
+        public CampGrowthProspect[] GrowthProspects;
+        public double MobilityTurnFraction;
         public ObservedAgriculturalSiteDto[] AgriculturalSites;
         public ObservedFishingGroundDto[] FishingGrounds;
         public SubsistenceClaim[] SubsistenceClaims;
@@ -144,6 +146,7 @@ public sealed class ObservedFishingGroundDto
             ParentSociety = o.ParentSociety, KinAffinity = o.KinAffinity, KinRelations = o.KinRelations.Select(k => new ObservedKinDto { Society = k.Society, Player = k.Player, Relation = k.Relation, Affinity = k.Affinity }).ToArray(),
             Herds = o.Herds.Select(h => new ObservedHerdDto { Id = h.Id, Tile = h.Tile, Size = h.Size, Owner = h.Owner, DomesticCamp = h.DomesticCamp, DeficitTurns = h.DeficitTurns, StartingAnimals = h.StartingAnimals, SurvivingAnimals = h.SurvivingAnimals, NewbornAnimals = h.NewbornAnimals, StarvationDeaths = h.StarvationDeaths, RepresentativeCount = h.Count.Representative, Species = h.Species, Name = h.Name, CountLabel = h.Count.Label, Domestic = h.Domestic, OwnedDomestic = h.OwnedDomestic, ExactCount = h.Count.Exact, DeficitSeverity = h.DeficitSeverity, DeathRemainder = h.DeathRemainder, FoodNutrition = h.FoodNutrition, WaterNutrition = h.WaterNutrition, Nutrition = h.Nutrition, ManagementFulfillment = h.ManagementFulfillment, PotentialFood = h.PotentialFood, AcceptedFood = h.AcceptedFood }).ToArray(),
             RecentOwnExtraction = o.RecentOwnExtraction.OrderBy(p => p.Key).Select(p => new ObservedExtractionDto { Tile = p.Key, Food = p.Value }).ToArray(), LikelyHerdDestinations = o.LikelyHerdDestinations.OrderBy(p => p.Key).Select(p => new ObservedPredictionDto { Herd = p.Key, Tile = p.Value }).ToArray(),
+            GrowthProspects = o.GrowthProspects.ToArray(), MobilityTurnFraction = o.MobilityTurnFraction,
             SiteCoverage = o.SiteCoverage.OrderBy(s => s.Tile).Select(s => new ObservedSiteCoverageDto
                 { Tile = s.Tile, HumanFood = s.HumanFood, HumanFoodAfterHerd = s.HumanFoodAfterHerd,
                     HerdForage = s.HerdForage, HerdAbsolute = s.HerdAbsolute, HerdWater = s.HerdWater,
