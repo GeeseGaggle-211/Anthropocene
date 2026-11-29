@@ -36,8 +36,9 @@ player/AI production rules. No new RL reward is introduced.
 Validation: useful/idle discovery, builder and fuel conservation, finite service,
 ordinary fallback, same storage-demand cost comparison, deterioration subdivision,
 site retention on departure, partial investment/progress persistence, deterministic
-continuation and native 80-founder AI adoption. Results will be recorded after
-execution; this document is the implementation contract, not a test claim.
+continuation and native 80-founder AI adoption. The completed
+[paired playthrough report](KilnCapitalPlaythroughs.md) records adoption, costs
+and mixed population outcomes; focused witnesses and limitations follow below.
 
 ## Initial validation
 
@@ -65,3 +66,35 @@ installed sites, 80,000/1 million/10 million resident population fields and
 query with zero managed allocation; measured times were 7.1–20.6 ms while native
 runs were active. This isolates the added lookup/integration cost; it is not a
 whole-simulation mature-empire or RL-throughput benchmark.
+
+## Matched storage-demand witness
+
+At reference productivity (91.25-day labor intervals, no concentration bonus),
+`KilnChecks` requests ten useful Pots from otherwise identical villages:
+
+| Measured operating result | Ordinary firing | Installed kiln |
+|---|---:|---:|
+| Pots delivered | 10 | 10 |
+| Additional absolute food-storage capacity | 800 | 800 |
+| Potter worker-years | 2.5 | 1.25 |
+| Clay consumed | 10 | 10 |
+| Fuel Wood consumed | 0 | 1 |
+| Hand Tools consumed | 10 | 10 |
+
+The operating witness starts with one unit of installed capacity to isolate the
+firing effect. It is not a claim that the first ten Pots repay construction.
+A separate full Prepare/Resolve witness verifies that only paid Builder output
+creates capital, with 0.25 Housing Materials per added Pot/year, and that it
+cannot fire retroactively in the construction turn. At reference productivity,
+assembly requires 0.5 Builder-years per capacity unit; producing its intermediate
+Housing Materials takes another 1 Builder-year, plus extraction and tools.
+Actual settlement productivity and civic mobilization can alter paid labor.
+The AI includes intermediate production and fuel extraction in its investment
+comparison. Deterioration lowers integrated lifetime service; repair is another
+paid Builder investment. Nothing changes #4's Pots depreciation or capacity.
+
+Before this change, the Potter recipe and useful-work progression toward Pottery
+already executed, and the #4 storage/depreciation contract already executed.
+`NeolithicTech.KilnFiring` was named but had no dedicated progression or production
+path. This completes that part of #9 through useful post-Pottery specialist work,
+with discovery committed at Close and capital manufactured on a later turn.

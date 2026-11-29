@@ -7,6 +7,9 @@ investment, useful Potter discovery and fuel-paid firing. Experimental profiles
 provide `Kilns`; absent settings keep older worlds unchanged. Observation schema
 28 adds owner-only usable capacity. Kiln-fired and ordinary Pots share the same
 storage target and inventory; #4's capacity and depreciation are unchanged.
+[Six native 80-founder runs](KilnCapitalPlaythroughs.md) demonstrate AI investment
+and lower pottery labor per Pot, with mixed population effects. The remaining
+[#58 → #55 → #56 sequence](NeolithicIssues55-58Plan.md) is planned work, not shipped behavior.
 
 ## Neolithic subsistence claims and techniques (November 2026)
 
