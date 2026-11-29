@@ -14,7 +14,11 @@ shared with the existing systems. This supersedes stable-ID priority only for
 feature-enabled aquatic food and edible grazing biomass.
 [Native playthrough findings](NeolithicSubsistencePlaythrough.md) distinguish
 organic discovery/production from the unfulfilled native net labor advantage and
-the original missing grazing encounters. The revised experimental profiles permit adjacent mobile camps, retain three-tile village spacing at promotion, identify visible fishing partys through actual catch, and use the more efficient net recipe. The three revision flags default false in older saves; see the linked design and revision playthrough evidence.
+the original missing grazing encounters. The revised experimental profiles permit adjacent mobile camps, retain three-tile village spacing at promotion, identify visible fishing parties through actual catch, and use the more efficient net recipe. The three revision flags default false in older saves; see the linked design and revision playthrough evidence.
+The [80-founder native audit](NeolithicSubsistence80Tribes.md) starts these rules
+at turn one on Standard Continents worlds. It distinguishes the much larger
+settlement-expansion effect from the earlier four-founder, mature-checkpoint
+results, and records actual permission, crafting and scale evidence.
 
 This index separates approved architecture from calibration evidence and work
 that remains open. The integration baseline is `c519cd4f1d35520bb0788171f8fb3e9c851a6dcf`;

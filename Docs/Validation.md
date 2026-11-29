@@ -1,5 +1,34 @@
 # Validation - September 25, 2026
 
+## Native 80-founder subsistence playthroughs — 29 November 2026
+
+[The 80-founder audit](NeolithicSubsistence80Tribes.md) completes seven native
+2,000-year AI → Prepare → Resolve playthroughs / 1,208 turns on Standard
+1024×512 Continents: three identical-start original/revised pairs and a seed-11
+spacing-only continuation. All begin at turn one with 80 independent societies
+and 1,920 people, without historical checkpoints or added grants.
+
+Aggregate endpoint population is **43,431,103 → 1,797,637 (−95.86%)**, with
+10,427 → 557 fissions and all 80 founding societies represented in every run.
+Spacing alone nearly reproduces the combined seed-11 endpoint, isolating that
+world's expansion effect to placement, promotion and civic-exit changes.
+Village separation holds throughout the revised histories. Visitor pasture
+forage rises from zero to 2,488,981 units; all 216.70 units of revised visitor
+fish are identified. Ordinary harvest stays within authorization, but no
+deliberate breach occurs. Netmaking emerges in two of three revised worlds;
+actual per-gear material costs halve, and matched seed-11 crafting labor falls
+20%. Dairying emerges in all three.
+
+All simulation endpoints pass invariants, zero rejected orders and census/Prepare
+purity. Six original live/save continuation checks pass. The largest control
+writes its completed save and then exhausts memory during two-world validation.
+Two independent one-world replays recover the same next-turn fingerprint; the
+original live comparator and timing totals remain unavailable. This is recorded
+explicitly in the [recovery evidence](Experiments/NeolithicSubsistence80-20261129-recovery.json).
+The harness now persists pending metrics and compares sequentially; its repaired
+live/save path passes on a completed seed-11 save. All 74 registered headless
+suites pass. Unity compilation and interactive layout remain unverified.
+
 ## Camp proximity, fishing attribution and net-chain revision — 29 November 2026
 
 [The revised native audit](NeolithicSubsistenceRevision.md) records 37 additional

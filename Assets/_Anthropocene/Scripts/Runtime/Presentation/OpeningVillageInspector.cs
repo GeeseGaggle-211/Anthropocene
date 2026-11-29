@@ -141,7 +141,10 @@ namespace Anthropocene.Presentation
                 int fishers = draft.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
                 double coverage = Math.Min(fishers * potYears,
                     Math.Max(0, camp.Inventory.FishingTools) * world.Config.Neolithic.FishingToolFisherYearsPerUnit);
-                GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: 1 Wood + 1 Stone{(world.Config.Subsistence?.NetmakingEnabled == true ? " + plant fiber, made by Weavers" : "")} each; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {SubsistenceTechnology.NetMultiplier(world, camp):F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
+                var fishingRecipe = NeolithicProduction.Recipes(world.Config).First(r => r.Good == CraftGood.FishingTools);
+                string fishingInputs = $"{fishingRecipe.Wood:G3} Wood + {fishingRecipe.Stone:G3} Stone";
+                if (fishingRecipe.PlantFood > 0) fishingInputs += $" + {fishingRecipe.PlantFood:G3} plant food for fiber";
+                GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: {fishingInputs} each, made by {fishingRecipe.Specialist}; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {SubsistenceTechnology.NetMultiplier(world, camp):F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
             }
             double storageIntervals = world.Config.TurnDays / world.Config.BaseDays;
             double potStorage = camp.Inventory.Pots * world.Config.Neolithic.PotStorageFoodPerUnit;

@@ -1,5 +1,12 @@
 # Native playthroughs of the camp, fishing-permission and net-chain revision
 
+These are **four-founder histories continued from mature checkpoints**, not
+80-tribe openings. The checkpoints include the earlier 600-year history and its
+historical Plough/Irrigation grant; no further grants were made in these trials.
+See the [80-founder audit](NeolithicSubsistence80Tribes.md) for Standard-world
+playthroughs with the revisions active from turn one and no such historical grant.
+The 5.14% population change below is specific to these mature histories.
+
 This follow-up to PR54 implements the requested relaxation for camps while
 retaining village spacing, fixes witnessed fishing attribution, and reduces net
 crafting inputs. These are full AI → validated Prepare → Resolve continuations,
