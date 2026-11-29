@@ -264,3 +264,15 @@ coordinates, practice and precedents commit in `CivicGovernance.Close`,
 after `AgriculturalTechnology.Close` and before immigration and fission. See
 [CivicGovernance.md](CivicGovernance.md). Cost scales with active villages
 times seven local tiles; no pass iterates over people or elapsed years.
+
+## River-connected lake weirs
+
+Prepare freezes the horizon-average tending multiplier of opening owned capacity
+in the ordinary fishing plan. Builder construction/repair is a funded production
+ceiling on one selected ground. Only the visible current fishery operator may
+start a new weir; an existing owner may repair. Fishery claims still join every
+other claimant in the same finite-stock integration and territorial budget.
+Realized resident catch earns bounded practice during canonical receipt commit.
+Builder Wood/tool/labor receipts install capacity after production, so additions
+cannot increase the already frozen current-turn catch. Close unlocks Fish Weirs
+for the next Prepare. Save/load retains fractional capacity and its physical age.

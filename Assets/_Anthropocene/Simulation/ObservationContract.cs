@@ -84,13 +84,14 @@ public sealed class ObservedSettlementDto
 [Serializable]
 public sealed class ObservedFishingGroundDto
 {
+    public double WeirCapacity;
     public int Tile, AccessibleFood, Biomass, Condition, Productivity, CapitalIntensity, Operation, OperatorCamp;
     public EnvironmentKind WaterEnvironment;
     public bool Visible, Visited, Selected, SitePresent, OperatorKnown, OwnOperator, HasOperation;
     public int[] SeasonalProductivity;
     internal static ObservedFishingGroundDto From(FishingGroundObservation ground) => new ObservedFishingGroundDto
     {
-        Tile = ground.Tile, AccessibleFood = ground.AccessibleFood, Biomass = ground.Biomass, Condition = ground.Condition,
+        WeirCapacity = ground.WeirCapacity, Tile = ground.Tile, AccessibleFood = ground.AccessibleFood, Biomass = ground.Biomass, Condition = ground.Condition,
         Productivity = ground.Productivity, CapitalIntensity = ground.CapitalIntensity, Operation = ground.Operation,
         OperatorCamp = ground.OperatorCamp, WaterEnvironment = ground.WaterEnvironment, Visible = ground.Visible,
         Visited = ground.Visited, Selected = ground.Selected, SitePresent = ground.SitePresent, OperatorKnown = ground.OperatorKnown,

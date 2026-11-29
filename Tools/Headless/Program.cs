@@ -413,6 +413,7 @@ internal static class Program
             var fixedChecks = new[]
             {
                 new ParallelChecks.Entry { Name = "KilnChecks", Run = () => KilnChecks.Run() },
+                new ParallelChecks.Entry { Name = "WeirChecks", Run = () => WeirChecks.Run() },
                 new ParallelChecks.Entry { Name = "SubsistenceChecks", Run = () => SubsistenceChecks.Run() },
                 new ParallelChecks.Entry { Name = "Program.Tests", Run = () => Tests() },
                 new ParallelChecks.Entry { Name = "SaveCodecChecks", Run = () => SaveCodecChecks.Run() },

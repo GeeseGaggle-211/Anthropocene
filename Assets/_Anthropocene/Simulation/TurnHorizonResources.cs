@@ -428,6 +428,12 @@ namespace Anthropocene.Simulation
                 foreach (var transfer in result.Transfers)
                 {
                     transfers.Add(transfer);
+                    if (w.Config.Weirs != null && transfer.Kind == "FisheryHarvest" && transfer.Food > 0 &&
+                        camps.TryGetValue(transfer.Entity,out var weirCamp) && fishingPlans != null && fishingPlans.TryGetValue(transfer.Entity,out var weirPlan))
+                    {
+                        var ground=weirPlan.Grounds.FirstOrDefault(g=>g.TileId==tile);
+                        if(ground!=null) WeirEconomy.Record(w,weirCamp,tile,transfer.Food,ground.AssignedFisherYears);
+                    }
                     if (record.AgriculturalFood != null && transfer.Food > 0 &&
                         (transfer.Kind == "Cultivation" || transfer.Kind == "Gathering") && cropShares.TryGetValue(tile, out double cropShare))
                         record.AgriculturalFood.Add(new AgriculturalFoodReceipt { Camp = transfer.Entity, Tile = tile,

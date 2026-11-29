@@ -1,5 +1,16 @@
 # Current simulation contract index
 
+## River-connected lake weirs (#58)
+
+[WeirCapital.md](WeirCapital.md) defines the optional `Weirs` block: paid Builder
+construction/repair, useful lake-fishing discovery, fixed owned ground capacity
+and bounded tending efficiency. Existing lake stocks and home/common claims are
+unchanged. Experimental profiles enable it; absent settings remain off.
+Observation schema **29** adds owner-only weir capacity to known fishing grounds.
+[Native evidence](WeirCapitalPlaythroughs.md): three matched 80-founder pairs
+pass, with zero eligible resident fishing, no adoption and unchanged demographic
+outcomes. This does not establish organic weir use or fix the migration forecast.
+
 ## Kiln capital (#57)
 
 [KilnCapital.md](KilnCapital.md) defines optional fixed kiln capacity, Builder
@@ -11,7 +22,7 @@ storage target and inventory; #4's capacity and depreciation are unchanged.
 and lower pottery labor per Pot, with mixed population effects. The
 [starvation audit](KilnStarvationDiagnosis.md) identifies a pre-existing shared-food
 forecast defect in immigration; it is not yet a corrected simulation rule. The remaining
-[#58 → #55 → #56 sequence](NeolithicIssues55-58Plan.md) is planned work, not shipped behavior.
+[#55 → #56 sequence](NeolithicIssues55-58Plan.md) is planned work, not shipped behavior.
 
 ## Neolithic subsistence claims and techniques (November 2026)
 
@@ -20,7 +31,7 @@ is defined in [NeolithicSubsistence.md](NeolithicSubsistence.md). The optional
 `Subsistence` block enables recognized fishing/pasture claims, carried home/common
 rights, proportional fish/grazing scarcity, observable deliberate overuse,
 Netmaking and Dairying. Annual-land-food and civic experimental profiles enable
-it; general opening and older saves leave it disabled. Observation schema **28**
+it; general opening and older saves leave it disabled. Observation schema **29**
 includes filtered claims, receipts, ordinary economy controls and effective mobile-camp spacing. Physical stocks,
 ownership, crop/wild/forage accounting and the authoritative turn boundary remain
 shared with the existing systems. This supersedes stable-ID priority only for
@@ -36,7 +47,7 @@ results, and records actual permission, crafting and scale evidence.
 [Camp growth mobility](CampGrowthMobility.md) adds an optional, fog-filtered
 two-step comparison of shared land, herd headroom, development and relocation
 costs. `Subsistence.GrowthAwareCampMobility` is opt-in, including in experimental
-profiles; absent saved switches retain the prior policy. Observation schema 28
+profiles; absent saved switches retain the prior policy. Observation schema 29
 exposes the same prospects to AI/RL. [Eight native playthroughs](CampGrowthMobilityValidation.md)
 show fewer immediate return trips but 19.37% less population across the three
 fresh pairs, with persistent clustering. This is an experimental decision model,

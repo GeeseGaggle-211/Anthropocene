@@ -39,7 +39,7 @@ namespace Anthropocene.Presentation
                 $"Herding Tools {camp.Inventory.HerdingTools:F2}: 1 Wood + 1 Stone each; {world.Config.Neolithic.HerdingToolCoverageYearsPerUnit:F0} Herder-years per tool. Plan capacity {management.Capacity:F1} / {management.Animals:F0} animals ({management.Fulfillment:P0}); primitive {world.Config.AnimalsPerHerder:F2}, equipped {world.Config.Neolithic.StoneHerdingToolAnimalsPerHerder:F2} animals per Herder.";
             float pastoralDescriptionHeight = husbandry ? small.CalcHeight(new GUIContent(pastoralDescription), col - 8) + 8 : 0;
             float livestockRows = husbandry ? ownedLivestock.Length * 54 : 0;
-            float fishingRows = fishing ? observation.FishingGrounds.Count(g => world.Map.Distance(camp.Tile, g.Tile) <= FishingEconomy.GroundRange + 1) * 24 : 0;
+            float fishingRows = fishing ? observation.FishingGrounds.Where(g => world.Map.Distance(camp.Tile, g.Tile) <= FishingEconomy.GroundRange + 1).Sum(g => g.WeirCapacity > 0 ? 42 : 24) : 0;
             float civicPanelExtra = civicEnabled ? (sanitationEnabled ? 430f : 380f) : (world.Config.FissionEnabled ? 110f : 0f);
             float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0);
             villageInspectorScroll = GUI.BeginScrollView(new Rect(12, 52, width - 24, height - 64), villageInspectorScroll, new Rect(0, 0, scrollContentWidth, contentHeight));
@@ -188,6 +188,7 @@ namespace Anthropocene.Presentation
                     string capital = Knowledge.Bands[Math.Max(0, Math.Min(4, ground.CapitalIntensity))];
                     string operation = ground.HasOperation ? Knowledge.Bands[Math.Max(0, Math.Min(4, ground.Operation))] : "unknown";
                     GUI.Label(new Rect(x, fy, col - 8, 22), $"Tile {ground.Tile} {ground.WaterEnvironment}: {source}{selected} · accessible food {Knowledge.Bands[Math.Max(0, Math.Min(4, ground.AccessibleFood))]} · capital {capital} · operation {operation}", small); fy += 24;
+                    if (ground.WeirCapacity > 0) { GUI.Label(new Rect(x, fy, col - 8, 18), $"Own weir: {ground.WeirCapacity:P0} capacity · reduces tending labor; Builders maintain it.", small); fy += 18; }
                 }
             }
             fy += 12;

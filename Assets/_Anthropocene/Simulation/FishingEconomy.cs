@@ -29,6 +29,7 @@ namespace Anthropocene.Simulation
     public sealed class FishingGroundPlan
     {
         public readonly int TileId;
+        public readonly int OperatorCamp;
         public readonly FishingRoute Route;
         public readonly int Distance;
         public readonly double DistanceFactor;
@@ -53,9 +54,9 @@ namespace Anthropocene.Simulation
             double toolCoveredHarvestWorkerYears = 0, double capitalWorkerYears = 0, double maintenanceWorkerYears = 0,
             double requiredMaintenanceWorkerYears = 0, double buildWorkerYears = 0,
             double averageCapital = 0, double endingCapital = 0, double managementIntensity = 0,
-            double operationFraction = 0, double requestedCatch = 0)
+            double operationFraction = 0, double requestedCatch = 0, int operatorCamp = -1)
         {
-            TileId = tileId; Route = route; Distance = distance;
+            TileId = tileId; Route = route; Distance = distance; OperatorCamp = operatorCamp;
             DistanceFactor = FishingEconomy.DistanceFactor(distance);
             KnowledgeSource = source; Incumbent = incumbent; RivalOperators = rivalOperators;
             OpeningAccessibleFood = openingFood; OpeningBiomass = biomass; OpeningCondition = condition;
@@ -429,7 +430,7 @@ namespace Anthropocene.Simulation
                     FishingKnowledgeSource source = isVisible ? FishingKnowledgeSource.Visible
                         : snapshot != null ? FishingKnowledgeSource.Snapshot : FishingKnowledgeSource.ConservativePrior;
                     double openingFood = 0, biomass = 0, condition = 0, openingCapital = 0, closingCapacity = 0, rate = 0;
-                    bool knownSite = false;
+                    bool knownSite = false; int knownOperator = -1;
                     var profile = new double[4];
                     if (source == FishingKnowledgeSource.Visible)
                     {
@@ -442,7 +443,7 @@ namespace Anthropocene.Simulation
                         if (cache.TrySite(id, out site))
                         {
                             openingCapital = ProjectedCapital(world, site, queryDays);
-                            knownSite = true;
+                            knownSite = true; knownOperator = site.OperatorCampId;
                         }
                         double expectedOperation = knownSite && site.OperatorCampId >= 0 ? 1 : 0;
                         var aquaticOverlay = new AquaticEcologyOverlay(openingCapital,
@@ -470,6 +471,7 @@ namespace Anthropocene.Simulation
                     }
                     else if (source == FishingKnowledgeSource.Snapshot)
                     {
+                        knownOperator = snapshot.OperatorCampId;
                         openingFood = Math.Max(0, snapshot.AccessibleFood); biomass = Math.Max(0, snapshot.Biomass);
                         condition = Numbers.Clamp(snapshot.Condition, 0, 1);
                         openingCapital = NeolithicCapital.Decay(world.Config, Math.Max(0, snapshot.Capital), 0,
@@ -495,7 +497,7 @@ namespace Anthropocene.Simulation
                     double yield = years > 0 ? Math.Min(maxAnnualCatch, foodPotential / years) * DistanceFactor(entry.Value) : 0;
                     candidates.Add(new FishingGroundPlan(id, route, entry.Value, source, lastSelected.Contains(id),
                         rivalOperators, openingFood, biomass, condition, openingCapital, closingCapacity, foodPotential,
-                        profile, Math.Max(0, yield)));
+                        profile, Math.Max(0, yield) * WeirEconomy.Multiplier(world,camp,id,years,startDays), operatorCamp: knownOperator));
                 }
             }
 
@@ -580,7 +582,7 @@ namespace Anthropocene.Simulation
                     effectiveWork,
                     capital.MaintenanceWorkerYears, capital.RequiredMaintenanceWorkerYears, capital.BuildWorkerYears,
                     capital.AverageCapital, capital.EndingCapital, capital.ManagementIntensity,
-                    capital.OperationFraction, catchRequest));
+                    capital.OperationFraction, catchRequest, ground.OperatorCamp));
             }
             return new FishingPlan(camp.Id, tile, residents, fisherCount, horizonDays, years, fishingTools,
                 departing, operatorEligible, candidates, result.OrderBy(g => g.TileId).ToArray());

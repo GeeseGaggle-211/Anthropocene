@@ -49,11 +49,11 @@ namespace Anthropocene.Simulation
         public const string Toolmaking = "Toolmaking", Pottery = "Pottery", Weaving = "Weaving", Carpentry = "Carpentry", Construction = "Construction";
         public const string KilnFiring = "KilnFiring", Plough = "Plough", Irrigation = "Irrigation", Sailing = "Sailing", WheelAndAxle = "WheelAndAxle", CopperWorking = "CopperWorking";
         public static readonly string[] FirstTier = { Toolmaking, Pottery, Weaving, Carpentry, Construction };
-        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing, SubsistenceTechnology.Netmaking, SubsistenceTechnology.Dairying };
+        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing, SubsistenceTechnology.Netmaking, SubsistenceTechnology.Dairying, WeirEconomy.Technology };
         public static readonly string[] Convergence = { WheelAndAxle, CopperWorking };
     }
     // Append new values so existing saved/history enum ordinals remain stable.
-    public enum CraftGood { HandTools, Pots, Cloth, FarmTools, Housing, Tools, AnimalFabric, LightHousing, HerdingTools, HousingMaterial, FishingTools, CanalConstruction, CanalMaintenance, CivicConstruction, CivicMaintenance, SanitationConstruction, SanitationMaintenance, KilnConstruction, KilnPots }
+    public enum CraftGood { HandTools, Pots, Cloth, FarmTools, Housing, Tools, AnimalFabric, LightHousing, HerdingTools, HousingMaterial, FishingTools, CanalConstruction, CanalMaintenance, CivicConstruction, CivicMaintenance, SanitationConstruction, SanitationMaintenance, KilnConstruction, KilnPots, WeirConstruction }
     public sealed class CraftRecipe
     {
         public CraftGood Good;
@@ -298,18 +298,19 @@ namespace Anthropocene.Simulation
         {
             CraftGood.CanalConstruction, CraftGood.CanalMaintenance,
             CraftGood.CivicConstruction, CraftGood.CivicMaintenance,
-            CraftGood.SanitationConstruction, CraftGood.SanitationMaintenance, CraftGood.KilnConstruction
+            CraftGood.SanitationConstruction, CraftGood.SanitationMaintenance, CraftGood.KilnConstruction, CraftGood.WeirConstruction
         };
         public static bool IsInfrastructureGood(CraftGood good)
-            => KilnEconomy.Infrastructure(good) || IrrigationEconomy.InfrastructureGood(good) || CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good);
+            => good == CraftGood.WeirConstruction || KilnEconomy.Infrastructure(good) || IrrigationEconomy.InfrastructureGood(good) || CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good);
         internal static double InfrastructureDemand(ProductionOrder order, CraftGood good)
-            => KilnEconomy.Infrastructure(good) ? order?.KilnConstruction ?? 0 : IrrigationEconomy.InfrastructureGood(good) ? IrrigationEconomy.Demand(order, good)
+            => good == CraftGood.WeirConstruction ? order?.WeirConstruction ?? 0 : KilnEconomy.Infrastructure(good) ? order?.KilnConstruction ?? 0 : IrrigationEconomy.InfrastructureGood(good) ? IrrigationEconomy.Demand(order, good)
                 : CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good) ? CivicGovernance.Demand(order, good) : 0;
         internal static void SetInfrastructureDemand(ProductionOrder order, CraftGood good, double amount)
         {
             if (order == null) return;
             double value = Math.Max(0, amount);
-            if (good == CraftGood.KilnConstruction) order.KilnConstruction = value;
+            if (good == CraftGood.WeirConstruction) order.WeirConstruction = value;
+            else if (good == CraftGood.KilnConstruction) order.KilnConstruction = value;
             else if (good == CraftGood.CanalConstruction && order.Irrigation != null) order.Irrigation.Construction = value;
             else if (good == CraftGood.CanalMaintenance && order.Irrigation != null) order.Irrigation.Upkeep = value;
             else if (good == CraftGood.CivicConstruction && order.Civic != null) order.Civic.Construction = value;
@@ -375,6 +376,9 @@ namespace Anthropocene.Simulation
                             Rate = intervalYears / cv.SanitationMaintainBuilderYears, HousingMaterial = cv.SanitationMaintainHousingMaterials, Equipment = true, SpecialistOnly = true, AgricultureOrFishing = true }
                     }).ToArray();
             }
+            if (config.Weirs != null)
+                recipes = recipes.Concat(new[] { new CraftRecipe { Good=CraftGood.WeirConstruction, Specialist=WorkforceRoles.Builder, Track=NeolithicTech.Construction,
+                    Rate=config.BaseDays/config.DaysPerYear/config.Weirs.BuilderYears, Wood=config.Weirs.Wood, Equipment=true, SpecialistOnly=true, AgricultureOrFishing=true } }).ToArray();
             if (config.Kilns != null)
                 recipes = recipes.Concat(new[] {
                     new CraftRecipe { Good = CraftGood.KilnConstruction, Specialist = WorkforceRoles.Builder, Track = NeolithicTech.Construction,
@@ -401,7 +405,7 @@ namespace Anthropocene.Simulation
                 case CraftGood.FishingTools: return c.Inventory.FishingTools;
                 case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance:
                 case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance:
-                case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: case CraftGood.KilnConstruction: return 0;
+                case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: return 0;
                 default: throw new ArgumentOutOfRangeException(nameof(good), good, "Unknown craft good.");
             }
         }
@@ -419,7 +423,7 @@ namespace Anthropocene.Simulation
                 case CraftGood.LightHousing: return c.CraftingPriorities.LightHousing;
                 case CraftGood.HerdingTools: return c.CraftingPriorities.HerdingTools;
                 case CraftGood.HousingMaterial: return c.CraftingPriorities.Housing;
-                case CraftGood.FishingTools: return c.CraftingPriorities.FishingTools;
+                case CraftGood.WeirConstruction: case CraftGood.FishingTools: return c.CraftingPriorities.FishingTools;
                 case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance:
                 case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance:
                 case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: return 1;
@@ -429,6 +433,7 @@ namespace Anthropocene.Simulation
         public static bool RecipeAvailable(WorldState w, Camp c, CraftRecipe recipe)
         {
             if (recipe == null) return false;
+            if (recipe.Good == CraftGood.WeirConstruction && !WeirEconomy.Enabled(w,c)) return false;
             if ((recipe.Good == CraftGood.KilnPots || recipe.Good == CraftGood.KilnConstruction) && !KilnEconomy.Enabled(w, c)) return false;
             if (IrrigationEconomy.InfrastructureGood(recipe.Good) && (!IrrigationEconomy.Enabled(w) || !c.People.HasTech(NeolithicTech.Irrigation))) return false;
             if (CivicGovernance.IsCivicGood(recipe.Good) && !CivicGovernance.CivicRecipesAvailable(w, c)) return false;
@@ -1075,6 +1080,8 @@ namespace Anthropocene.Simulation
                     : recipe.Good == CraftGood.HousingMaterial
                         ? coverage.HousingMaterialCapacity(rate, labor)
                         : labor * rate);
+            if (recipe.Good == CraftGood.WeirConstruction)
+                amount = Math.Min(amount, WeirEconomy.ConstructionLimit(w,c,order,record.StartDays+record.Duration));
             if (recipe.Good == CraftGood.KilnPots)
                 amount = Math.Min(amount, Math.Max(0, KilnEconomy.Service(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) - c.KilnServiceUsed));
             if (w.Config.Kilns != null && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
@@ -1140,7 +1147,7 @@ namespace Anthropocene.Simulation
             inv.HandTools -= consumedHand; inv.Tools -= consumedTools;
             inv.Stone -= amount * recipe.Stone; inv.Wood -= wood; inv.Clay -= clay; c.PlantFood -= amount * recipe.PlantFood; c.AnimalFood -= amount * recipe.AnimalFood; inv.AnimalFabric -= amount * recipe.AnimalFabric; inv.HousingMaterial -= amount * recipe.HousingMaterial;
             if (housing != null) housing.CompleteDirect(recipe, amount);
-            switch (recipe.Good) { case CraftGood.HandTools: inv.HandTools += amount; break; case CraftGood.Pots: inv.Pots += amount; break; case CraftGood.KilnPots: inv.Pots += amount; c.KilnServiceUsed += amount; break; case CraftGood.KilnConstruction: break; case CraftGood.Cloth: inv.Cloth += amount; break; case CraftGood.FarmTools: inv.FarmTools += amount; break; case CraftGood.Housing: AddFixedHousing(w, c, amount, record.Duration > 0 ? record.StartDays + record.Duration : w.Days + intervals * w.Config.BaseDays); break; case CraftGood.Tools: inv.Tools += amount; break; case CraftGood.AnimalFabric: inv.AnimalFabric += amount; break; case CraftGood.LightHousing: inv.LightHousingUnits += amount; break; case CraftGood.HerdingTools: inv.HerdingTools += amount; break; case CraftGood.HousingMaterial: inv.HousingMaterial += amount; break; case CraftGood.FishingTools: inv.FishingTools += amount; break; case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance: IrrigationEconomy.Produce(w, c, recipe.Good, amount, order, record.StartDays + record.Duration); break; case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance: case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: break; default: throw new ArgumentOutOfRangeException(nameof(recipe.Good), recipe.Good, "Unknown craft good."); }
+            switch (recipe.Good) { case CraftGood.HandTools: inv.HandTools += amount; break; case CraftGood.Pots: inv.Pots += amount; break; case CraftGood.KilnPots: inv.Pots += amount; c.KilnServiceUsed += amount; break; case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: break; case CraftGood.Cloth: inv.Cloth += amount; break; case CraftGood.FarmTools: inv.FarmTools += amount; break; case CraftGood.Housing: AddFixedHousing(w, c, amount, record.Duration > 0 ? record.StartDays + record.Duration : w.Days + intervals * w.Config.BaseDays); break; case CraftGood.Tools: inv.Tools += amount; break; case CraftGood.AnimalFabric: inv.AnimalFabric += amount; break; case CraftGood.LightHousing: inv.LightHousingUnits += amount; break; case CraftGood.HerdingTools: inv.HerdingTools += amount; break; case CraftGood.HousingMaterial: inv.HousingMaterial += amount; break; case CraftGood.FishingTools: inv.FishingTools += amount; break; case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance: IrrigationEconomy.Produce(w, c, recipe.Good, amount, order, record.StartDays + record.Duration); break; case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance: case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: break; default: throw new ArgumentOutOfRangeException(nameof(recipe.Good), recipe.Good, "Unknown craft good."); }
             // Output first fills what this camp still owes for export; Hand Tools made for export are not this turn's coverage.
             double forExport = c.TradeOwed == null ? 0 : Math.Min(amount, Math.Max(0, c.TradeOwed[(int)recipe.Good]));
             if (forExport > 0) c.TradeOwed[(int)recipe.Good] -= forExport;
@@ -1180,7 +1187,7 @@ namespace Anthropocene.Simulation
             c.TradeExports = (double[])needs?.Exports?.Clone(); c.TradeOwed = (double[])c.TradeExports?.Clone();
             DepreciateHousing(w, c, years, residents);
             DepreciatePots(w, c, years);
-            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0;
+            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0;
             c.KilnServiceUsed = 0;
             if (CultivationEconomy.EconomyEnabled(w, c))
             {
@@ -1242,6 +1249,7 @@ namespace Anthropocene.Simulation
                     }
                 }
                 produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
+                produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
                 produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
                 produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
                 produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
@@ -1250,6 +1258,7 @@ namespace Anthropocene.Simulation
             // Atomic post-Layer-1 commit outside EconomyEnabled so existing CivicCapital still decays analytically.
             CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
             KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
+            WeirEconomy.Commit(w,c,needs?.Order,weirBuilt,record.StartDays+record.Duration);
             c.TradeExports = null; c.TradeOwed = null;
             if (resolveNeeds) ResolveNeeds(w, c, years, residents);
         }
