@@ -41,11 +41,11 @@ execution; this document is the implementation contract, not a test claim.
 
 ## Initial validation
 
-The focused suite passes 31 assertions, including useful Potter discovery,
+The focused suite passes 42 assertions, including useful Potter discovery,
 zero/idle/excess work, partial progress, fixed-target output/storage equality,
 clay/fuel/tool debits, capacity exhaustion, ordinary fallback, analytical service
 subdivision, lazy deterioration, departure, saved sites, automatic Builder
-staffing, executable construction grants and exact next-turn save continuation.
+staffing, executable construction grants, manual generalist fallback, scalar/reversed-worker agreement and exact next-turn save continuation.
 All 76 registered headless suites pass on the implementation source; the seeded
 benchmark retains 80/80 societies with zero illegal orders. Contract and whitespace
 checks pass. Unity compilation and native mouse interaction are not verified.
@@ -55,6 +55,13 @@ Each material itself costs four ordinary Builder-years at reference productivity
 that investment exceeded the 40-year Potter labor saving. The selected 0.25
 Housing Materials plus 0.5 direct Builder-years gives an explicit repayable
 installation while charging fuel and deterioration. This is provisional balance,
-not a measured historical construction cost. Native AI behavior is being measured
+not a measured historical construction cost. Native AI behavior is measured
 in paired Standard/Continents/80-founder runs, seeds 11/47/1729, 2,000 elapsed years,
 with growth-aware mobility disabled and no grants.
+
+The sparse service probe performs 100,000 queries per case with 80/1,000/10,000
+installed sites, 80,000/1 million/10 million resident population fields and
+0.25/20/2,000-year horizons. All nine cases return the same analytical result per
+query with zero managed allocation; measured times were 7.1–20.6 ms while native
+runs were active. This isolates the added lookup/integration cost; it is not a
+whole-simulation mature-empire or RL-throughput benchmark.

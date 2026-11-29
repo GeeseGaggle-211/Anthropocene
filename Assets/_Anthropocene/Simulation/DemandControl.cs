@@ -708,7 +708,7 @@ namespace Anthropocene.Simulation
                 fishers > 0 ? Math.Max(0, NeolithicProduction.FishingToolDemand(w, candidate, years)) : 0);
             // Storage: the Pots the food reserve needs beyond natural storage.
             double potNeed = Math.Max(0, NeolithicProduction.PotDemand(w, c, years, residents));
-            double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources);
+            double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources, planStaffing: true);
             Request("kiln storage", ServiceClass.Recovery, CraftGood.KilnPots, kilnPots);
             Request("storage", ServiceClass.Recovery, CraftGood.Pots, potNeed - kilnPots);
             Request LabourRequest(string service, ServiceClass cls, string role, double persons)

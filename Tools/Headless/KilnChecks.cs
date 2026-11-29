@@ -84,6 +84,44 @@ internal static class KilnChecks
         w.Config.GrowthReserveYears=0;
         DemandController.Plan(w,c,EconomicIntent.From(c),out order,out allocation);
         Near(order.KilnConstruction,0,"no useful storage demand no construction");
+        w=Fixture();c=w.Camps[0];KilnEconomy.Commit(w,c,10,w.Days);
+        c.Workforce.Assign(WorkforceRoles.Craftsperson,1,c.Population);
+        c.CraftingPriorities = new CraftingPriorities { HandTools=0, Pots=1, Cloth=0, FarmTools=0, Housing=0, Tools=0 };
+        double intervals=w.Config.TurnDays/w.Config.BaseDays;
+        var forecast=MaterialEconomy.Forecast(w,c,NeolithicProduction.Recipes(w.Config),intervals,20,10000);
+        Check(forecast[CraftGood.Pots]>0 && forecast[CraftGood.KilnPots]==0,"manual generalists retain ordinary firing beside an idle kiln");
+        var parallel=new PhaseExecution(4,1,true,1);
+        copy=SaveCodec.Load(SaveCodec.Save(w));
+        new TurnResolver().Resolve(w,TurnPlanner.Prepare(w,new Dictionary<int,List<Order>>()));
+        new TurnResolver(parallel).Resolve(copy,TurnPlanner.Prepare(copy,new Dictionary<int,List<Order>>(),null,parallel));
+        Check(SaveCodec.Fingerprint(w)==SaveCodec.Fingerprint(copy),"scalar and reversed workers agree with installed kilns");
+        ScaleProbe();
         Console.WriteLine("PASS: "+checks+" kiln capital assertions");return checks;
+    }
+
+    // Isolate the new sparse mechanic; this is not a whole mature-world benchmark.
+    private static void ScaleProbe()
+    {
+        foreach (int sites in new[] {80,1000,10000})
+        {
+            var w=Fixture(); var c=w.Camps[0];
+            w.Config.Width=128; w.Config.Height=128;
+            w.Tiles=Enumerable.Range(0,128*128).Select(i=>new Tile {Id=i}).ToArray();
+            w.Kilns=new Dictionary<int,KilnSite>();
+            for (int i=0;i<sites;i++) w.Kilns[i]=new KilnSite {Camp=c.Id,Tile=i,Capacity=1};
+            c.Tile=0; c.Population=sites*1000;
+            KilnEconomy.Validate(w);
+            foreach (double years in new[] {.25,20,2000})
+            {
+                double sum=0, expected=KilnEconomy.Service(w,c,years);
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                long allocated=GC.GetAllocatedBytesForCurrentThread();
+                for (int i=0;i<100000;i++) sum+=KilnEconomy.Service(w,c,years);
+                allocated=GC.GetAllocatedBytesForCurrentThread()-allocated;
+                clock.Stop();
+                Near(sum/100000,expected,"sparse service scale "+sites+"/"+years);
+                Console.WriteLine($"KILN_SCALE sites={sites} population={c.Population} years={years} queries=100000 ms={clock.Elapsed.TotalMilliseconds:F3} allocated={allocated}");
+            }
+        }
     }
 }
