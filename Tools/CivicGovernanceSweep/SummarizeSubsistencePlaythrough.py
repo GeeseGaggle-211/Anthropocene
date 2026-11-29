@@ -101,3 +101,5 @@ for arm in main:
 axes[0,0].legend(ncol=2,fontsize=9)
 fig.suptitle('Native playthroughs: matched histories, ordinary AI decisions',fontsize=14)
 fig.savefig(a.output/'native-trajectories.svg');fig.savefig(a.output/'native-trajectories.png',dpi=160);plt.close(fig)
+svg=a.output/'native-trajectories.svg'
+svg.write_text('\n'.join(line.rstrip() for line in svg.read_text().splitlines())+'\n')
