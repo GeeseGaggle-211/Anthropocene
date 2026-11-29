@@ -3,7 +3,8 @@
 ## Opt-in subsistence settings
 
 `SimulationConfig.Subsistence` defaults to null. The annual-food and civic
-experimental presets supply a block; the general opening and absent-field saves
+experimental presets supply a block and enable both resident-Fishing prerequisites
+(`NeolithicFishingEnabled`, `CorrectedAquaticSeasonalPressureEnabled`); the general opening and absent-field saves
 do not. Its defaults are:
 
 | Field | Default | Units and effect |

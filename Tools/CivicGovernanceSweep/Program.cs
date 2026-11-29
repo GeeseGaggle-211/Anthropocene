@@ -127,12 +127,15 @@ internal static class Program
             meanExperience = t2.Average(Exp), maxExperience = t2.Max(Exp), threshold = w.Config.Civic.Tier3APracticeThreshold };
     }
 
-    private static byte[] Checkpoint(int seed, double organicYears, string output, int width, int height, int players)
+    internal static byte[] Checkpoint(int seed, double organicYears, string output, int width, int height, int players)
     {
         string path = Path.Combine(output, $"seed-{seed}-checkpoint.anthro");
         if (File.Exists(path)) { Console.WriteLine($"seed={seed} reusing checkpoint {path}"); return File.ReadAllBytes(path); }
         var config = JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText(Profile), J);
         config.Civic = null; // organic history is the PR #49 baseline in every arm
+        config.Subsistence = null;
+        config.AnnualLandFoodEnabled = false;
+        config.NeolithicFishingEnabled = config.CorrectedAquaticSeasonalPressureEnabled = false;
         config.Width = width; config.Height = height; config.Players = players; config.StartSeparation = 9;
         var world = new WorldGenerator().Generate(seed, config);
         var timer = Stopwatch.StartNew();
@@ -151,6 +154,7 @@ internal static class Program
 
     private static void Main(string[] args)
     {
+        if (args.Contains("--subsistence-playthrough")) { SubsistencePlaythrough.Run(args); return; }
         if (args.Contains("--civic-playthrough")) { CivicPlaythrough.Run(args); return; }
         if (args.Contains("--civic-feedback-evidence")) { CivicFeedbackEvidence.Run(args); return; }
         if (args.Contains("--civic-cooperation-evidence")) { CivicCooperationEvidence.Run(args); return; }

@@ -1,8 +1,8 @@
 # Neolithic–Chalcolithic Civic & Governance System
 
-**Status:** Normative Specification; implemented through M4 (Phase 2 sanitation) on `features/civic-governance`. Opt-in: `SimulationConfig.Civic == null` by default, so existing saves and profiles are unchanged. See §6 for implementation status and measured gates.  
-**Target Base Branch:** `features/plough-elder-irrigation` (PR #49, commit `70aae775bfe0ecc1b77ece372bccb3a6031b4eb1`, stacked on PR #48 `features/smooth-calendar`)  
-**Feature Branch:** `features/civic-governance`  
+**Status:** Normative Specification; implemented through M4 (Phase 2 sanitation) on `features/civic-governance`. Opt-in: `SimulationConfig.Civic == null` by default, so existing saves and profiles are unchanged. See §6 for implementation status and measured gates.\
+**Target Base Branch:** `features/plough-elder-irrigation` (PR #49, commit `70aae775bfe0ecc1b77ece372bccb3a6031b4eb1`, stacked on PR #48 `features/smooth-calendar`)\
+**Feature Branch:** `features/civic-governance`\
 **Contract Compliance:** `AGENTS.md` (Anthropocene Engineering Doctrine), `Docs/DemographyQoLContract-v1.1.md`, `Docs/TurnResolutionPasses.md`, `Docs/CurrentSimulationContract.md`
 
 ---
@@ -475,7 +475,7 @@ Replace every PR #49 `order?.Irrigation != null` / `== null` guard with `order?.
 2. **Daughter `Steward` Handling (`WorkforceTransfer.Split` `SocialRelocation.cs:416`, `Fission.SplitWorkforce` `Fission.cs:1126`):**
    When `daughterFarmersBecomeGatherers == true`, convert departing `Steward`s to `Gatherer` alongside `Farmer`s (founding daughters have `CivicCapital = 0`, so retained `Steward`s would yield $I_{\text{civic}} = 0$ while starving founding food gathering). On `Immigration` (`daughterFarmersBecomeGatherers == false`), `Steward`s retain their role cleanly.
 3. **Theorem 1 — Soundness of `SocialRelocationForecastCache.UtilityUpperBound` (`SocialRelocation.cs:830–872`):**
-   *Preconditions:* Both `UtilityUpperBound` and `Forecast` call the same `f = Food(state, opportunity)`, evaluate `civicMult = CohesionMultiplier(w, c)`, `eqMult = QoLEqualityMultiplier(w, c)`, `crowding = CrowdingMitigation(w, c)`, `disease = DiseaseMitigation(w, c)`, `additional = AdditionalMortality(w, c)` strictly on **`c`** (invariant to `MaterialEconomy.Forecast`, which runs with `order = null` and produces zero civic/sanitation capital), and return `+Infinity` if any weight or scale is non-positive/non-finite.  
+   *Preconditions:* Both `UtilityUpperBound` and `Forecast` call the same `f = Food(state, opportunity)`, evaluate `civicMult = CohesionMultiplier(w, c)`, `eqMult = QoLEqualityMultiplier(w, c)`, `crowding = CrowdingMitigation(w, c)`, `disease = DiseaseMitigation(w, c)`, `additional = AdditionalMortality(w, c)` strictly on **`c`** (invariant to `MaterialEconomy.Forecast`, which runs with `order = null` and produces zero civic/sanitation capital), and return `+Infinity` if any weight or scale is non-positive/non-finite.\
    *Proof:* Since $W \ge 0, M \ge 0$, and $J p_{\text{job}}$ is identical in bound and forecast:
    - $Q_{\text{exact}} = \operatorname{clamp}(f.\text{Nutrition} \cdot W_{\text{cov}} \cdot \text{prot}(c_{\text{cloth}}, h_{\text{cov}}) \cdot S(H_{\text{share}}, N, m_{\text{civic}}) \cdot m_{\text{eq}}, 0, 1)$. Because $\text{prot}$ is affine on $[0, 1]^2$, $S(H, N, m_{\text{civic}})$ is monotone on $H \in [0, 1]$ (with $m_{\text{civic}} > 0$), $m_{\text{eq}} \ge 0$, and $\operatorname{clamp}(\cdot, 0, 1)$ is monotone: $Q_{\text{exact}} \le \operatorname{clamp}(f.\text{Nutrition} \cdot W_{\text{cov}} \cdot \max(0, \text{prot}_{\max}) \cdot \max(S(0), S(1)) \cdot m_{\text{eq}}, 0, 1) = Q_{\text{upper}}$.
    - In `Rates`, $d(x, y) = d_{\text{exp},0}\max(0, 1 - r_C x - r_H y) + K_{\text{fixed}}$ where $K_{\text{fixed}}$ is identical in bound and forecast and $(x, y) \mapsto \max(0, 1 - r_C x - r_H y)$ attains its global minimum on $\{0, 1\}^2$. Hence $d_{1,\min} \le d_1$, $d_{2,\min} \le d_2$, and $R_{\text{lower}} = 1 - e^{-\max(0, d_{1,\min} t_1 + d_{2,\min}(T - t_1))} \le R_{\text{exact}}$.

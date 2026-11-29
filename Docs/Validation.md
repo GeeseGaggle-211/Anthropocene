@@ -1,5 +1,22 @@
 # Validation - September 25, 2026
 
+## Native subsistence playthroughs — 29 November 2026
+
+[The native audit](NeolithicSubsistencePlaythrough.md) completes 38 matched
+2,000-year AI playthroughs / 10,146 ordinary turns: six feature arms across five
+worlds plus four policy arms in two worlds. All pass invariants, census/Prepare
+purity, zero rejected orders and exact saved continuation. Five controls reproduce
+PR #53's published village populations and civic coordinates. Dairying raises
+food per Herder-year 24.0%; Netmaking raises catch 6.2% but raises Fisher labor
+32.3%, lowering food per Fisher-year 19.7%. Native visitor fishing is exercised,
+including zero harvest under closed access and 15,624 units of deliberate excess.
+None of that excess is detected. Radius-one pasture versus three-tile camp spacing
+prevents visitor grazing; two-tile vision plus required home-camp identification
+prevents ordinary village detection without additional owned-unit visibility.
+These are gameplay limitations, not validated successes. Both experimental
+presets now enable the resident-Fishing prerequisites they need for Netmaking.
+
+
 ## Neolithic subsistence — 29 November 2026
 
 [NeolithicSubsistence.md](NeolithicSubsistence.md) records the PR #53 follow-up:

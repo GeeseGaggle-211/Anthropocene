@@ -2,6 +2,13 @@
 
 Implementation on PR #53 (`035e159`), following its 28 November request.
 
+The subsequent [native playthrough audit](NeolithicSubsistencePlaythrough.md)
+measures five matched worlds over 2,000 years. It finds organic technique use,
+a native Netmaking labor-efficiency regression and no reachable visitor grazing
+under current settlement/forage radii. Its findings qualify the controlled
+fixtures below. The two experimental presets now enable resident Fishing and
+its corrected aquatic-pressure prerequisite; general-opening defaults stay off.
+
 ## Abstraction and authority
 
 Tiles retain the only physical fish and edible-biomass stocks. Sparse recognized

@@ -12,6 +12,9 @@ adds filtered claims, receipts and ordinary economy controls. Physical stocks,
 ownership, crop/wild/forage accounting and the authoritative turn boundary remain
 shared with the existing systems. This supersedes stable-ID priority only for
 feature-enabled aquatic food and edible grazing biomass.
+[Native playthrough findings](NeolithicSubsistencePlaythrough.md) distinguish
+organic discovery/production from the unfulfilled native net labor advantage and
+the missing inter-village grazing encounters under current placement/range rules.
 
 This index separates approved architecture from calibration evidence and work
 that remains open. The integration baseline is `c519cd4f1d35520bb0788171f8fb3e9c851a6dcf`;
