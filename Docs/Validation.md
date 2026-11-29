@@ -1,5 +1,26 @@
 # Validation - September 25, 2026
 
+## Sailing above the subsistence integration — 29 November 2026
+
+[The Sailing integration](SailingSubsistenceIntegration.md) combines PR47 with
+PR54 and completes six matched native 80-founder, 2,000-year playthroughs
+(1,036 turns). Both arms enable growth-aware mobility; only Sailing differs
+within the same executable. All runs pass invariants, zero rejected orders,
+ordinary access and route limits, occupancy/village spacing, census/Prepare
+purity and live/save continuation. All 77 integrated headless suites pass;
+the final inspector follow-up passes 341 focused assertions.
+
+Sailing changes population **1,420,690 → 1,408,268 (−0.87%)**, almost entirely
+seed 47 (−2.84%); the other seeds differ by +14 and +3 people. Village counts
+change 349 → 348 and median residents 3,061 → 3,060. Fish per Fisher-year rises
+0.37%, total fish is effectively unchanged, and three settlements actually
+harvest 1,429 offshore food units. No native catch occurs beyond distance three.
+Village civic complexity and stratification distributions change little.
+PR47's other corrections separately change population −1.98% versus old PR54;
+that must not be attributed to Sailing. This limited Continents sample does
+not establish statistical significance or Archipelagos balance. Unity remains
+unverified; feature gates stay opt-in.
+
 ## Optional camp growth planning — 29 November 2026
 
 [The camp growth audit](CampGrowthMobilityValidation.md) completes three matched

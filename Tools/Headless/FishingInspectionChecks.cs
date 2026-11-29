@@ -70,6 +70,19 @@ internal static class FishingInspectionChecks
             replacementCamp.Population, replacementWorld.Days, replacementWorld.Config.TurnDays);
         Check(replacement.Grounds.Any(g => g.TileId == near[3] && g.YieldPerFisherYear > 0),
             "three exhausted incumbents cannot evict a productive newcomer at a zero cutoff");
+        replacementWorld.Config.Subsistence = new SubsistenceSettings { EfficientNetCrafting = true };
+        var netIntent = EconomicIntent.From(replacementCamp);
+        netIntent.Assignments.Clear();
+        netIntent.Assignments.Add(new PopulationAssignment { Role = WorkforceRoles.Fisher, Population = 6 });
+        netIntent.Assignments.Add(new PopulationAssignment { Role = WorkforceRoles.Weaver, Population = 1 });
+        Check(!FishingInspection.Build(replacementWorld, replacementCamp.Player, replacementCamp, netIntent)
+            .MaterialWarnings.Any(s => s.StartsWith("No tool-producing")),
+            "netmaking's Weaver satisfies the actual fishing-tool recipe");
+        netIntent.Assignments.RemoveAll(a => a.Role == WorkforceRoles.Weaver);
+        netIntent.Assignments.Add(new PopulationAssignment { Role = WorkforceRoles.Carpenter, Population = 1 });
+        Check(FishingInspection.Build(replacementWorld, replacementCamp.Player, replacementCamp, netIntent)
+            .MaterialWarnings.Any(s => s.StartsWith("No tool-producing")),
+            "Carpenter alone does not satisfy the netmaking recipe");
         Console.WriteLine("PASS: " + checks + " Fishing inspection assertions"); return checks;
     }
 }

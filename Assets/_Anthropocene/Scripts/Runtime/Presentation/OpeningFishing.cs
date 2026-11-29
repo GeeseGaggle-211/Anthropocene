@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Anthropocene.Simulation;
 using UnityEngine;
 
@@ -34,7 +35,11 @@ namespace Anthropocene.Presentation
             camp.People.CraftExperience.TryGetValue(NeolithicTech.Sailing, out double sailingPractice);
             Label(!world.Config.NeolithicSailingEnabled ? "Sailing progression is disabled in this saved world." : camp.People.HasTech(NeolithicTech.Sailing) ? "Sailing mastered: up to five water steps, 90% distance retention, at most one terminal Ocean ground; offshore grounds never build capital or qualify a village." :
                 $"Sailing useful Weaver practice: {sailingPractice:F1} / {world.Config.Neolithic.CraftMasteryThreshold:F0}. Produce needed textiles while actually fishing with Watercraft. Coast ownership or idle stock grants no progress.");
-            if (view.ToolDemand > 0) Label($"Fishing Tools still needed: {view.ToolDemand:F2} Wood and Stone units before other recipes compete; reserve material-gathering and crafting labor in Economy. Available Wood {camp.Inventory.Wood:F2}, Stone {camp.Inventory.Stone:F2}.");
+            if (view.ToolDemand > 0)
+            {
+                var recipe = NeolithicProduction.Recipes(world.Config).Single(r => r.Good == CraftGood.FishingTools);
+                Label($"Fishing Tools still needed: {view.ToolDemand:F2} units, requiring {view.ToolDemand * recipe.Wood:F2} Wood, {view.ToolDemand * recipe.Stone:F2} Stone and {view.ToolDemand * recipe.PlantFood:F2} plant feedstock before other recipes compete. Reserve material-gathering and crafting labor in Economy. Available Wood {camp.Inventory.Wood:F2}, Stone {camp.Inventory.Stone:F2}.");
+            }
             foreach (string warning in view.MaterialWarnings) Label(warning);
             if (view.HasLastReport)
                 Label($"Last turn: resident fishing {view.LastResidentCatch:F1}; all fishing receipts {view.LastFishFood:F1}; terrestrial food {view.LastTerrestrialFood:F1}. Village maturity {view.LastMaturity:P0} / 50%, managed meal support {view.LastMealSupport:P0} / 50%. Status: {(camp.IsVillage ? "Village (retained until departure)" : "Camp")}. Capital and fixed housing stay behind when moving.");

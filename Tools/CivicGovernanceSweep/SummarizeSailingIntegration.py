@@ -70,6 +70,9 @@ def summarize(root, seed, mode):
     row = dict(seed=seed, sailing=mode, turns=result['turns'], years=result['endpoint']['years'],
                population=result['endpoint']['population'], villages=sum(c['IsVillage'] for c in camps),
                mobile=sum(not c['IsVillage'] for c in camps),
+               villagePopulation=sum(c['Population'] for c in camps if c['IsVillage']),
+               mobilePopulation=sum(c['Population'] for c in camps if not c['IsVillage']),
+               netmakingKnown=sum(c['netmaking'] for c in camps), dairyingKnown=sum(c['dairying'] for c in camps),
                sailingKnown=sum(c['sailing'] for c in camps), sailingUsers=len(sailing_users),
                offshoreUsers=len(offshore_users), firstSailingYear=result['first'].get('Sailing'),
                activeFishingCamps=sum(c['fisher'] > 0 for c in camps),
@@ -80,7 +83,8 @@ def summarize(root, seed, mode):
                binarySha256=manifest['binarySha256'], resultSha256=digest(result_path),
                liveNextFingerprint=result['liveNextFingerprint'], saveContinuation=True)
     for key in ('residentFish', 'offshoreFish', 'extendedRangeFish', 'sailingCampFish', 'fisherYears',
-                'fissions', 'mobileMoves', 'starvationDeaths', 'personYears', 'visitorFish', 'visitorForage'):
+                'fissions', 'mobileMoves', 'starvationDeaths', 'personYears', 'visitorFish', 'visitorForage',
+                'gearMade', 'gearFiber', 'gearCraftYears', 'dairyFood'):
         row[key] = result['totals'][key]
     row['fishPerFisherYear'] = row['residentFish'] / max(1e-12, row['fisherYears'])
     return row, camps, censuses, turns
@@ -147,18 +151,34 @@ def main():
     if args.plot:
         import os
         os.environ.setdefault('MPLCONFIGDIR', '/tmp/sailing-matplotlib')
+        os.environ.setdefault('XDG_CACHE_HOME', '/tmp/sailing-font-cache')
+        Path(os.environ['XDG_CACHE_HOME']).mkdir(parents=True, exist_ok=True)
         import matplotlib
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
         plt.rcParams['svg.hashsalt'] = 'sailing-integration'
-        fig, axes = plt.subplots(1, 3, figsize=(12, 3.7), sharex=True)
-        for ax, seed in zip(axes, (11, 47, 1729)):
+        fig, axes = plt.subplots(2, 3, figsize=(12, 6.3), sharex=True)
+        differences = []
+        for column, seed in enumerate((11, 47, 1729)):
+            ax = axes[0, column]
             for mode, color in (('off', '#757b87'), ('on', '#12806a')):
                 points = [r for r in trajectories if r['seed'] == seed and r['sailing'] == mode]
                 ax.plot([r['years'] for r in points], [r['population']/1000 for r in points], color=color, label='Sailing '+mode)
-            ax.set_title(f'Seed {seed}'); ax.set_xlabel('Simulated years'); ax.grid(alpha=.2)
-        axes[0].set_ylabel('People (thousands)')
-        fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=2, frameon=False)
+            ax.set_title(f'Seed {seed}'); ax.grid(alpha=.2)
+            off = [r for r in trajectories if r['seed'] == seed and r['sailing'] == 'off']
+            on = [r for r in trajectories if r['seed'] == seed and r['sailing'] == 'on']
+            assert [r['years'] for r in off] == [r['years'] for r in on]
+            delta = [100*(b['population']/a['population']-1) for a, b in zip(off, on)]
+            differences.extend(delta)
+            ax = axes[1, column]
+            ax.plot([r['years'] for r in off], delta, color='#12806a')
+            ax.axhline(0, color='#757b87', linewidth=.8)
+            ax.set_xlabel('Simulated years'); ax.grid(alpha=.2)
+        for ax in axes[1]:
+            ax.set_ylim(min(-.25, min(differences)-.25), max(.25, max(differences)+.25))
+        axes[0, 0].set_ylabel('People (thousands)')
+        axes[1, 0].set_ylabel('Population change from control (%)')
+        fig.legend(*axes[0, 0].get_legend_handles_labels(), loc='upper center', ncol=2, frameon=False)
         fig.tight_layout(rect=(0, 0, 1, .88))
         path = Path(str(args.output)+'-trajectories.svg'); fig.savefig(path, metadata={'Date': None})
         path.write_text('\n'.join(line.rstrip() for line in path.read_text().splitlines())+'\n')

@@ -118,6 +118,12 @@ Kiln remains deferred; Plough and Irrigation are implemented by the separate
 agricultural technology integration above. PR47 records the accepted Fishing
 balance investigation; native Unity verification remains unperformed.
 
+[Sailing/subsistence integration](SailingSubsistenceIntegration.md) combines
+PR47 with PR54 above PR53. It retains the existing profile gates and compares
+native 80-founder Sailing-off/on worlds with growth-aware camp planning enabled
+in both. PR47's ground-selection and material-labor corrections are common to
+both arms, so they are not attributed to Sailing.
+
 ## Physical altitude for new worlds (6 November 2026)
 
 The subsequent user-authorized generation-16 change makes boundary rivers carve
