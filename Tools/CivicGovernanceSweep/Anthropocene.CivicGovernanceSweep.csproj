@@ -16,5 +16,6 @@
     <Compile Include="CivicFeedbackEvidence.cs" />
     <Compile Include="CivicCooperationEvidence.cs" />
     <Compile Include="SubsistencePlaythrough.cs" />
+    <Compile Include="KilnStarvationAudit.cs" />
   </ItemGroup>
 </Project>

@@ -28,8 +28,8 @@ There is a resource-scope decision before implementation: resident fishing route
 are Lake and Shallows, while terrestrial river edges have no separate aquatic
 stock. The recommendation is a first implementation at river-connected lake
 sites, drawing from the existing lake stock. The alternative adds river-fish
-stocks and ecology and therefore requires a wider resource-model change. This
-choice has been put to the user; no weir implementation is claimed yet.
+stocks and ecology and therefore requires a wider resource-model change. The user approved the river-connected lake scope on 29 November 2026.
+No weir implementation is claimed yet.
 
 Once that boundary is settled, compare ordinary improved fishing with a
 practice-unlocked fixed weir at equal edible catch. Charge construction,

@@ -97,7 +97,9 @@ Population rises 0.67% in aggregate, but seed 47 falls and recorded starvation
 increases. Starvation is 0.609 versus 0.659 deaths per 100,000 recorded person-years.
 The changes in allocation, settlement growth and competing work warrant further
 balance review; these runs do not demonstrate a universal population benefit.
-No coefficients were retuned to remove that adverse outcome.
+No coefficients were retuned to remove that adverse outcome. The follow-up
+[starvation diagnosis](KilnStarvationDiagnosis.md) traces most of the increase to
+seed 47 and demonstrates a migration forecast that ignores competing harvest.
 
 ## Reproduction
 
