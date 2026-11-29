@@ -30,6 +30,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public CivicGovernanceSettings Civic;
         [System.Runtime.Serialization.OptionalField] public SubsistenceSettings Subsistence;
         [System.Runtime.Serialization.OptionalField] public KilnSettings Kilns;
+        [System.Runtime.Serialization.OptionalField] public WeirSettings Weirs;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -318,7 +319,7 @@ namespace Anthropocene.Simulation
             Agriculture?.Validate();
             Civic?.Validate();
             Subsistence?.Validate();
-            Kilns?.Validate();
+            Kilns?.Validate(); Weirs?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
             if (double.IsNaN(LandFoodRegeneration) || double.IsInfinity(LandFoodRegeneration)
@@ -900,6 +901,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<FisherySite> FisherySites = new List<FisherySite>();
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceClaim> SubsistenceClaims;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, KilnSite> Kilns;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.

@@ -86,10 +86,10 @@ internal static class EconomicTransitionChecks
         int startingResidents = camp.Population;
         var observation = new AgentObservationBuilder().Build(world, camp.Player);
         var dto = ObservationContract.Deserialize(ObservationContract.Serialize(observation, camp.Mandate));
-        Check(AgentObservation.SchemaVersion == 28 && dto.Schema == 28 &&
+        Check(AgentObservation.SchemaVersion == 29 && dto.Schema == 29 &&
             dto.Hunters.Single(h => h.Id == hunter.Id).EconomicTransitionRecall &&
             dto.Hunters.Single(h => h.Id == hunter.Id).EconomicTransitionWaypoint == camp.Tile,
-            "schema 28 exposes the owned detachment's marker and only its currently visible route endpoint");
+            "schema 29 exposes the owned detachment's marker and only its currently visible route endpoint");
 
         var decision = new HeuristicTribePolicy().Decide(observation, camp.Mandate);
         var campOrder = decision.Orders.Single(order => order.Entity == camp.Id);

@@ -46,12 +46,14 @@ internal static class SubsistencePlaythrough
     private static object Census(WorldState w, double start, HashSet<int> original)
     {
         var index = new PlanningIndex(w);
+        var weirs=(w.Weirs?.Values ?? Enumerable.Empty<WeirSite>()).GroupBy(s=>s.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
         var claims = w.SubsistenceClaims ?? new List<SubsistenceClaim>();
         var sites = claims.Select(c => c.Tile).Distinct().ToDictionary(id => id, id => LazyEcology.ProjectEcology(w, id, w.Days));
         return new {
             years = (w.Days-start)/w.Config.DaysPerYear,
             population = w.Camps.Sum(c => (long)c.Population) + w.Hunters.Sum(h => (long)h.Population),
             villages = w.Camps.Count(c => c.IsVillage && c.Population > 0),
+            eligibleWeirGrounds=w.FisherySites.Count(s=>WeirEconomy.Suitable(w,s.TileId)),
             aquaticStock = w.Tiles.Where(t => t.Aquatic).Sum(t => LazyEcology.ProjectEcology(w, t.Id, w.Days).Food),
             landBiomass = w.Tiles.Where(t => t.TraversableLand).Sum(t => LazyEcology.ProjectEcology(w, t.Id, w.Days).PotentialFood),
             claimedFish = claims.Where(c => c.Resource == SubsistenceResource.Fish).Sum(c => sites[c.Tile].Food),
@@ -69,6 +71,8 @@ internal static class SubsistencePlaythrough
                     fisher = CultivationEconomy.Workers(c,WorkforceRoles.Fisher), herder = CultivationEconomy.Workers(c,WorkforceRoles.Herder),
                     weaver = CultivationEconomy.Workers(c,WorkforceRoles.Weaver), c.Inventory.FishingTools,
                     animals = herd.Sum(h=>h.Animals), eligibleDairyAnimals = herd.Where(h=>SubsistenceTechnology.DairySpecies(h.Species)).Sum(h=>h.Animals),
+                    weirKnowledge=c.People.HasTech(WeirEconomy.Technology),
+                    weirs=weirs.TryGetValue(c.Id,out var ownedWeirs)?ownedWeirs.Select(s=>new {tile=s.Tile,capacity=WeirEconomy.Capacity(w,c,s.Tile,w.Days)}).ToArray():Array.Empty<object>(),
                     kilnCapacity = KilnEconomy.Capacity(w,c,w.Days), kilnFiring = c.People.HasTech(NeolithicTech.KilnFiring), pots = c.Inventory.Pots,
                     netmaking = c.People.HasTech(SubsistenceTechnology.Netmaking), dairying = c.People.HasTech(SubsistenceTechnology.Dairying),
                     netExperience = c.People.CraftExperience.TryGetValue(SubsistenceTechnology.Netmaking,out double nx) ? nx : 0,
@@ -89,7 +93,7 @@ internal static class SubsistencePlaythrough
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
         config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
         config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
-        config.Kilns=null;
+        config.Kilns=null;config.Weirs=null;
         config.Validate();
         Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
         var timer=Stopwatch.StartNew();var w=new WorldGenerator().Generate(seed,config);
@@ -119,7 +123,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),weirs=Arg("--weirs","0"),growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -130,6 +134,7 @@ internal static class SubsistencePlaythrough
                 if(startFile!=null && w.Seed!=seed) throw new ArgumentException("Saved encounter seed does not match");
                 var profile=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
                 w.Config.Kilns=Arg("--kilns","0")=="1" ? profile.Kilns ?? new KilnSettings() : null;
+                w.Config.Weirs=Arg("--weirs","0")=="1" ? profile.Weirs ?? new WeirSettings() : null;
                 w.Config.Civic=profile.Civic; w.Config.Civic.StratificationFeedbackStrength=.2; w.Config.Civic.CooperativeInstitutionsEnabled=true;
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";
@@ -162,6 +167,9 @@ internal static class SubsistencePlaythrough
                     var openingNet=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Netmaking)).Select(c=>c.Id).ToHashSet();
                     var openingDairy=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Dairying)).Select(c=>c.Id).ToHashSet();
                     double fishers=grounds.Sum(g=>g.AssignedFisherYears),covered=grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears);
+                    var campById=w.Camps.ToDictionary(c=>c.Id);
+                    var openingWeirs=prepared.FishingPlans.Values.SelectMany(p=>p.Grounds.Where(g=>WeirEconomy.Multiplier(w,campById[p.CampId],g.TileId,prepared.Horizon.Years)>1).Select(g=>(p.CampId,g.TileId))).ToHashSet();
+                    double weirYears=prepared.FishingPlans.Values.Sum(p=>p.Grounds.Where(g=>openingWeirs.Contains((p.CampId,g.TileId))).Sum(g=>g.AssignedFisherYears));
                     var openingMobile = w.Camps.Where(c=>!c.IsVillage).ToDictionary(c=>c.Id,c=>c.Tile);
                     phase.Restart();var r=new TurnResolver().Resolve(w,prepared);resolveSeconds+=phase.Elapsed.TotalSeconds; turns++;
                     if(w.Config.Subsistence?.RelaxMobileCampSpacing == true)
@@ -183,6 +191,11 @@ internal static class SubsistencePlaythrough
                         ["milkingYears"]=r.ManagedHerds.Sum(h=>h.MilkingWorkerYears),["herderYears"]=herderYears,
                         ["fisherYears"]=fishers,["coveredFisherYears"]=covered,
                         ["fishingToolsUsed"]=covered/w.Config.Neolithic.FishingToolFisherYearsPerUnit,
+                        ["weirCapacityBuilt"]=r.Production.Where(p=>p.Good==CraftGood.WeirConstruction).Sum(p=>p.Output),
+                        ["weirBuilderYears"]=r.Production.Where(p=>p.Good==CraftGood.WeirConstruction).Sum(p=>p.WorkerIntervals)*w.Config.BaseDays/w.Config.DaysPerYear,
+                        ["weirWood"]=r.Production.Where(p=>p.Good==CraftGood.WeirConstruction).Sum(p=>p.Wood),
+                        ["weirSupportedCatch"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest"&&openingWeirs.Contains((t.Entity,t.Tile))).Sum(t=>t.Food),
+                        ["weirFisherYears"]=weirYears,
                         ["kilnCapacityBuilt"]=r.Production.Where(p=>p.Good==CraftGood.KilnConstruction).Sum(p=>p.Output),
                         ["kilnBuilderYears"]=r.Production.Where(p=>p.Good==CraftGood.KilnConstruction).Sum(p=>p.WorkerIntervals)*w.Config.BaseDays/w.Config.DaysPerYear,
                         ["kilnHousingMaterials"]=r.Production.Where(p=>p.Good==CraftGood.KilnConstruction).Sum(p=>p.HousingMaterial),
@@ -207,7 +220,7 @@ internal static class SubsistencePlaythrough
                     };
                     foreach(var pair in stats)Add(totals,pair.Key,pair.Value);
                     double elapsed=(w.Days-start)/w.Config.DaysPerYear;
-                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.KilnFiring})
+                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.KilnFiring,WeirEconomy.Technology})
                         if(!first.ContainsKey(tech)&&w.Societies.Any(s=>s.HasTech(tech)))first[tech]=elapsed;
                     receipts.WriteLine(JsonSerializer.Serialize(new {turn=w.Turn,years=elapsed,stats,
                         discoveries=w.Camps.Where(c=>(c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id)) ||

@@ -1006,6 +1006,24 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
+            Request weirBuild = null; var weirInvestment = new WeirInvestment(-1,0,0);
+            if (w.Config.Weirs != null && WeirEconomy.Enabled(w,c) && Usable(byGood[CraftGood.WeirConstruction]))
+            {
+                double woodRate = SpecialistProductivity.ExtractionRate(w,c,MaterialId.Wood,
+                    c.People.HasTech(EconomicIntents.RequiredTechnology(MaterialEconomy.Specialist(MaterialId.Wood))) ? MaterialEconomy.Specialist(MaterialId.Wood) : WorkforceRoles.Gatherer)*perYear;
+                double cost = RecurringBundleRoleYears(CraftGood.WeirConstruction)+w.Config.Weirs.Wood/Math.Max(Epsilon,woodRate);
+                // Charge replacement of the construction tool even when opening
+                // inventory covers it. Hand Tools are the conservative service path.
+                double stoneRate = SpecialistProductivity.ExtractionRate(w,c,MaterialId.Stone,
+                    c.People.HasTech(NeolithicTech.Toolmaking) ? MaterialEconomy.Specialist(MaterialId.Stone) : WorkforceRoles.Gatherer)*perYear;
+                cost += RecurringBundleRoleYears(CraftGood.HandTools)+byGood[CraftGood.HandTools].Stone/Math.Max(Epsilon,stoneRate);
+                weirInvestment = WeirEconomy.Investment(w,c,d.FishingAccess,fishers,cost);
+                if (weirInvestment.Amount > Epsilon)
+                {
+                    weirBuild = Request("river-lake weir",ServiceClass.Development,CraftGood.WeirConstruction,weirInvestment.Amount);
+                    if(weirBuild!=null)weirBuild.PriorityScore=weirInvestment.Score;
+                }
+            }
             Request kilnBuild = null;
             double kilnDemand = KilnEconomy.BuildDemand(w, c, years);
             if (kilnDemand > Epsilon && Usable(byGood[CraftGood.KilnConstruction]) && Usable(byGood[CraftGood.KilnPots]))
@@ -2122,6 +2140,7 @@ namespace Anthropocene.Simulation
             foreach (var r in recipes) if (!alloc.Ceilings.ContainsKey(r.Good)) alloc.Ceilings[r.Good] = 0;
             production = new ProductionOrder(order.ToArray(), alloc.Ceilings);
             production.KilnConstruction = kilnBuild?.Granted ?? 0;
+            production.WeirConstruction = weirBuild?.Granted ?? 0; production.WeirTile = weirInvestment.Tile;
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
                 production.Irrigation = new IrrigationOrder { Project = irrigationProject,
                     Construction = canalBuild?.Granted ?? 0, Upkeep = canalUpkeep?.Granted ?? 0 };

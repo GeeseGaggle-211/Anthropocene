@@ -179,14 +179,16 @@ namespace Anthropocene.Simulation
     {
         public readonly int Tile, AccessibleFood, Biomass, Condition, Productivity;
         public readonly int CapitalIntensity, Operation, OperatorCamp;
+        public readonly double WeirCapacity;
         public readonly EnvironmentKind WaterEnvironment;
         public readonly bool Visible, Visited, Selected, SitePresent, OperatorKnown, OwnOperator, HasOperation;
         public readonly IReadOnlyList<int> SeasonalProductivity;
         internal FishingGroundObservation(int tile, EnvironmentKind waterEnvironment, int accessibleFood, int biomass,
             int condition, int productivity, int capitalIntensity, int operation, int operatorCamp, bool visible,
             bool visited, bool selected, bool sitePresent, bool operatorKnown, bool ownOperator, bool hasOperation,
-            int[] seasonalProductivity)
+            int[] seasonalProductivity, double weirCapacity=0)
         {
+            WeirCapacity=weirCapacity;
             Tile = tile; WaterEnvironment = waterEnvironment; AccessibleFood = accessibleFood; Biomass = biomass;
             Condition = condition; Productivity = productivity; CapitalIntensity = capitalIntensity; Operation = operation;
             OperatorCamp = operatorCamp; Visible = visible; Visited = visited; Selected = selected; SitePresent = sitePresent;
@@ -272,14 +274,14 @@ namespace Anthropocene.Simulation
                 }
                 result.Add(new FishingGroundObservation(tileId, pair.Value, accessible, biomass, condition,
                     productivity, capitalBand, operationBand, operatorCamp, live, visited, selected.Contains(tileId),
-                    sitePresent, operatorKnown, ownOperator, hasOperation, seasonal));
+                    sitePresent, operatorKnown, ownOperator, hasOperation, seasonal, WeirEconomy.Capacity(world,camp,tileId,world.Days)));
             }
             return Array.AsReadOnly(result.ToArray());
         }
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 28;
+        public const int SchemaVersion = 29;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
