@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Compare complete, matched native Sailing playthroughs above PR54."""
+import argparse
+import csv
+import hashlib
+import json
+import math
+from pathlib import Path
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def quantile(values, p):
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = (len(ordered) - 1) * p
+    lo, hi = math.floor(rank), math.ceil(rank)
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * (rank - lo)
+
+
+def distribution(camps, field):
+    values = [c[field] for c in camps]
+    return dict(n=len(values), p25=quantile(values, .25), median=quantile(values, .5),
+                p75=quantile(values, .75), total=sum(values))
+
+
+def summarize(root, seed, mode):
+    directory = root / mode / f'seed-{seed}'
+    stem = directory / f'seed-{seed}-full'
+    result_path = Path(str(stem) + '-result.json')
+    result = json.loads(result_path.read_text())
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    turns = [json.loads(s) for s in Path(str(stem) + '-turns.jsonl').read_text().splitlines()]
+    censuses = [json.loads(s) for s in Path(str(stem) + '-census.jsonl').read_text().splitlines()]
+    assert result['saveContinuation'] and result['censusPure']
+    assert result['freshTribes'] == result['initialCamps'] == result['foundersSurviving'] == 80
+    assert result['totals']['rejectedOrders'] == 0
+    assert manifest['growthAwareMobility'] and manifest['sailing'] == (mode == 'on')
+    assert len(turns) == result['turns'] and censuses[0]['population'] == 1920
+    assert all(c['closeVillagePairs'] == 0 for c in censuses)
+    for key, total in result['totals'].items():
+        actual = sum(t['stats'].get(key, 0) for t in turns)
+        assert abs(actual - total) < 1e-8 * max(1, abs(total)), (seed, mode, key)
+    offshore_users, sailing_users = set(), set()
+    for turn in turns:
+        for fish in turn['fish']:
+            if fish['sailing'] and fish['realized'] > 0:
+                sailing_users.add(fish['CampId'])
+            assert len(fish['grounds']) <= 3
+            assert sum(g['Offshore'] for g in fish['grounds']) <= 1
+            for ground in fish['grounds']:
+                if not fish['sailing']:
+                    assert not ground['Offshore'] and ground['Distance'] <= 3
+                assert ground['Distance'] <= 5
+                if ground['Offshore'] and ground['realized'] > 0:
+                    offshore_users.add(fish['CampId'])
+        for receipt in turn['flows']:
+            # Ordinary AI does not deliberately breach the configured access.
+            tolerance = 1e-8 * max(1, receipt['Requested'])
+            assert receipt['Realized'] <= receipt['Authorized'] + tolerance
+            assert receipt['Authorized'] <= receipt['Requested'] + tolerance
+    camps = result['endpoint']['camps']
+    if mode == 'off':
+        assert not any(c['sailing'] for c in camps)
+        assert result['totals']['offshoreFish'] == result['totals']['extendedRangeFish'] == 0
+    row = dict(seed=seed, sailing=mode, turns=result['turns'], years=result['endpoint']['years'],
+               population=result['endpoint']['population'], villages=sum(c['IsVillage'] for c in camps),
+               mobile=sum(not c['IsVillage'] for c in camps),
+               sailingKnown=sum(c['sailing'] for c in camps), sailingUsers=len(sailing_users),
+               offshoreUsers=len(offshore_users), firstSailingYear=result['first'].get('Sailing'),
+               activeFishingCamps=sum(c['fisher'] > 0 for c in camps),
+               planningSecondsPerTurn=result['prepareSeconds'] / result['turns'],
+               resolutionSecondsPerTurn=result['resolveSeconds'] / result['turns'],
+               peakGiB=result['peakWorkingSetBytes'] / 1024**3,
+               checkpointSha256=result['checkpointSha256'], finalSha256=result['finalSha256'],
+               binarySha256=manifest['binarySha256'], resultSha256=digest(result_path),
+               liveNextFingerprint=result['liveNextFingerprint'], saveContinuation=True)
+    for key in ('residentFish', 'offshoreFish', 'extendedRangeFish', 'sailingCampFish', 'fisherYears',
+                'fissions', 'mobileMoves', 'starvationDeaths', 'personYears', 'visitorFish', 'visitorForage'):
+        row[key] = result['totals'][key]
+    row['fishPerFisherYear'] = row['residentFish'] / max(1e-12, row['fisherYears'])
+    return row, camps, censuses, turns
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=Path('TestResults/SailingIntegration'))
+    parser.add_argument('--output', type=Path, default=Path('Docs/Experiments/SailingIntegration-20261129'))
+    parser.add_argument('--plot', action='store_true')
+    args = parser.parse_args()
+    rows, trajectories, pooled = [], [], {'off': [], 'on': []}
+    pairs = []
+    prior = json.loads(Path('Docs/Experiments/CampGrowthMobility-20261129-summary.json').read_text())
+    prior = {r['seed']: r for r in prior['runs'] if r['arm'] == 'candidate'}
+    for seed in (11, 47, 1729):
+        pair, histories = [], []
+        for mode in ('off', 'on'):
+            row, camps, censuses, turns = summarize(args.root, seed, mode)
+            rows.append(row); pair.append(row); histories.append(turns); pooled[mode].extend(camps)
+            trajectories.extend(dict(seed=seed, sailing=mode, years=c['years'], population=c['population'],
+                                     villages=c['villages'], mobile=c['mobileCamps']) for c in censuses)
+        off, on = pair
+        assert off['checkpointSha256'] == on['checkpointSha256'] == prior[seed]['checkpointSha256']
+        assert off['binarySha256'] == on['binarySha256']
+        assert off['turns'] == on['turns'] and off['years'] == on['years']
+        # Enabling progression must not alter economic outcomes before first mastery.
+        for a, b in zip(*histories):
+            assert a['turn'] == b['turn'] and a['years'] == b['years']
+            if on['firstSailingYear'] is None or b['years'] <= on['firstSailingYear']:
+                assert a['stats'] == b['stats'], (seed, b['years'], 'pre-mastery divergence')
+        pairs.append(dict(seed=seed, priorPR54Population=prior[seed]['population'],
+                          integratedOffPopulation=off['population'], sailingOnPopulation=on['population'],
+                          sailingPopulationPercent=100 * (on['population']/off['population'] - 1),
+                          otherPR47ChangesPercent=100 * (off['population']/prior[seed]['population'] - 1)))
+    livelihoods, civics = [], []
+    groups = {
+        'Fishing (active Fishers)': lambda c: c['fisher'] > 0,
+        'Agriculture (fields)': lambda c: c['cultivatedTiles'] > 0,
+        'Agricultural villages': lambda c: c['cultivatedTiles'] > 0 and c['IsVillage'],
+        'Agricultural mobile camps': lambda c: c['cultivatedTiles'] > 0 and not c['IsVillage'],
+        'Mobile pastoral (live herds)': lambda c: c['animals'] > 0 and not c['IsVillage'],
+    }
+    for mode, camps in pooled.items():
+        for label, select in groups.items():
+            livelihoods.append(dict(sailing=mode, group=label, **distribution([c for c in camps if select(c)], 'Population')))
+        for label, select in {'villages': lambda c: c['IsVillage'], 'mobile': lambda c: not c['IsVillage']}.items():
+            group = [c for c in camps if select(c)]
+            civics.append(dict(sailing=mode, group=label, n=len(group),
+                complexity=distribution(group, 'CivicComplexity'), stratification=distribution(group, 'CivicStratification'),
+                egalitarian=sum(c['CivicStratification'] <= -.2 for c in group),
+                middle=sum(-.2 < c['CivicStratification'] < .2 for c in group),
+                stratified=sum(c['CivicStratification'] >= .2 for c in group),
+                populationWeightedStratification=sum(c['Population'] * c['CivicStratification'] for c in group)/sum(c['Population'] for c in group)))
+    summary = dict(method='Six matched native 80-founder Standard Continents playthroughs; 2000 years; no grants or policy overrides. Growth-aware mobility on in both arms. Same integrated executable, only Sailing flag differs.',
+                   limits='Three seeds are descriptive balance evidence, not a statistically established universal effect. Livelihood groups overlap; residents exclude detached hunters. Quartiles interpolate rank (N-1)*p. Civic bands use -0.2/+0.2 as descriptive boundaries, not government types.',
+                   runs=rows, comparisons=pairs, livelihoods=livelihoods, civics=civics)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    Path(str(args.output)+'-summary.json').write_text(json.dumps(summary, indent=2)+'\n')
+    for name, data in (('runs', rows), ('pairs', pairs), ('livelihoods', livelihoods), ('trajectories', trajectories)):
+        with Path(str(args.output)+f'-{name}.csv').open('w', newline='') as stream:
+            writer = csv.DictWriter(stream, list(data[0]), lineterminator='\n')
+            writer.writeheader(); writer.writerows(data)
+    if args.plot:
+        import os
+        os.environ.setdefault('MPLCONFIGDIR', '/tmp/sailing-matplotlib')
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        plt.rcParams['svg.hashsalt'] = 'sailing-integration'
+        fig, axes = plt.subplots(1, 3, figsize=(12, 3.7), sharex=True)
+        for ax, seed in zip(axes, (11, 47, 1729)):
+            for mode, color in (('off', '#757b87'), ('on', '#12806a')):
+                points = [r for r in trajectories if r['seed'] == seed and r['sailing'] == mode]
+                ax.plot([r['years'] for r in points], [r['population']/1000 for r in points], color=color, label='Sailing '+mode)
+            ax.set_title(f'Seed {seed}'); ax.set_xlabel('Simulated years'); ax.grid(alpha=.2)
+        axes[0].set_ylabel('People (thousands)')
+        fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=2, frameon=False)
+        fig.tight_layout(rect=(0, 0, 1, .88))
+        path = Path(str(args.output)+'-trajectories.svg'); fig.savefig(path, metadata={'Date': None})
+        path.write_text('\n'.join(line.rstrip() for line in path.read_text().splitlines())+'\n')
+        fig.savefig(args.root/'trajectories.png', dpi=140); plt.close(fig)
+    print(json.dumps(dict(comparisons=pairs, livelihoods=livelihoods, civics=civics), indent=2))
+
+
+if __name__ == '__main__':
+    main()

@@ -141,6 +141,12 @@ namespace Anthropocene.Presentation
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Civic\"\\s*:\\s*\\{")) config.Civic = null;
                 config.MigrateMissingPhysicalFoodHorizons();
             }
+            if (fishingValidation || Array.IndexOf(System.Environment.GetCommandLineArgs(), "--anthropocene-fishing-validation") >= 0)
+            {
+                var profile = Resources.Load<TextAsset>("FishingValidationConfig");
+                if (profile == null) { status = "Fishing validation profile is missing."; return; }
+                JsonUtility.FromJsonOverwrite(profile.text, config);
+            }
             var resourceOptions = new ResourceGenerationOptions();
             try
             {

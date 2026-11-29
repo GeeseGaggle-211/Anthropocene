@@ -73,6 +73,9 @@ internal static class SubsistencePlaythrough
                     netExperience = c.People.CraftExperience.TryGetValue(SubsistenceTechnology.Netmaking,out double nx) ? nx : 0,
                     dairyExperience = c.People.CraftExperience.TryGetValue(SubsistenceTechnology.Dairying,out double dx) ? dx : 0,
                     c.FoodNeedsMetRatio, food = c.Food, c.CivicStratification, c.CivicComplexity,
+                    sailing = c.People.HasTech(NeolithicTech.Sailing),
+                    sailingExperience = c.People.CraftExperience.TryGetValue(NeolithicTech.Sailing, out double sx) ? sx : 0,
+                    cultivatedTiles = w.Map.Radius(c.Tile, 1).Count(t => w.Tiles[t].CultivationOperator == c.Id && w.Tiles[t].CultivationCapital > 1e-9),
                     policy.FishHomePercent, policy.PastureHomePercent, policy.Automatic,
                     claims = claims.Count(x=>x.Camp==c.Id),
                     knownGrounds = access?.Grounds.Length ?? 0,
@@ -87,6 +90,7 @@ internal static class SubsistencePlaythrough
         if(File.Exists(path)) return File.ReadAllBytes(path);
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
         config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
+        config.NeolithicSailingEnabled=false;
         config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
         config.Validate();
         Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
@@ -117,7 +121,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),sailing=args.Contains("--sailing"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -130,6 +134,7 @@ internal static class SubsistencePlaythrough
                 w.Config.Civic=profile.Civic; w.Config.Civic.StratificationFeedbackStrength=.2; w.Config.Civic.CooperativeInstitutionsEnabled=true;
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";
+                w.Config.NeolithicSailingEnabled=args.Contains("--sailing");
                 w.Config.Subsistence=arm=="prior"||arm=="fishing" ? null : new SubsistenceSettings {
                     RelaxMobileCampSpacing=revision=="spacing"||revision=="revised",
                     IdentifyVisibleFishingCrews=revision=="detection"||revision=="revised",
@@ -157,6 +162,7 @@ internal static class SubsistencePlaythrough
                     double herderYears=w.Camps.Sum(c=>(economic.TryGetValue(c.Id,out var e)?e.Assignments:c.Workforce.Assignments).Where(a=>a.Role==WorkforceRoles.Herder).Sum(a=>a.Population))*prepared.Horizon.Years;
                     var grounds=prepared.FishingPlans.Values.SelectMany(p=>p.Grounds).ToArray();
                     var openingNet=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Netmaking)).Select(c=>c.Id).ToHashSet();
+                    var openingSailing=w.Camps.Where(c=>c.People.HasTech(NeolithicTech.Sailing)).Select(c=>c.Id).ToHashSet();
                     var openingDairy=w.Camps.Where(c=>c.People.HasTech(SubsistenceTechnology.Dairying)).Select(c=>c.Id).ToHashSet();
                     double fishers=grounds.Sum(g=>g.AssignedFisherYears),covered=grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears);
                     var openingMobile = w.Camps.Where(c=>!c.IsVillage).ToDictionary(c=>c.Id,c=>c.Tile);
@@ -173,6 +179,9 @@ internal static class SubsistencePlaythrough
                         ["growthMoveChoices"]=r.Decisions.Sum(d=>d.Candidates.Count(c=>c.Selected&&c.Plan.StartsWith("Move:")&&c.Components.StartsWith("SharedCatchmentGrowth"))),
                         ["growthTwoStepChoices"]=r.Decisions.Sum(d=>d.Candidates.Count(c=>c.Selected&&c.Plan.StartsWith("Move:")&&c.Components.Contains(" + Steps=2 +"))),
                         ["residentFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest").Sum(t=>t.Food),
+                        ["offshoreFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest"&&w.Tiles[t.Tile].Environment==EnvironmentKind.Ocean).Sum(t=>t.Food),
+                        ["sailingCampFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest"&&openingSailing.Contains(t.Entity)).Sum(t=>t.Food),
+                        ["extendedRangeFish"]=r.Transfers.Where(t=>t.Kind=="FisheryHarvest"&&prepared.FishingPlans.TryGetValue(t.Entity,out var plan)&&plan.Grounds.Any(g=>g.TileId==t.Tile&&g.Distance>FishingEconomy.GroundRange)).Sum(t=>t.Food),
                         ["allAquaticFood"]=r.Transfers.Where(t=>w.Tiles[t.Tile].Aquatic).Sum(t=>t.Food),
                         ["forage"]=r.Transfers.Where(t=>t.Kind=="Herd").Sum(t=>t.PotentialFood),
                         ["managedForage"]=r.Transfers.Where(t=>t.Kind=="Herd"&&r.ManagedHerds.Any(h=>h.Herd==t.Entity)).Sum(t=>t.PotentialFood),
@@ -196,17 +205,20 @@ internal static class SubsistencePlaythrough
                     };
                     foreach(var pair in stats)Add(totals,pair.Key,pair.Value);
                     double elapsed=(w.Days-start)/w.Config.DaysPerYear;
-                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying})
+                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.Sailing})
                         if(!first.ContainsKey(tech)&&w.Societies.Any(s=>s.HasTech(tech)))first[tech]=elapsed;
                     receipts.WriteLine(JsonSerializer.Serialize(new {turn=w.Turn,years=elapsed,stats,
-                        discoveries=w.Camps.Where(c=>(c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id)) ||
+                        discoveries=w.Camps.Where(c=>(c.People.HasTech(NeolithicTech.Sailing)&&!openingSailing.Contains(c.Id)) || (c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id)) ||
                             (c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id))).Select(c=>new {c.Id,c.SocietyId,
                                 net=c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id),
-                                dairy=c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id)}),
+                                dairy=c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id),
+                                sailing=c.People.HasTech(NeolithicTech.Sailing)&&!openingSailing.Contains(c.Id)}),
                         craftLimits=r.ProductionLimits.Where(p=>p.Good==CraftGood.FishingTools).Select(p=>new {p.Camp,p.Role,p.Requested,p.LaborToolLimit,p.MaterialLimit,p.FoodLimit,p.DependencyLimit,p.StorageLimit,p.OpeningStone,p.OpeningWood,p.OpeningPlantFood}),
                         managed=r.ManagedHerds,flows,gear=r.Production.Where(p=>p.Good==CraftGood.FishingTools),
-                        fish=prepared.FishingPlans.Values.Select(p=>new {p.CampId,p.FisherCount,net=openingNet.Contains(p.CampId),
+                        fish=prepared.FishingPlans.Values.Select(p=>new {p.CampId,p.FisherCount,sailing=openingSailing.Contains(p.CampId),net=openingNet.Contains(p.CampId),
                             realized=r.Transfers.Where(t=>t.Entity==p.CampId&&t.Kind=="FisheryHarvest").Sum(t=>t.Food),
+                            grounds=p.Grounds.Select(g=>new {g.TileId,g.Distance,g.Offshore,g.RequestedCatch,
+                                realized=r.Transfers.Where(t=>t.Entity==p.CampId&&t.Tile==g.TileId&&t.Kind=="FisheryHarvest").Sum(t=>t.Food)}),
                             work=p.Grounds.Sum(g=>g.AssignedFisherYears),covered=p.Grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears)})},J));
                     if(turns%progressEvery==0){receipts.Flush();Console.WriteLine($"seed={seed} arm={arm} years={elapsed:F0} pop={w.Camps.Sum(c=>c.Population)} fish={totals["residentFish"]:F0} dairy={totals["dairyFood"]:F0}");}
                 }

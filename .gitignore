@@ -57,3 +57,5 @@ TestResults/
 
 !Tools/AgriculturalTechnologySweep/Anthropocene.AgriculturalTechnologySweep.csproj
 !Tools/SaveAudit/Anthropocene.SaveAudit.csproj
+
+!Tools/FishingRegressionAudit/Anthropocene.FishingRegressionAudit.csproj
