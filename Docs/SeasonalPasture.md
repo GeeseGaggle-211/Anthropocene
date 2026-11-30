@@ -1,7 +1,9 @@
 # Seasonal herding and negotiated pasture (#55)
 
-Implementation design, following #61. This document does not claim completed
-implementation or validation.
+Implemented on the shared-food relocation fix (#62). Experimental opening
+profiles enable the optional `Pastures` settings; old saves and the general
+opening retain home-only behavior. Observation schema 30 carries owner controls,
+bilateral agreements and receipts. See [validation](SeasonalPasturePlaythroughs.md).
 
 ## Boundary state and time
 
@@ -63,3 +65,24 @@ conserved territorial pools, observed excess, save/replay, elapsed-time
 subdivision and active-state scaling. Follow with matched native 80-founder runs
 using the preceding branch as control. The separate shared-human-food migration
 forecast defect remains documented in KilnStarvationDiagnosis.md.
+
+## Calibration and controls
+
+Known traversable destinations are bounded to four hexes (and current vision).
+Automatic choice evaluates at most four destinations, each as open and paid
+access, using the existing managed-herd forecast. No foreign staffing or stores
+enter the visitor valuation. A recurring round trip costs four days per hex in
+each direction; default away allocation is half the year, including travel.
+Agreements last 40 physical years and price home-reservation forage at 0.01 food
+per unit before the host civic adjustment. These are engineering calibrations.
+
+The village inspector offers Home, Elder chooses and a known destination, plus
+away fraction, maximum price and paid-access consent. Submitted changes take
+effect at the following preparation boundary. A missing herding crew, changed
+village location or failed payment prevents activation. Receipts distinguish
+actual total forage from the contracted part that earned payment. Counterparties
+see terms and settlement, while only the owner sees staffing and crew water.
+
+No annual trip loop is introduced. Work follows indexed camps, owned herds,
+claims and bounded visible footprints, plus up to nine local herd forecasts per
+eligible village. Agreements reserve rights, never future ecological stock.

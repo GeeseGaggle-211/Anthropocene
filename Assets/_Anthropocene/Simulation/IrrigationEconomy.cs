@@ -406,7 +406,7 @@ namespace Anthropocene.Simulation
             foreach (var pair in domesticLocal)
             {
                 var herdClaims = new List<Demand>();
-                ManagedHerdLocalClaims.Append(w, pair.Tile, pair.Herd.Id, 0,
+                PastureEconomy.Append(w, localCamps.TryGetValue(pair.Herd.DomesticCamp,out var owner)?owner:null, pair.Tile, pair.Herd.Id, 0,
                     pair.Herd.Animals * w.Config.GetSpecies(pair.Herd.Species).FreshwaterConsumption * intervals,
                     years * w.Config.DaysPerYear, herdClaims, visibleNeighbors, claims);
                 foreach (var d in herdClaims) if (sourceSet.Contains(d.Tile)) claims.Add(d);
@@ -452,7 +452,7 @@ namespace Anthropocene.Simulation
                     Freshwater = herd.Animals * w.Config.GetSpecies(herd.Species).FreshwaterConsumption * intervals });
             var camps = w.Camps.ToDictionary(c => c.Id);
             foreach (var herd in w.Herds.Where(h => h.DomesticCamp >= 0 && h.Animals > 0).OrderBy(h => h.Id))
-                ManagedHerdLocalClaims.Append(w, camps.TryGetValue(herd.DomesticCamp, out var camp) ? camp.Tile : herd.Tile,
+                PastureEconomy.Append(w, camps.TryGetValue(herd.DomesticCamp, out var camp)?camp:null, camp!=null?camp.Tile:herd.Tile,
                     herd.Id, 0, herd.Animals * w.Config.GetSpecies(herd.Species).FreshwaterConsumption * intervals,
                     years * w.Config.DaysPerYear, claims, null, claims);
             claims.AddRange(DrinkingClaims(w, years));
@@ -463,8 +463,13 @@ namespace Anthropocene.Simulation
         {
             if (w.Config.Agriculture == null) yield break;
             foreach (var c in w.Camps.Where(c => c.Population > 0).OrderBy(c => c.Id))
+            {
+                double away=(c.PastureRuntime?.AwayFraction??0)*c.Workforce.Assignments.Where(a=>a.Role==WorkforceRoles.Herder).Sum(a=>a.Population);
                 yield return new Demand { Tile = FreshwaterAccess.Source(w, c.Tile), Entity = c.Id, Kind = "Drinking",
-                    Freshwater = c.Population * w.Config.Agriculture.AnnualDrinkingPerPerson * years };
+                    Freshwater = (c.Population-away) * w.Config.Agriculture.AnnualDrinkingPerPerson * years };
+                if(away>0)yield return new Demand{Tile=FreshwaterAccess.Source(w,c.PastureRuntime.Tile),Entity=c.Id,Kind="Drinking",
+                    Freshwater=away*w.Config.Agriculture.AnnualDrinkingPerPerson*years,SeasonalPasture=true};
+            }
             foreach (var h in w.Hunters.Where(h => h.Population > 0).OrderBy(h => h.Id))
                 yield return new Demand { Tile = FreshwaterAccess.Source(w, h.Tile), Entity = h.Id, Kind = "Drinking",
                     Freshwater = h.Population * w.Config.Agriculture.AnnualDrinkingPerPerson * years };

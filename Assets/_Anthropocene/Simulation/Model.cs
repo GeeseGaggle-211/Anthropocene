@@ -31,6 +31,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public SubsistenceSettings Subsistence;
         [System.Runtime.Serialization.OptionalField] public KilnSettings Kilns;
         [System.Runtime.Serialization.OptionalField] public WeirSettings Weirs;
+        [System.Runtime.Serialization.OptionalField] public PastureSettings Pastures;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
@@ -319,7 +320,7 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
-            Subsistence?.Validate();
+            Subsistence?.Validate();Pastures?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
@@ -587,6 +588,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double RecentTradeVolume;
         [System.Runtime.Serialization.OptionalField] public CivicSocialMemory CivicSocialMemory;
         [System.Runtime.Serialization.OptionalField] public SubsistencePolicy SubsistencePolicy;
+        [System.Runtime.Serialization.OptionalField] public PasturePolicy PasturePolicy;
+        [NonSerialized] internal PasturePlan PastureRuntime;
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceGrievance> SubsistenceGrievances;
         [System.Runtime.Serialization.OptionalField] public double SanitationWaterRatio;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalComplexity;
@@ -605,6 +608,7 @@ namespace Anthropocene.Simulation
             var view = (Camp)MemberwiseClone();
             view.Inventory = Inventory.Copy();
             view.SubsistencePolicy = SubsistencePolicy?.Copy();
+            view.PasturePolicy = PasturePolicy?.Copy();
             view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
@@ -770,6 +774,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<SanitationWaterReceipt> SanitationWater;
         [System.Runtime.Serialization.OptionalField] public List<CivicTurnReport> CivicReports;
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceReceipt> SubsistenceReceipts;
+        [System.Runtime.Serialization.OptionalField] public List<PastureReport> Pastures;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]
@@ -901,6 +906,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<FixedHousingStock> FixedHousing = new List<FixedHousingStock>();
         [System.Runtime.Serialization.OptionalField] public List<FisherySite> FisherySites = new List<FisherySite>();
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceClaim> SubsistenceClaims;
+        [System.Runtime.Serialization.OptionalField] public List<PastureAgreement> PastureAgreements;
+        [System.Runtime.Serialization.OptionalField] public int NextPastureAgreement;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, KilnSite> Kilns;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;

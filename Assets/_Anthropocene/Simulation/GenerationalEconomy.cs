@@ -131,8 +131,8 @@ namespace Anthropocene.Simulation
         // Planning envelope only: use visible ecology and the camp's own managed
         // animals, with no newborns and no mutation. The resolver remains the
         // authority for actual source competition, survival, and accepted output.
-        public static ManagedFoodForecast ForecastManagedAnimalFood(WorldState w, Camp c, int herders, double intervals, double years, int? campTile = null)
-            => ForecastManagedHerds(w, c, herders, intervals, years, campTile, null, null, -1);
+        public static ManagedFoodForecast ForecastManagedAnimalFood(WorldState w, Camp c, int herders, double intervals, double years, int? campTile = null, PlanningIndex index = null, bool includeHumanWater = false)
+            => ForecastManagedHerds(w, c, herders, intervals, years, campTile, null, null, -1,index,includeHumanWater);
 
         // Pure planning forecast of what the camp's herds add after one more turn of breeding (Value rule, Docs/HusbandrySettling.md).
         // Each herd that is fully nourished in the ordinary forecast (the resolver breeds only then) grows to
@@ -164,12 +164,13 @@ namespace Anthropocene.Simulation
         }
 
         private static ManagedFoodForecast ForecastManagedHerds(WorldState w, Camp c, int herders, double intervals, double years, int? campTile,
-            Dictionary<int, double> animalsOf, Dictionary<int, double> nutritionOut, double managedAnimals)
+            Dictionary<int, double> animalsOf, Dictionary<int, double> nutritionOut, double managedAnimals, PlanningIndex index = null, bool includeHumanWater = false)
         {
             var forecast = new ManagedFoodForecast();
             if (w == null || c == null || intervals <= 0 || years <= 0 || !CultivationEconomy.HusbandryEnabled(c)) return forecast;
-            var visible = Knowledge.Visible(w, c.Player);
-            var owned = w.Herds.Where(h => h.DomesticCamp == c.Id && h.Animals > 0).OrderBy(h => h.Id).ToArray();
+            var visible = index?.VisibleCached(c.Player)??Knowledge.Visible(w, c.Player);
+            var owned = (index!=null?index.CampHerds(c.Id):w.Herds.Where(h=>h.DomesticCamp==c.Id)).Where(h => h.Animals > 0).OrderBy(h => h.Id).ToArray();
+            if(managedAnimals<0)managedAnimals=owned.Sum(h=>h.Animals);
             forecast.OwnedHerds = owned;
             var herds = owned.Where(h => visible.Contains(h.Tile)).ToArray();
             if (herds.Length == 0) return forecast;
@@ -182,7 +183,18 @@ namespace Anthropocene.Simulation
             // rivals already saturate, exactly as the resolver does.
             var rivalAll = new List<Demand>();
             double duration = intervals * w.Config.BaseDays;
-            foreach (var rival in w.Herds.Where(h => !ownedIds.Contains(h.Id)
+            if(w.Config.Agriculture!=null&&(includeHumanWater||c.PastureRuntime!=null))
+            {
+                int home=campTile??c.Tile;var pasture=c.PastureRuntime;
+                double away=pasture!=null&&pasture.Home==home?pasture.AwayFraction*Math.Min(c.Population,Math.Max(0,herders)):0;
+                void Drink(int at,double people)
+                {
+                    int tile=FreshwaterAccess.Source(w,at);
+                    if(visible.Contains(tile)&&people>0)rivalAll.Add(new Demand{Tile=tile,Entity=c.Id,Kind="Drinking",Freshwater=people*w.Config.Agriculture.AnnualDrinkingPerPerson*years});
+                }
+                Drink(home,c.Population-away);if(away>0)Drink(pasture.Tile,away);
+            }
+            foreach (var rival in (index!=null?index.VisibleHerds(visible):w.Herds).Where(h => !ownedIds.Contains(h.Id)
                 && visible.Contains(h.Tile)).OrderBy(h => h.Id))
             {
                 var rivalClaims = new List<Demand>();
@@ -232,9 +244,10 @@ namespace Anthropocene.Simulation
                 double food = Animals(herd) * species.FoodConsumption * intervals * SubsistenceTechnology.ForageMultiplier(w, c, herd.Species);
                 double water = Animals(herd) * species.FreshwaterConsumption * intervals;
                 requestedFood[herd.Id] = food; requestedWater[herd.Id] = water;
-                ManagedHerdLocalClaims.Append(w, campTile ?? c.Tile, herd.Id, food, water,
+                PastureEconomy.Append(w, c, campTile ?? c.Tile, herd.Id, food, water,
                     intervals * w.Config.BaseDays, claims, visible, rivalAll.Concat(claims).ToList());
             }
+            PastureEconomy.BoundClaims(c,claims);
             // Visible rival herds draw from the same finite forage and water
             // ledgers during resolution. Include only claims on a source this
             // camp's own herds also use; unrelated rivals cannot affect this
@@ -427,15 +440,17 @@ namespace Anthropocene.Simulation
                 if (source != herd.Tile) demands.Add(new Demand { Tile = source, Entity = herd.Id, Kind = "Herd", Freshwater = herd.UnmetFreshwater });
             }
             foreach (var herd in w.Herds.Where(h => h.DomesticCamp >= 0).OrderBy(h => h.Id))
-                ManagedHerdLocalClaims.Append(w,
+                PastureEconomy.Append(w, subsistenceCamps.TryGetValue(herd.DomesticCamp,out var ownerCamp)?ownerCamp:null,
                     campTiles.TryGetValue(herd.DomesticCamp, out int campTile) ? campTile : herd.Tile,
                     herd.Id, herd.UnmetFood, herd.UnmetFreshwater, horizon.Days, demands, null, demands);
 
+            PastureEconomy.BoundAll(w,demands);
             LastMetrics.SetupEconomyMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             phaseClock.Restart();
             var gatheredFoodForMaterials = CommitHorizonResources(w, demands, record, touch, foraged,
                 horizon, agriculturalLabor, needs, abandoningVillages, fishingPlans);
             phaseClock.Restart();
+            PastureEconomy.AfterResources(w,trade,record);
             ResolveManagedHerds(w, record, horizon, needs);
             LastMetrics.ManagedHerdMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             phaseClock.Restart();
@@ -759,7 +774,7 @@ namespace Anthropocene.Simulation
                     double dairyMultiplier = SubsistenceTechnology.FoodMultiplier(w, camp, herd.Species);
                     dairyReport.DairyFood = accepted * (1 - 1 / dairyMultiplier);
                     dairyReport.MilkingWorkerYears = managementPlans[camp.Id].HerderYears *
-                        (1 - SubsistenceTechnology.HerdWorkFraction(w, camp)) * herd.StartingAnimals / Math.Max(1, managementPlans[camp.Id].Animals);
+                        (1 - SubsistenceTechnology.HerdWorkFraction(w, camp)) * PastureEconomy.WorkFraction(camp) * herd.StartingAnimals / Math.Max(1, managementPlans[camp.Id].Animals);
                     SubsistenceTechnology.RecordDairy(w, camp, herd.Species, accepted,
                         managementPlans[camp.Id].HerderYears * herd.StartingAnimals / Math.Max(1, managementPlans[camp.Id].Animals));
                     var species = w.Config.GetSpecies(herd.Species);
