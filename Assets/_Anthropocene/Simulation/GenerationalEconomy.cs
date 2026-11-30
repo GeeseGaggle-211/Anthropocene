@@ -26,7 +26,7 @@ namespace Anthropocene.Simulation
     {
         public double Required, ConsumptionRequired, GrowthFood, ReproductivePopulation, FinalPopulation, ManufacturingInput, PlantManufacturingInput, AnimalManufacturingInput;
         // Diagnostic prototype only: clothing feedstock the Elder committed ahead of meals (zero otherwise).
-        public double ProtectedClothingFood;
+        public double ProtectedClothingFood, ProtectedLivestockFood;
         // Transient explanation of the food chronology used by the opt-in
         // recovery diagnostic. These values never enter authoritative state.
         public double ProjectedFood, NetIncome, PriorityIncome, AvailableAfterReserve;
@@ -283,8 +283,8 @@ namespace Anthropocene.Simulation
                 forecast.FoodConsumption += count * species.FoodConsumption * SubsistenceTechnology.ForageMultiplier(w, c, herd.Species);
                 forecast.WaterConsumption += count * species.FreshwaterConsumption;
                 transfers.TryGetValue(herd.Id, out var realized);
-                double foodNutrition = requestedFood[herd.Id] <= 1e-12 ? 1 : Numbers.Clamp(realized.food / requestedFood[herd.Id], 0, 1);
-                double waterNutrition = requestedWater[herd.Id] <= 1e-12 ? 1 : Numbers.Clamp(realized.water / requestedWater[herd.Id], 0, 1);
+                double foodNutrition = requestedFood[herd.Id] <= 1e-12 ? 1 : Numbers.Clamp((realized.food+LivestockEconomy.Provision(c,herd.Id,requestedFood[herd.Id],herd.Animals)) / requestedFood[herd.Id], 0, 1);
+                double waterNutrition = requestedWater[herd.Id] <= 1e-12 ? 1 : Numbers.Clamp((realized.water+LivestockEconomy.Provision(c,herd.Id,requestedWater[herd.Id],herd.Animals)) / requestedWater[herd.Id], 0, 1);
                 double nutrition = Math.Min(foodNutrition, waterNutrition);
                 if (nutritionOut != null) nutritionOut[herd.Id] = nutrition;
                 double producingAnimals = Animals(herd);
@@ -297,7 +297,7 @@ namespace Anthropocene.Simulation
                         ref deathRemainder);
                     producingAnimals = Math.Max(0, producingAnimals - deaths);
                 }
-                forecast.AnimalFood += ManagedAnimalFoodYield(w, producingAnimals, nutrition, management, intervals) * SubsistenceTechnology.FoodMultiplier(w, c, herd.Species);
+                forecast.AnimalFood += ManagedAnimalFoodYield(w, producingAnimals, nutrition, management, intervals) * SubsistenceTechnology.FoodMultiplier(w, c, herd.Species)*(1-LivestockEconomy.Fraction(c,herd));
             }
             double totalAnimals = herds.Sum(Animals);
             if (totalAnimals > 0)
@@ -440,9 +440,12 @@ namespace Anthropocene.Simulation
                 if (source != herd.Tile) demands.Add(new Demand { Tile = source, Entity = herd.Id, Kind = "Herd", Freshwater = herd.UnmetFreshwater });
             }
             foreach (var herd in w.Herds.Where(h => h.DomesticCamp >= 0).OrderBy(h => h.Id))
+            {
                 PastureEconomy.Append(w, subsistenceCamps.TryGetValue(herd.DomesticCamp,out var ownerCamp)?ownerCamp:null,
                     campTiles.TryGetValue(herd.DomesticCamp, out int campTile) ? campTile : herd.Tile,
                     herd.Id, herd.UnmetFood, herd.UnmetFreshwater, horizon.Days, demands, null, demands);
+                herd.UnmetFood-=LivestockEconomy.Provision(ownerCamp,herd.Id,herd.UnmetFood,herd.Animals);herd.UnmetFreshwater-=LivestockEconomy.Provision(ownerCamp,herd.Id,herd.UnmetFreshwater,herd.Animals);
+            }
 
             PastureEconomy.BoundAll(w,demands);
             LastMetrics.SetupEconomyMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
@@ -675,6 +678,7 @@ namespace Anthropocene.Simulation
 
         private static void ResolveManagedHerds(WorldState w, TurnRecord record, TurnHorizon horizon, Dictionary<int, TurnNeeds> needs)
         {
+            var tractionByCamp=(record.Traction??new List<TractionReceipt>()).ToDictionary(r=>r.Camp);
             double intervals = horizon.ReferenceIntervals;
             double years = horizon.Years;
             double generationScale = horizon.PracticeScale;
@@ -724,6 +728,8 @@ namespace Anthropocene.Simulation
                 }
                 herd.SurvivingAnimals = herd.Animals; herd.StarvationDeaths = deaths;
                 double potential = ManagedAnimalFoodYield(w, herd.Animals, nutrition, management, intervals) * SubsistenceTechnology.FoodMultiplier(w, dairyCamp, herd.Species);
+                if(tractionByCamp.TryGetValue(dairyCamp.Id,out var tractionReceipt))tractionReceipt.AnimalFoodForgone+=potential*LivestockEconomy.Fraction(dairyCamp,herd);
+                potential*=1-LivestockEconomy.Fraction(dairyCamp,herd);
                 herd.AnimalFoodPotential = potential;
                 potentialByCamp[herd.DomesticCamp] = (potentialByCamp.TryGetValue(herd.DomesticCamp, out double total) ? total : 0) + herd.AnimalFoodPotential;
                 var managementPlan = managementPlans.TryGetValue(herd.DomesticCamp, out var realizedManagement) ? realizedManagement : null;
@@ -787,7 +793,7 @@ namespace Anthropocene.Simulation
                         // met; the fully nourished exponential remains unchanged.
                         if (herd.LastNutrition >= 1 - 1e-12)
                         {
-                            double breeding = camp.ManagedBreedingIntensity;
+                            double breeding = camp.ManagedBreedingIntensity*(1-LivestockEconomy.Fraction(camp,herd));
                             double reproductionTarget = (herd.Animals + herd.GrowthRemainder) * Math.Exp(species.GrowthRate * breeding * years * herd.LastNutrition);
                             newborns = Math.Max(0, (int)Math.Floor(reproductionTarget) - herd.Animals);
                             herd.GrowthRemainder = reproductionTarget - Math.Floor(reproductionTarget); herd.Animals += newborns;
@@ -853,9 +859,14 @@ namespace Anthropocene.Simulation
             // Physical births are funded from every real edible unit left after current meals and the clothing feedstock.
             // A partially filled policy reserve remains a finite stock, but cannot act as the retired all-or-nothing
             // fertility switch. Legacy planning keeps its exact reserve-first growth allocation through `available`.
+            double savingRoom=Math.Max(0,projectedFood-populationBase-needs.PlantFeedstock-needs.AnimalFeedstock);
+            double saving=Math.Min(Math.Max(0,camp.LivestockSavingsTarget),Math.Min(Math.Max(0,camp.PlantFood-needs.PlantFeedstock),savingRoom));
+            // Accumulate at most ten percent of this horizon's meals beyond opening
+            // stores. Meals and current typed production inputs precede future capital.
+            if(w.Config.Livestock!=null)saving=Math.Min(saving,Math.Max(0,needs.OpeningCampFood)+populationBase*w.Config.Livestock.FoodBudgetFraction);
             double demographicAvailable = physical
-                ? Math.Max(0, PhysicalDemographicFoodBudget(projectedFood, populationBase, maximumGrowthFood, clothing) - populationBase)
-                : available;
+                ? Math.Max(0, PhysicalDemographicFoodBudget(Math.Max(0,projectedFood-saving), populationBase, maximumGrowthFood, clothing) - populationBase)
+                : Math.Max(0,available-saving);
             GrowthPlan ForRate(double rate)
             {
                 double growthFood = GrowthFood(populationBase, rate, years);
@@ -886,7 +897,7 @@ namespace Anthropocene.Simulation
                     if (cost <= demographicAvailable + 1e-8) low = rate; else high = rate;
                 }
             }
-            var result = ForRate(low);
+            var result = ForRate(low);result.ProtectedLivestockFood=saving;
             if (needs.ProtectedClothing) result.ProtectedClothingFood = clothing;
             if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
             {
@@ -1146,7 +1157,7 @@ namespace Anthropocene.Simulation
                 if (physical)
                 {
                     double plant = camp.PlantFood, animal = camp.AnimalFood, aquatic = camp.AquaticFood;
-                    ConsumeCampFood(camp, Math.Min(plans[camp.Id].Required, plans[camp.Id].ProtectedClothingFood > 0 ? Math.Max(0, camp.Food - plans[camp.Id].ProtectedClothingFood) : camp.Food), plans[camp.Id].PlantManufacturingInput, plans[camp.Id].AnimalManufacturingInput);
+                    ConsumeCampFood(camp, Math.Min(plans[camp.Id].Required, plans[camp.Id].ProtectedClothingFood > 0 ? Math.Max(0, camp.Food - plans[camp.Id].ProtectedClothingFood) : camp.Food), plans[camp.Id].PlantManufacturingInput+plans[camp.Id].ProtectedLivestockFood, plans[camp.Id].AnimalManufacturingInput);
                     var envelope = new PhysicalFoodEnvelope
                     {
                         Plant = Math.Max(0, plant - camp.PlantFood), Animal = Math.Max(0, animal - camp.AnimalFood),
@@ -1163,7 +1174,7 @@ namespace Anthropocene.Simulation
                     }
                     continue;
                 }
-                camp.LastConsumed = Math.Min(required, camp.Food); ConsumeCampFood(camp, camp.LastConsumed, plans[camp.Id].PlantManufacturingInput, plans[camp.Id].AnimalManufacturingInput); camp.FoodDeficit = required - camp.LastConsumed;
+                camp.LastConsumed = Math.Min(required, camp.Food); ConsumeCampFood(camp, camp.LastConsumed, plans[camp.Id].PlantManufacturingInput+plans[camp.Id].ProtectedLivestockFood, plans[camp.Id].AnimalManufacturingInput); camp.FoodDeficit = required - camp.LastConsumed;
                 camp.FoodNeedsMetRatio = required > 0 ? camp.LastConsumed / required : 1;
                 if (camp.FoodDeficit > 1e-8) { camp.DeficitTurns++; camp.DeficitSeverity += camp.FoodDeficit / Math.Max(1, required) * generationScale; }
                 else { camp.DeficitTurns = 0; camp.DeficitSeverity = 0; }
@@ -1179,7 +1190,7 @@ namespace Anthropocene.Simulation
                 else
                 {
                     double growthFood = Math.Min(plans[camp.Id].GrowthFood, camp.Food);
-                    ConsumeCampFood(camp, growthFood, plans[camp.Id].PlantManufacturingInput, plans[camp.Id].AnimalManufacturingInput); camp.LastConsumed += growthFood;
+                    ConsumeCampFood(camp, growthFood, plans[camp.Id].PlantManufacturingInput+plans[camp.Id].ProtectedLivestockFood, plans[camp.Id].AnimalManufacturingInput); camp.LastConsumed += growthFood;
                     summary.GrowthFoodAccepted += growthFood;
                     if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
                         metrics.CraftFoodFlowFor(camp.Id).GrowthFoodUsed = growthFood;

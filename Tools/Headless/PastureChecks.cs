@@ -144,7 +144,7 @@ internal static class PastureChecks
         var hostView=new AgentObservationBuilder().Build(w,host.Player).Settlements.Single(c=>c.Id==host.Id);
         Check(hostView.PastureAgreements.Length==1&&hostView.PastureReports.All(r=>r.TravelWorkerYears==0&&r.AwayHerderYears==0),"counterparty sees terms without private foreign staffing");
         var dto=ObservationContract.Deserialize(ObservationContract.Serialize(observation,guest.Mandate));
-        Check(dto.Schema==30&&dto.Settlements.Single(c=>c.Id==guest.Id).PastureAgreements.Length==1,"owner pasture state survives the public DTO");
+        Check(dto.Schema==31&&dto.Settlements.Single(c=>c.Id==guest.Id).PastureAgreements.Length==1,"owner pasture state survives the public DTO");
         own.PastureAgreements[0].ForageAllowance+=100;own.PasturePolicy.MaximumFoodPerForage=99;
         Check(SaveCodec.Fingerprint(w)==fingerprint,"observation and detached policy/term edits leave the world unchanged");
         var e=EconomicIntent.From(guest);e.Pasture.AwayPercent=101;

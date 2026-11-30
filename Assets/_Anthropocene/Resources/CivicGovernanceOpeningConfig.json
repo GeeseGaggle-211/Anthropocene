@@ -638,6 +638,7 @@
     "SanitationDevelopmentMinPopulation": 1200
   },
   "SharedRelocationFoodEnabled": true,
+  "Livestock": { "SuitableFraction": 0.5, "AnimalsPerFarmer": 0.5, "MaintenanceMultiplier": 2, "HarvestMultiplier": 2, "WorkFeedSurcharge": 0.25, "FoodBudgetFraction": 0.1, "TradePaybackYears": 40 },
   "Pastures": { "MaximumDistance": 4, "TravelDaysPerHex": 4, "AgreementYears": 40, "FoodPerForage": 0.01 },
   "Weirs": { "TendingMultiplier": 2, "BuilderYears": 5, "Wood": 10, "HalfLifeYears": 20, "PaybackYears": 40 },
   "Kilns": { "OutputMultiplier": 2, "FuelPerPot": 0.1, "BuilderYears": 0.5, "HousingMaterials": 0.25, "HalfLifeYears": 80, "PaybackYears": 40 },

@@ -57,7 +57,7 @@ namespace Anthropocene.Simulation
         public static bool Plough(WorldState w, Camp c)
             => w.Config.Agriculture?.PloughEnabled == true && c.People.HasTech(NeolithicTech.Plough);
         public static double MaintenanceEfficiency(WorldState w, Camp c)
-            => Plough(w, c) ? w.Config.Agriculture.PloughMaintenance
+            => Plough(w, c) ? w.Config.Agriculture.PloughMaintenance * LivestockEconomy.Multiplier(w,c,false)
                 : CultivationEconomy.FarmToolFieldWorkEfficiency(w.Config.Neolithic);
         internal static double OperatingFarmers(Camp c)
             => Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Farmer) - Math.Max(0, c.EconomicLabor?.ExpansionFarmers ?? 0));
