@@ -208,7 +208,7 @@ namespace Anthropocene.Simulation
                 food += available;
                 double wildRate = cfg.CropHarvestingOnly ? 1 : cfg.FarmerProductivity;
                 work += available * ((1 - cropShare) / wildRate + cropShare / cfg.FarmerProductivity);
-                coveredWork += available * ((1 - cropShare) / wildRate + cropShare / (cfg.FarmerProductivity * (plough ? cfg.Agriculture.PloughHarvest : 1)));
+                coveredWork += available * ((1 - cropShare) / wildRate + cropShare / (cfg.FarmerProductivity * (plough ? cfg.Agriculture.PloughHarvest * LivestockEconomy.Multiplier(w,camp,true) : 1)));
             }
             double emptyFallback = cfg.CropHarvestingOnly ? 1 : cfg.FarmerProductivity;
             uncovered = work > 0 ? food / work : emptyFallback;

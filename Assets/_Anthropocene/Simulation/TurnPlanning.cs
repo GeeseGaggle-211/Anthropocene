@@ -407,6 +407,7 @@ namespace Anthropocene.Simulation
             }
             var constraints = new EconomicConstraints
             {
+                LivestockEnabled=LivestockEconomy.Enabled(world),LivestockSpecies=world.Config.Species.Select(s=>s.Id).ToArray(),
                 PastureEnabled=PastureEconomy.Enabled(world),
                 PastureTiles=PastureEconomy.Enabled(world)?PastureEconomy.Reachable(world,camp,index.VisibleCached(camp.Player)).Keys.Where(t=>t!=camp.Tile).ToArray():Array.Empty<int>(),
                 SubsistenceEnabled = SubsistenceClaims.Enabled(world),

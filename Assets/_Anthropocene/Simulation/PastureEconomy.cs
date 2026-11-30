@@ -248,7 +248,8 @@ namespace Anthropocene.Simulation
         {
             var p=c?.PastureRuntime;
             double away=p!=null&&p.Home==home?p.AwayFraction:0;
-            ManagedHerdLocalClaims.Append(w,home,herd,food*(1-away),water*(1-away),days,claims,visible,existing);
+            double funded=c?.DraftRuntime!=null&&c.DraftRuntime.HerdAnimals.TryGetValue(herd,out double animalTime)?Math.Min(1,animalTime/Math.Max(1,c.DraftRuntime.HerdCounts[herd])):0;
+            ManagedHerdLocalClaims.Append(w,home,herd,food*Math.Max(0,1-away-funded),water*Math.Max(0,1-away-funded),days,claims,visible,existing);
             if(away<=0)return;
             int start=claims.Count;
             ManagedHerdLocalClaims.Append(w,p.Tile,herd,food*away,water*away,days,claims,visible,existing);

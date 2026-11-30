@@ -269,9 +269,12 @@ namespace Anthropocene.Simulation
         public readonly TradeSummary Summary = new TradeSummary();
         public readonly Dictionary<int, double[]> Deltas = new Dictionary<int, double[]>();
         public readonly Dictionary<int, double[]> Exports = new Dictionary<int, double[]>();
+        public readonly Dictionary<int,double> LivestockSavings=new Dictionary<int,double>();
+        public readonly List<LivestockOffer> Livestock=new List<LivestockOffer>();
+        public readonly Dictionary<int,DraftPlan> Drafts=new Dictionary<int,DraftPlan>();
         public readonly Dictionary<int,PasturePlan> Pastures=new Dictionary<int,PasturePlan>();
         public readonly List<PastureReport> PastureReports=new List<PastureReport>();
-        public bool Changes(int camp) => Pastures.ContainsKey(camp) || Deltas.ContainsKey(camp) || Exports.ContainsKey(camp) || Imports.ContainsKey(camp);
+        public bool Changes(int camp) => LivestockSavings.ContainsKey(camp) || Drafts.ContainsKey(camp) || Pastures.ContainsKey(camp) || Deltas.ContainsKey(camp) || Exports.ContainsKey(camp) || Imports.ContainsKey(camp);
         public bool AfterProduction => Agreements.Any(a => !a.AllStock);
         // Net change of a good in a camp's planning view (made exports leave after production).
         public double Delta(int camp, TradeGood good)
@@ -320,6 +323,7 @@ namespace Anthropocene.Simulation
         // Pay on delivery: every stock part leaves its giver at the opening into escrow. An agreement with a made part
         // releases it after production, both legs at the fraction both sides can deliver; the rest returns to the giver.
         public readonly double[][] WantEscrow, GiveEscrow;
+        public readonly Dictionary<int,double[]> LivestockEscrow=new Dictionary<int,double[]>();
         public readonly Dictionary<int,double[]> PastureEscrow=new Dictionary<int,double[]>();
         public TradeSettlement(TradePlan plan)
         {
@@ -336,7 +340,7 @@ namespace Anthropocene.Simulation
                 if (WantEscrow[k] != null) for (int j = 0; j < WantEscrow[k].Length; j++) if (Trade.PartIndex(a.Want, j) == part) sum += WantEscrow[k][j];
                 if (GiveEscrow[k] != null) for (int j = 0; j < GiveEscrow[k].Length; j++) if (Trade.PartIndex(a.Give, j) == part) sum += GiveEscrow[k][j];
             }
-            foreach(var values in PastureEscrow.Values)for(int i=0;i<values.Length;i++)if(Trade.PartIndex(TradeGood.Food,i)==part)sum+=values[i];
+            foreach(var values in PastureEscrow.Values.Concat(LivestockEscrow.Values))for(int i=0;i<values.Length;i++)if(Trade.PartIndex(TradeGood.Food,i)==part)sum+=values[i];
             return sum;
         }
     }
@@ -906,7 +910,7 @@ namespace Anthropocene.Simulation
         // O(camps K W^2) canonical responses (responder ID, then the responder's own best gain, then requester
         // ID), updating both sides' positions so no camp is promised the same stock or capacity twice.
         internal static TradePlan Plan(WorldState w, PhaseExecution execution = null)
-            => PastureEconomy.Attach(w,PlanOrdinary(w,execution));
+            => LivestockEconomy.Attach(w,PastureEconomy.Attach(w,PlanOrdinary(w,execution)));
         private static TradePlan PlanOrdinary(WorldState w, PhaseExecution execution)
         {
             var cfg = w.Config;
@@ -1015,6 +1019,8 @@ namespace Anthropocene.Simulation
         // turn join it, and the made-to-order part it owes becomes an export claim its demand adds (TradeExports).
         internal static void ApplyToPlanningCamp(Camp view, TradePlan plan)
         {
+            if(plan.LivestockSavings.TryGetValue(view.Id,out double saving))view.LivestockSavingsTarget=saving;
+            if(plan.Drafts.TryGetValue(view.Id,out var draft))view.DraftRuntime=draft;
             if(plan.Pastures.TryGetValue(view.Id,out var pasture))view.PastureRuntime=pasture;
             if (plan.Deltas.TryGetValue(view.Id, out var delta))
                 foreach (var g in Registry)
@@ -1137,13 +1143,13 @@ namespace Anthropocene.Simulation
 
         // Opening settlement (before dispatch, so provisions and the food ledger see the stock the planner saw):
         // stock parts leave their giver into escrow and all-stock agreements settle. Returns the turn's settlement.
-        internal static TradeSettlement Settle(WorldState w, TradePlan plan, TurnRecord record)
+        internal static TradeSettlement Settle(WorldState w, TradePlan plan, TurnRecord record,IReadOnlyCollection<int> abandoning=null)
         {
-            if (plan == null || plan.Agreements.Count == 0 && plan.Summary.Eligible == 0 && plan.Pastures.Count==0 && plan.PastureReports.Count==0 && !PastureEconomy.Enabled(w)) return null;
+            if (plan == null || plan.Agreements.Count == 0 && plan.Summary.Eligible == 0 && plan.Pastures.Count==0 && plan.PastureReports.Count==0 && !PastureEconomy.Enabled(w) && !LivestockEconomy.Enabled(w)) return null;
             record.TradeActivity = plan.Summary;
             var s = new TradeSettlement(plan);
             if (plan.Agreements.Count > 0) SettleLegs(w, s, false);
-            PastureEconomy.Open(w,s,record);
+            PastureEconomy.Open(w,s,record);LivestockEconomy.Open(w,s,record,abandoning);
             return s;
         }
 

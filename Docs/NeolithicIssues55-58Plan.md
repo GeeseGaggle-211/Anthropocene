@@ -43,7 +43,11 @@ after the authoritative construction boundary. Run productive and marginal-site
 witnesses, depletion/recovery, subdivision, owner-filtered knowledge, save and
 parallel replay checks before native AI adoption measurements.
 
-## 3. Seasonal herding and access — #55 (proposed implementation)
+## 3. Seasonal herding and access — #55
+
+Implemented in [PR #63](https://github.com/GeeseGaggle-211/Anthropocene/pull/63),
+on starvation fix [PR #62](https://github.com/GeeseGaggle-211/Anthropocene/pull/62).
+See [the contract](SeasonalPasture.md) and [paired evidence](SeasonalPasturePlaythroughs.md).
 
 Represent recurring seasonal use as one sparse camp-owned pasture plan, with
 herds, destination, assigned Herder labor and an agreement reference. Keep the
@@ -69,27 +73,32 @@ simultaneous contracts, withheld payment, scarce water/forage, saved continuatio
 and elapsed-time subdivision. Report home labor forgone, food, herd outcomes,
 physical forage removal and transfers.
 
-## 4. Animals and traction — #56 (proposed implementation)
+## 4. Animals and traction — #56 (implemented)
 
-Extend trade with owned domestic-animal quantities, not a manufactured inventory
-good. Reserve source quantities canonically across offers. Settle ownership and
-payment atomically at the existing delivery boundary, with consistent partial
-delivery and refunds; incoming animals become available to the buyer's subsequent
-work plan. Reproduction, slaughter and outgoing commitments must share the same
-quantity accounting. Splitting a herd conserves species, ownership and animals.
+Live-animal exchange reserves owned herd quantities canonically across offers.
+It escrows typed Food at Open and settles ownership and payment at Close, with
+partial delivery and refunds. Incoming animals become available in the buyer's
+next work plan. Existing reproduction, mortality and slaughter run before
+delivery; splitting conserves species, ownership, animals and fractional
+demographic remainders.
 
-Start with explicitly configured cattle eligibility for draft work; goats remain
-ineligible. Add traction as a bounded service requiring Plough knowledge, suitable
-animals, equipment service and eligible field labor. Allocate animals among draft
-work and competing uses. Charge care, feed and water through the existing herd
-claims; realized shortages reduce usable service. Preserve the human-powered
+Cattle are eligible for draft work; goats remain ineligible. Traction requires
+Plough knowledge, suitable cattle, care, equipment service and eligible field
+labor, with the same animal time withheld from products and breeding. The [implemented contract](LivestockTraction.md)
+funds the work bundle from stored Plant Food and opening local freshwater, then
+subtracts that paid share from ordinary herd claims. This refines the proposed
+claim placement: provisioning makes service depend on actual available resources
+before field claims lock, while retaining one horizon integration. Shortages
+reduce or cancel the funded bundle. Preserve the human-powered
 Plough path when traction is absent or uneconomic.
 
-The AI needs both sides: a pastoral seller evaluates replacement/foregone herd
-value, and a farming buyer compares delivered animals plus recurring care costs
-with useful field labor savings. Validate a paid seller-to-farmer delivery and
-subsequent use, partial/simultaneous commitments, failed payment, no duplicate
-slaughter/production, fixed crop output, scarce feed, conservation and save replay.
+The AI handles both sides: sellers value replacement and foregone herd income;
+buyers compare useful field work and animal income with price and recurring
+care/feed. It saves real post-meal Plant Food for beneficial future fodder or
+animal purchases. The [validation report](LivestockTractionPlaythroughs.md)
+covers delivery and next-turn use, simultaneous/partial/failed commitments,
+fixed crop output with upkeep, scarce feed/water, conservation, save replay
+and native 80-founder comparisons.
 
 ## Scaling and review gates
 

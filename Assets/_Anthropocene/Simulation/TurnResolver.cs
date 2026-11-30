@@ -122,7 +122,7 @@ namespace Anthropocene.Simulation
             }
             // Confirmed trades settle from committed stock before dispatch, provisions, production and needs (WP7):
             // every later step sees the post-trade stock the planner and prepared needs saw.
-            var tradeTimer = System.Diagnostics.Stopwatch.StartNew(); using (PhaseProfile.Scope("Trade.Settle")) trade = Trade.Settle(w, prepared.Trade, record); LastMetrics.TradeSettleMilliseconds = tradeTimer.Elapsed.TotalMilliseconds;
+            var tradeTimer = System.Diagnostics.Stopwatch.StartNew(); using (PhaseProfile.Scope("Trade.Settle")) trade = Trade.Settle(w, prepared.Trade, record,prepared.AbandoningVillages); LastMetrics.TradeSettleMilliseconds = tradeTimer.Elapsed.TotalMilliseconds;
             LastMetrics.TradePlanMilliseconds = prepared.TradeMilliseconds;
             if (prepared.Trade != null)
             {
@@ -175,8 +175,8 @@ namespace Anthropocene.Simulation
             Action<int> touch = id => { if (!touched.ContainsKey(id)) touched[id] = new TileChange { Tile = id, BeforeFood = w.Tiles[id].Food, BeforePotentialFood = w.Tiles[id].PotentialFood, BeforeFreshwater = w.Tiles[id].Freshwater, BeforeLandCondition = w.Tiles[id].LandCondition, BeforeAquaticCondition = w.Tiles[id].AquaticCondition }; };
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
-            Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);
-            foreach(var c in w.Camps)c.PastureRuntime=null; LastMetrics.TradesSettled = record.Trades.Count; trade = null;
+            Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
+            foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Reintegrate).OrderBy(o => o.Entity))
             {
                 var hunter = w.Hunters.FirstOrDefault(h => h.Id == order.Entity); if (hunter == null) continue;
@@ -605,7 +605,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
-            KilnEconomy.Validate(w); WeirEconomy.Validate(w);PastureEconomy.Validate(w);
+            KilnEconomy.Validate(w); WeirEconomy.Validate(w);PastureEconomy.Validate(w);LivestockEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

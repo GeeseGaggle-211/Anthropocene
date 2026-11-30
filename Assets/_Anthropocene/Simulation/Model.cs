@@ -32,6 +32,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public KilnSettings Kilns;
         [System.Runtime.Serialization.OptionalField] public WeirSettings Weirs;
         [System.Runtime.Serialization.OptionalField] public PastureSettings Pastures;
+        [System.Runtime.Serialization.OptionalField] public LivestockSettings Livestock;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
@@ -320,7 +321,7 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
-            Subsistence?.Validate();Pastures?.Validate();
+            Subsistence?.Validate();Pastures?.Validate();Livestock?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
@@ -589,6 +590,9 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public CivicSocialMemory CivicSocialMemory;
         [System.Runtime.Serialization.OptionalField] public SubsistencePolicy SubsistencePolicy;
         [System.Runtime.Serialization.OptionalField] public PasturePolicy PasturePolicy;
+        [System.Runtime.Serialization.OptionalField] public LivestockPolicy LivestockPolicy;
+        [NonSerialized] internal DraftPlan DraftRuntime;
+        [NonSerialized] internal double LivestockSavingsTarget;
         [NonSerialized] internal PasturePlan PastureRuntime;
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceGrievance> SubsistenceGrievances;
         [System.Runtime.Serialization.OptionalField] public double SanitationWaterRatio;
@@ -608,7 +612,7 @@ namespace Anthropocene.Simulation
             var view = (Camp)MemberwiseClone();
             view.Inventory = Inventory.Copy();
             view.SubsistencePolicy = SubsistencePolicy?.Copy();
-            view.PasturePolicy = PasturePolicy?.Copy();
+            view.PasturePolicy = PasturePolicy?.Copy();view.LivestockPolicy=LivestockPolicy?.Copy();view.DraftRuntime=DraftRuntime;
             view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
@@ -775,6 +779,9 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<CivicTurnReport> CivicReports;
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceReceipt> SubsistenceReceipts;
         [System.Runtime.Serialization.OptionalField] public List<PastureReport> Pastures;
+        [System.Runtime.Serialization.OptionalField] public List<LivestockReceipt> Livestock;
+        [System.Runtime.Serialization.OptionalField] public List<TractionReceipt> Traction;
+        [System.Runtime.Serialization.OptionalField] public List<LivestockSavingsReceipt> LivestockSavings;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]

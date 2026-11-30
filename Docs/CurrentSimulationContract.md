@@ -1,5 +1,14 @@
 # Current simulation contract index
 
+## Livestock exchange and traction (#56)
+
+[LivestockTraction.md](LivestockTraction.md) defines conserved Close delivery of
+owned animals, typed food payment/refund, and funded cattle/Plough field service.
+Care, feed, water, tools and competing animal uses bound the service; the human
+Plough path remains. Experimental profiles enable optional `Livestock` settings.
+Observation schema **31** carries owner controls and bilateral receipts. See
+[controlled and native validation](LivestockTractionPlaythroughs.md).
+
 ## Seasonal herding (#55)
 
 [SeasonalPasture.md](SeasonalPasture.md) defines recurring home/remote herd exposure,
@@ -31,7 +40,7 @@ storage target and inventory; #4's capacity and depreciation are unchanged.
 and lower pottery labor per Pot, with mixed population effects. The
 [starvation audit](KilnStarvationDiagnosis.md) identifies a pre-existing shared-food
 forecast defect in immigration, corrected by [the shared-food fix](SharedRelocationFood.md).
-The [remaining sequence](NeolithicIssues55-58Plan.md) proceeds to #56 livestock exchange and traction.
+The [implementation sequence](NeolithicIssues55-58Plan.md) records the complete stack.
 
 ## Neolithic subsistence claims and techniques (November 2026)
 

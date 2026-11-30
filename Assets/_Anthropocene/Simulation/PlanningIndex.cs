@@ -20,6 +20,9 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int, ManagedHerdReport[]> managedReportsByCamp;
         private readonly Dictionary<int,PastureAgreement[]> pastureAgreements;
         private readonly Dictionary<int,PastureReport[]> pastureReports;
+        private readonly Dictionary<int,LivestockReceipt[]> livestockReceipts;
+        private readonly Dictionary<int,TractionReceipt[]> tractionReceipts;
+        private readonly Dictionary<int,LivestockSavingsReceipt[]> livestockSavings;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
         internal readonly Dictionary<int, Camp> Camps;
@@ -27,6 +30,9 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int, Society[]> daughtersByParent;
         public PlanningIndex(WorldState w)
         {
+            livestockReceipts=(w.History.LastOrDefault()?.Livestock??new List<LivestockReceipt>()).SelectMany(r=>new[]{(Camp:r.Seller,Report:r),(Camp:r.Buyer,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
+            livestockSavings=(w.History.LastOrDefault()?.LivestockSavings??new List<LivestockSavingsReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
+            tractionReceipts=(w.History.LastOrDefault()?.Traction??new List<TractionReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
             world = w; Camps = w.Camps.ToDictionary(c => c.Id);
             pastureAgreements=(w.PastureAgreements??new List<PastureAgreement>()).SelectMany(a=>new[]{(Camp:a.Host,Agreement:a),(Camp:a.Visitor,Agreement:a)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Agreement).ToArray());
             pastureReports=(w.History.LastOrDefault()?.Pastures??new List<PastureReport>()).SelectMany(r=>new[]{(Camp:r.Host,Report:r),(Camp:r.Camp,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
@@ -54,6 +60,9 @@ namespace Anthropocene.Simulation
         internal IEnumerable<SubsistenceReceipt> OwnSubsistenceReceipts(int player)
             => OwnCamps(player).SelectMany(c => At(subsistenceByCamp, c.Id)).Distinct();
         internal PastureAgreement[] PastureAgreements(int camp)=>At(pastureAgreements,camp);
+        internal LivestockReceipt[] LivestockReceipts(int camp)=>At(livestockReceipts,camp);
+        internal LivestockSavingsReceipt[] LivestockSavings(int camp)=>At(livestockSavings,camp);
+        internal TractionReceipt[] TractionReceipts(int camp)=>At(tractionReceipts,camp);
         internal PastureReport[] PastureReports(int camp)=>At(pastureReports,camp);
         internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
         internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
@@ -114,7 +123,12 @@ namespace Anthropocene.Simulation
     {
         public readonly int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
         public readonly double FishingTools, DairyFood, MilkingWorkerYears, KilnCapacity;
-        public readonly bool SubsistenceEnabled, PastureEnabled;
+        public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
+        public readonly string[] LivestockSpecies;
+        public readonly LivestockPolicy LivestockPolicy;
+        public readonly LivestockReceipt[] LivestockReceipts;
+        public readonly TractionReceipt[] TractionReceipts;
+        public readonly LivestockSavingsReceipt[] LivestockSavings;
         public readonly int PastureMaximumDistance;
         public readonly PasturePolicy PasturePolicy;
         public readonly PastureAgreement[] PastureAgreements;
@@ -152,6 +166,8 @@ namespace Anthropocene.Simulation
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
             SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);
+            LivestockEnabled=LivestockEconomy.Enabled(index.World);LivestockSpecies=index.World.Config.Species.Select(s=>s.Id).ToArray();
+            LivestockPolicy=LivestockEconomy.Policy(c).Copy();LivestockReceipts=index.LivestockReceipts(c.Id).Select(r=>r.Copy()).ToArray();TractionReceipts=index.TractionReceipts(c.Id).Select(r=>r.Copy()).ToArray();LivestockSavings=index.LivestockSavings(c.Id).Select(r=>r.Copy()).ToArray();
             PastureEnabled=PastureEconomy.Enabled(index.World);PastureMaximumDistance=index.World.Config.Pastures?.MaximumDistance??0;
             PasturePolicy=PastureEconomy.Policy(c).Copy();
             PastureAgreements=index.PastureAgreements(c.Id).Select(a=>a.Copy()).ToArray();

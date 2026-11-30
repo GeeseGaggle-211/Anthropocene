@@ -274,7 +274,7 @@ namespace Anthropocene.Simulation
             var config = world.Config;
             world.MaterialSources = world.MaterialSources ?? new System.Collections.Generic.List<MaterialSourceState>();
             world.MaterialKnowledge = world.MaterialKnowledge ?? new System.Collections.Generic.List<MaterialKnowledge>();
-            KilnEconomy.Validate(world); WeirEconomy.Validate(world);PastureEconomy.Validate(world);
+            KilnEconomy.Validate(world); WeirEconomy.Validate(world);PastureEconomy.Validate(world);LivestockEconomy.Validate(world);
             world.FisherySites = world.FisherySites ?? new System.Collections.Generic.List<FisherySite>();
             world.DemographicMigrations = world.DemographicMigrations ?? new System.Collections.Generic.List<DemographicMigrationRecord>();
             foreach (var camp in world.Camps)

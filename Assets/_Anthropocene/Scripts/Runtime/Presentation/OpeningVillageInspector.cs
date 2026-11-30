@@ -42,7 +42,8 @@ namespace Anthropocene.Presentation
             float fishingRows = fishing ? observation.FishingGrounds.Where(g => world.Map.Distance(camp.Tile, g.Tile) <= FishingEconomy.GroundRange + 1).Sum(g => g.WeirCapacity > 0 ? 42 : 24) : 0;
             float civicPanelExtra = civicEnabled ? (sanitationEnabled ? 430f : 380f) : (world.Config.FissionEnabled ? 110f : 0f);
             float pastureExtra=PastureEconomy.Enabled(world)?360:0;
-            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0)+pastureExtra;
+            float draftExtra=LivestockEconomy.Enabled(world)?460:0;
+            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0)+pastureExtra+draftExtra;
             villageInspectorScroll = GUI.BeginScrollView(new Rect(12, 52, width - 24, height - 64), villageInspectorScroll, new Rect(0, 0, scrollContentWidth, contentHeight));
             float y = 4;
             var inventory = camp.Inventory;
@@ -296,7 +297,7 @@ namespace Anthropocene.Presentation
             }
             if (SubsistenceClaims.Enabled(world))
             {
-                float sy = contentHeight - 480-pastureExtra;
+                float sy = contentHeight - 480-pastureExtra-draftExtra;
                 float sx = 8, sw = scrollContentWidth - 16;
                 draft.Subsistence ??= SubsistenceClaims.Policy(camp).Copy();
                 var access = draft.Subsistence;
@@ -324,9 +325,37 @@ namespace Anthropocene.Presentation
                 GUI.Label(new Rect(sx, sy, sw, 40), "Netmaking: " + (camp.People.HasTech(SubsistenceTechnology.Netmaking) ? "known" : "learned through useful weaving while fishing") +
                     ". Dairying: " + (camp.People.HasTech(SubsistenceTechnology.Dairying) ? "known; milking shares Herder time" : "learned through useful managed animal production"), small);
             }
+            if(LivestockEconomy.Enabled(world))
+            {
+                float lx=8,ly=contentHeight-draftExtra+8,lw=scrollContentWidth-16;
+                var owner=observation.Settlements.First(s=>s.Id==camp.Id);
+                draft.Livestock??=owner.LivestockPolicy.Copy();var livestock=draft.Livestock;
+                GUI.Label(new Rect(lx,ly,lw,24),"LIVESTOCK EXCHANGE AND TRACTION",section);ly+=28;
+                livestock.Automatic=GUI.Toggle(new Rect(lx,ly,lw,24),livestock.Automatic,"Elder buys cattle when benefits cover costs; limits spending from stores");ly+=25;
+                livestock.Buy=GUI.Toggle(new Rect(lx,ly,lw/2,24),livestock.Buy,"Buy selected livestock");
+                livestock.Sell=GUI.Toggle(new Rect(lx+lw/2,ly,lw/2,24),livestock.Sell,"Accept livestock sales");ly+=25;
+                int speciesIndex=Array.IndexOf(owner.LivestockSpecies,livestock.Species);if(speciesIndex<0)speciesIndex=0;
+                if(GUI.Button(new Rect(lx,ly,32,24),"<")&&owner.LivestockSpecies.Length>0)speciesIndex=(speciesIndex+owner.LivestockSpecies.Length-1)%owner.LivestockSpecies.Length;
+                if(GUI.Button(new Rect(lx+36,ly,32,24),">")&&owner.LivestockSpecies.Length>0)speciesIndex=(speciesIndex+1)%owner.LivestockSpecies.Length;
+                if(owner.LivestockSpecies.Length>0)livestock.Species=owner.LivestockSpecies[speciesIndex];
+                GUI.Label(new Rect(lx+76,ly,lw-76,24),"Purchase species: "+livestock.Species,small);ly+=25;
+                GUI.Label(new Rect(lx,ly,210,24),"Max buy food / animal: "+livestock.MaximumFoodPerAnimal.ToString("F0"),small);
+                livestock.MaximumFoodPerAnimal=GUI.HorizontalSlider(new Rect(lx+220,ly+5,lw-230,20),(float)livestock.MaximumFoodPerAnimal,0,500);ly+=25;
+                GUI.Label(new Rect(lx,ly,210,24),"Min sale food / animal: "+livestock.MinimumFoodPerAnimal.ToString("F0"),small);
+                livestock.MinimumFoodPerAnimal=GUI.HorizontalSlider(new Rect(lx+220,ly+5,lw-230,20),(float)livestock.MinimumFoodPerAnimal,0,500);ly+=25;
+                livestock.UseTraction=GUI.Toggle(new Rect(lx,ly,lw,24),livestock.UseTraction,"Use funded cattle traction; keep human-powered Plough when unavailable");ly+=25;
+                GUI.Label(new Rect(lx,ly,210,24),"Purchase target: "+livestock.TargetAnimals,small);
+                livestock.TargetAnimals=Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(lx+220,ly+5,lw-230,20),livestock.TargetAnimals,0,40));ly+=25;
+                GUI.Label(new Rect(lx,ly,210,24),"Maximum sale: "+livestock.MaximumSalePercent+"%",small);
+                livestock.MaximumSalePercent=Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(lx+220,ly+5,lw-230,20),livestock.MaximumSalePercent,0,100));ly+=25;
+                GUI.Label(new Rect(lx,ly,lw,40),"Policies apply next turn. Purchased animals can work the following turn. Draft work uses feed and water, and reduces animal products and breeding.",small);ly+=42;
+                foreach(var receipt in owner.LivestockReceipts.Take(2)){GUI.Label(new Rect(lx,ly,lw,22),receipt.Status+": "+receipt.Delivered+" "+receipt.Species+", food "+receipt.Payment.ToString("F1"),small);ly+=22;}
+                foreach(var saving in owner.LivestockSavings.Take(1)){GUI.Label(new Rect(lx,ly,lw,22),"Plant food held for livestock: "+saving.PlantHeld.ToString("F1")+" / "+saving.Target.ToString("F1"),small);ly+=22;}
+                foreach(var receipt in owner.TractionReceipts.Take(1)){GUI.Label(new Rect(lx,ly,lw,22),"Draft Farmer-years "+receipt.FarmerYears.ToString("F1")+", feed "+receipt.Feed.ToString("F1")+", water "+receipt.Water.ToString("F1"),small);ly+=22;}
+            }
             if(PastureEconomy.Enabled(world))
             {
-                float px=8,py=contentHeight-pastureExtra+8,pw=scrollContentWidth-16;
+                float px=8,py=contentHeight-pastureExtra-draftExtra+8,pw=scrollContentWidth-16;
                 var owner=observation.Settlements.First(s=>s.Id==camp.Id);
                 draft.Pasture??=owner.PasturePolicy.Copy();var policy=draft.Pasture;
                 GUI.Label(new Rect(px,py,pw,24),"SEASONAL HERDING",section);py+=28;
