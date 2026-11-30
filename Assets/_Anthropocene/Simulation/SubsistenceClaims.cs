@@ -47,6 +47,9 @@ namespace Anthropocene.Simulation
         public int Tile, Claimant, Visitor;
         public SubsistenceResource Resource;
         public double Requested, Authorized, Realized, Excess;
+        [System.Runtime.Serialization.OptionalField] public int PastureAgreement;
+        [System.Runtime.Serialization.OptionalField] public double ContractedForage;
+        [System.Runtime.Serialization.OptionalField] public bool SeasonalPasture;
         public bool Detected;
         public SubsistenceReceipt Copy() => (SubsistenceReceipt)MemberwiseClone();
     }
@@ -93,6 +96,7 @@ namespace Anthropocene.Simulation
         {
             internal Demand Demand;
             internal SubsistenceClaim Claim;
+            internal PastureAgreement Contract;
             internal int Camp;
             internal double Requested, Feasible, Authorized, HomeUsed;
             internal bool Overuse, Detected;
@@ -161,6 +165,7 @@ namespace Anthropocene.Simulation
             if (!Enabled(w)) return batch;
             Recognize(w, start);
             var sites = w.SubsistenceClaims.ToDictionary(x => (x.Tile, x.Resource));
+            var contracts=(w.PastureAgreements??new List<PastureAgreement>()).Where(a=>a.StartDays<=start&&a.EndDays>start).ToDictionary(a=>a.Id);
             var camps = w.Camps.ToDictionary(c => c.Id);
             var herds = w.Herds.ToDictionary(h => h.Id);
             var hunters = w.Hunters.ToDictionary(h => h.Id);
@@ -193,6 +198,10 @@ namespace Anthropocene.Simulation
                     var entry = new Entry { Demand = d, Claim = claim, Camp = actor, Requested = Amount(d, resource),
                         Feasible = Amount(d, resource) * Math.Min(1, supply / Math.Max(1e-12, demandByActor[actor])) };
                     entry.Authorized = entry.Feasible;
+                    if(PastureEconomy.Enabled(w)&&resource==SubsistenceResource.Pasture&&d.SeasonalPasture&&
+                        contracts.TryGetValue(d.PastureAgreement,out var contract)&&contract.Visitor==actor&&contract.Host==claim?.Camp&&
+                        camps.TryGetValue(actor,out var fundedVisitor)&&fundedVisitor.PastureRuntime?.Agreement?.Id==contract.Id)
+                        entry.Contract=contract;
                     if (claim != null && actor >= 0 && camps.TryGetValue(actor, out var visitor))
                     {
                         entry.Overuse = actor != claim.Camp && Policy(visitor).Overuse(resource);
@@ -220,7 +229,16 @@ namespace Anthropocene.Simulation
                 void Grant(double renewal)
                 {
                     var remaining = tiles.ToDictionary(id => id, id => batch.Supply[id]);
-                    Allocate(entries, e => e.Camp == e.Claim.Camp ? e.Feasible : 0, home + fraction * renewal, remaining,
+                    foreach(var e in entries){e.HomeUsed=0;e.Authorized=0;}
+                    double reserved=home+fraction*renewal;
+                    foreach(var contract in entries.Where(e=>e.Contract!=null).GroupBy(e=>e.Contract.Id).OrderBy(g=>g.Key))
+                    {
+                        var contracted=contract.ToArray();var agreement=contracted[0].Contract;
+                        double cap=Math.Min(reserved,Math.Min(contracted.Min(e=>e.Demand.PastureAllowance),Math.Max(0,agreement.ForageAllowance-agreement.UsedForage)));
+                        Allocate(contracted,e=>e.Feasible,cap,remaining,(e,v)=>{e.HomeUsed=v;e.Authorized=v;});
+                        reserved=Math.Max(0,reserved-contracted.Sum(e=>e.HomeUsed));
+                    }
+                    Allocate(entries.Where(e=>e.Camp==e.Claim.Camp).ToArray(), e => e.Feasible, reserved, remaining,
                         (e, v) => { e.HomeUsed = v; e.Authorized = v; });
                     Allocate(entries, e => Math.Max(0, e.Feasible - e.HomeUsed), common + (1 - fraction) * renewal, remaining,
                         (e, v) => e.Authorized += v);
@@ -331,13 +349,14 @@ namespace Anthropocene.Simulation
                 {
                     var territory = (e.Claim.Camp, resource);
                     use.TryGetValue(territory, out var used);
-                    double home = e.Camp == e.Claim.Camp ? Math.Min(realized, e.HomeUsed) : 0;
+                    double home = e.Camp == e.Claim.Camp || e.Contract!=null ? Math.Min(realized, e.HomeUsed) : 0;
                     use[territory] = (used.home + home, used.common + realized - home);
                 }
                 if (e.Camp < 0) continue;
                 var r = new SubsistenceReceipt { Tile = e.Demand.Tile, Claimant = e.Claim?.Camp ?? -1,
                     Visitor = e.Camp, Resource = resource, Requested = e.Requested, Authorized = e.Authorized, Realized = realized,
-                    Excess = e.Overuse ? Math.Max(0, realized - e.Authorized) : 0, Detected = e.Detected && realized > 1e-8 };
+                    Excess = e.Overuse ? Math.Max(0, realized - e.Authorized) : 0, Detected = e.Detected && realized > 1e-8,
+                    SeasonalPasture=e.Demand.SeasonalPasture,PastureAgreement=e.Contract?.Id??0,ContractedForage=e.Contract!=null?Math.Min(realized,e.HomeUsed):0 };
                 record.SubsistenceReceipts.Add(r);
                 if (r.Excess > 1e-8 && r.Detected)
                 {

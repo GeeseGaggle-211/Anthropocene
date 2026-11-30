@@ -1,0 +1,50 @@
+[
+  {
+    "camps": 80,
+    "tiles": 1280,
+    "years": 20,
+    "seconds": 0.0880783,
+    "allocatedBytes": 12788064,
+    "trips": 0
+  },
+  {
+    "camps": 80,
+    "tiles": 1280,
+    "years": 100,
+    "seconds": 0.098693,
+    "allocatedBytes": 12788064,
+    "trips": 0
+  },
+  {
+    "camps": 320,
+    "tiles": 5120,
+    "years": 20,
+    "seconds": 0.2017376,
+    "allocatedBytes": 51819096,
+    "trips": 0
+  },
+  {
+    "camps": 320,
+    "tiles": 5120,
+    "years": 100,
+    "seconds": 0.0945541,
+    "allocatedBytes": 51814552,
+    "trips": 0
+  },
+  {
+    "camps": 1280,
+    "tiles": 20480,
+    "years": 20,
+    "seconds": 0.3366657,
+    "allocatedBytes": 208616296,
+    "trips": 0
+  },
+  {
+    "camps": 1280,
+    "tiles": 20480,
+    "years": 100,
+    "seconds": 0.3272928,
+    "allocatedBytes": 208615960,
+    "trips": 0
+  }
+]

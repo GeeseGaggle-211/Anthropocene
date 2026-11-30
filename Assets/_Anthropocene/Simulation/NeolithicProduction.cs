@@ -246,7 +246,7 @@ namespace Anthropocene.Simulation
             double availableCoveredHerders = Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit / years;
             double covered = Math.Min(availableCoveredHerders, animals / n.StoneHerdingToolAnimalsPerHerder);
             double requiredHerders = covered + Math.Max(0, animals - covered * n.StoneHerdingToolAnimalsPerHerder) / Math.Max(1e-12, w.Config.AnimalsPerHerder);
-            requiredHerders /= SubsistenceTechnology.HerdWorkFraction(w, c);
+            requiredHerders /= Math.Max(1e-12,SubsistenceTechnology.HerdWorkFraction(w, c)*PastureEconomy.WorkFraction(c));
             return Math.Min(c.Population, Math.Max(0, (int)Math.Ceiling(requiredHerders - 1e-10)));
         }
         // Animals `herders` herders manage at full fulfilment (the inverse of RequiredHerdersFor for a herd at least that large): tool-covered
@@ -255,7 +255,7 @@ namespace Anthropocene.Simulation
         {
             if (herders <= 0 || years <= 0) return 0;
             var n = w.Config.Neolithic;
-            double workingHerders = herders * SubsistenceTechnology.HerdWorkFraction(w, c);
+            double workingHerders = herders * SubsistenceTechnology.HerdWorkFraction(w, c)*PastureEconomy.WorkFraction(c);
             double coveredHerders = Math.Min(workingHerders, Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit / years);
             return coveredHerders * n.StoneHerdingToolAnimalsPerHerder + (workingHerders - coveredHerders) * w.Config.AnimalsPerHerder;
         }
@@ -270,7 +270,7 @@ namespace Anthropocene.Simulation
             double animals = animalsOverride >= 0 ? animalsOverride : DomesticAnimals(w, c), herderYears = Math.Max(0, assigned * years);
             // A tool provides a fixed number of herder-years over the whole
             // horizon. The ratio is average coverage, never a breakage date.
-            double herdingWorkers = Math.Max(0, assigned) * SubsistenceTechnology.HerdWorkFraction(w, c);
+            double herdingWorkers = Math.Max(0, assigned) * SubsistenceTechnology.HerdWorkFraction(w, c)*PastureEconomy.WorkFraction(c);
             double serviceDemand = Math.Min(herdingWorkers, animals / n.StoneHerdingToolAnimalsPerHerder) * Math.Max(0, years);
             double serviceSupply = Math.Max(0, c.Inventory.HerdingTools) * n.HerdingToolCoverageYearsPerUnit;
             double coveredHerderYears = Math.Min(serviceDemand, serviceSupply);

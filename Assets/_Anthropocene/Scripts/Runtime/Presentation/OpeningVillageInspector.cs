@@ -41,7 +41,8 @@ namespace Anthropocene.Presentation
             float livestockRows = husbandry ? ownedLivestock.Length * 54 : 0;
             float fishingRows = fishing ? observation.FishingGrounds.Where(g => world.Map.Distance(camp.Tile, g.Tile) <= FishingEconomy.GroundRange + 1).Sum(g => g.WeirCapacity > 0 ? 42 : 24) : 0;
             float civicPanelExtra = civicEnabled ? (sanitationEnabled ? 430f : 380f) : (world.Config.FissionEnabled ? 110f : 0f);
-            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0);
+            float pastureExtra=PastureEconomy.Enabled(world)?360:0;
+            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0)+pastureExtra;
             villageInspectorScroll = GUI.BeginScrollView(new Rect(12, 52, width - 24, height - 64), villageInspectorScroll, new Rect(0, 0, scrollContentWidth, contentHeight));
             float y = 4;
             var inventory = camp.Inventory;
@@ -295,7 +296,7 @@ namespace Anthropocene.Presentation
             }
             if (SubsistenceClaims.Enabled(world))
             {
-                float sy = contentHeight - 480;
+                float sy = contentHeight - 480-pastureExtra;
                 float sx = 8, sw = scrollContentWidth - 16;
                 draft.Subsistence ??= SubsistenceClaims.Policy(camp).Copy();
                 var access = draft.Subsistence;
@@ -322,6 +323,33 @@ namespace Anthropocene.Presentation
                 GUI.Label(new Rect(sx, sy, sw, 60), "Visible claims: " + claims, small); sy += 64;
                 GUI.Label(new Rect(sx, sy, sw, 40), "Netmaking: " + (camp.People.HasTech(SubsistenceTechnology.Netmaking) ? "known" : "learned through useful weaving while fishing") +
                     ". Dairying: " + (camp.People.HasTech(SubsistenceTechnology.Dairying) ? "known; milking shares Herder time" : "learned through useful managed animal production"), small);
+            }
+            if(PastureEconomy.Enabled(world))
+            {
+                float px=8,py=contentHeight-pastureExtra+8,pw=scrollContentWidth-16;
+                var owner=observation.Settlements.First(s=>s.Id==camp.Id);
+                draft.Pasture??=owner.PasturePolicy.Copy();var policy=draft.Pasture;
+                GUI.Label(new Rect(px,py,pw,24),"SEASONAL HERDING",section);py+=28;
+                policy.Mode=(PastureMode)GUI.SelectionGrid(new Rect(px,py,pw,26),(int)policy.Mode,new[]{"Stay home","Elder chooses","Choose pasture"},3);py+=32;
+                var destinations=PastureEconomy.KnownDestinations(observation,owner);
+                if(policy.Mode==PastureMode.Destination)
+                {
+                    int choice=Array.IndexOf(destinations,policy.Destination);if(choice<0&&destinations.Length>0)choice=0;
+                    GUI.Label(new Rect(px,py,pw-150,24),destinations.Length>0?"Pasture tile "+destinations[choice]:"No reachable known pasture",small);
+                    if(GUI.Button(new Rect(px+pw-144,py,68,24),"Previous")&&destinations.Length>0)choice=(choice+destinations.Length-1)%destinations.Length;
+                    if(GUI.Button(new Rect(px+pw-72,py,68,24),"Next")&&destinations.Length>0)choice=(choice+1)%destinations.Length;
+                    if(destinations.Length>0)policy.Destination=destinations[choice];py+=28;
+                }
+                GUI.Label(new Rect(px,py,210,24),"Season away: "+policy.AwayPercent+"%",small);
+                policy.AwayPercent=Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(px+220,py+5,pw-230,20),policy.AwayPercent,0,80));py+=28;
+                GUI.Label(new Rect(px,py,210,24),"Maximum food / forage: "+policy.MaximumFoodPerForage.ToString("F3"),small);
+                policy.MaximumFoodPerForage=GUI.HorizontalSlider(new Rect(px+220,py+5,pw-230,20),(float)policy.MaximumFoodPerForage,0,.1f);py+=28;
+                policy.AcceptPaidAccess=GUI.Toggle(new Rect(px,py,pw,24),policy.AcceptPaidAccess,"Allow paid grazing when home needs and civic policy permit");py+=28;
+                GUI.Label(new Rect(px,py,pw,40),"This order sets the following turn's pasture policy. Travel reduces herding time; payment is made only for forage received.",small);py+=44;
+                foreach(var a in owner.PastureAgreements.Take(2))
+                {GUI.Label(new Rect(px,py,pw,22),$"Agreement {a.Id}: village {a.Visitor} / host {a.Host}, forage left {Math.Max(0,a.ForageAllowance-a.UsedForage):F1}, price {a.FoodPerForage:F3}, expires in {Math.Max(0,(a.EndDays-world.Days)/world.Config.DaysPerYear):F1} years",small);py+=24;}
+                foreach(var r in owner.PastureReports.Take(2))
+                {GUI.Label(new Rect(px,py,pw,22),$"{r.Status}: tile {r.Tile}, forage {r.Forage:F1}, paid {r.Payment:F1}, travel {r.TravelWorkerYears:F1} worker-years. {r.Reason}",small);py+=24;}
             }
             GUI.EndScrollView(); GUI.EndGroup();
             if (draft.Stamp != before) Queue(new Order(OrderKind.Economy, camp.Id) { Economy = draft });

@@ -19,5 +19,6 @@
     <Compile Include="KilnStarvationAudit.cs" />
     <Compile Include="WeirOpportunityAudit.cs" />
     <Compile Include="SharedFoodAudit.cs" />
+    <Compile Include="PastureAudit.cs" />
   </ItemGroup>
 </Project>

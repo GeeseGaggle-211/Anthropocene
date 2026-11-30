@@ -8,7 +8,9 @@ namespace Anthropocene.Simulation
     {
         public int Tile, Entity;
         public string Kind;
-        public bool Manufacturing;
+        public bool Manufacturing, SeasonalPasture;
+        public int PastureAgreement;
+        public double PastureAllowance;
         public double Food, PotentialFood, Freshwater;
         public double ImpactMultiplier = 1;
     }
@@ -173,7 +175,8 @@ namespace Anthropocene.Simulation
             Action<int> touch = id => { if (!touched.ContainsKey(id)) touched[id] = new TileChange { Tile = id, BeforeFood = w.Tiles[id].Food, BeforePotentialFood = w.Tiles[id].PotentialFood, BeforeFreshwater = w.Tiles[id].Freshwater, BeforeLandCondition = w.Tiles[id].LandCondition, BeforeAquaticCondition = w.Tiles[id].AquaticCondition }; };
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
-            Trade.Finish(w, trade, record); LastMetrics.TradesSettled = record.Trades.Count; trade = null;
+            Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);
+            foreach(var c in w.Camps)c.PastureRuntime=null; LastMetrics.TradesSettled = record.Trades.Count; trade = null;
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Reintegrate).OrderBy(o => o.Entity))
             {
                 var hunter = w.Hunters.FirstOrDefault(h => h.Id == order.Entity); if (hunter == null) continue;
@@ -602,7 +605,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
-            KilnEconomy.Validate(w); WeirEconomy.Validate(w);
+            KilnEconomy.Validate(w); WeirEconomy.Validate(w);PastureEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

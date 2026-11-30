@@ -1,5 +1,14 @@
 # Current simulation contract index
 
+## Seasonal herding (#55)
+
+[SeasonalPasture.md](SeasonalPasture.md) defines recurring home/remote herd exposure,
+charged travel and crew water, paid host consent and shared physical forage.
+Experimental profiles enable optional `Pastures`; old saves remain disabled.
+Observation schema **30** adds owner policy and bilateral terms/receipts, with
+foreign staffing redacted. [Validation](SeasonalPasturePlaythroughs.md) includes
+home/open/paid comparisons and matched native 80-founder playthroughs.
+
 ## River-connected lake weirs (#58)
 
 [WeirCapital.md](WeirCapital.md) defines the optional `Weirs` block: paid Builder
@@ -21,8 +30,8 @@ storage target and inventory; #4's capacity and depreciation are unchanged.
 [Six native 80-founder runs](KilnCapitalPlaythroughs.md) demonstrate AI investment
 and lower pottery labor per Pot, with mixed population effects. The
 [starvation audit](KilnStarvationDiagnosis.md) identifies a pre-existing shared-food
-forecast defect in immigration; it is not yet a corrected simulation rule. The remaining
-[#55 → #56 sequence](NeolithicIssues55-58Plan.md) is planned work, not shipped behavior.
+forecast defect in immigration, corrected by [the shared-food fix](SharedRelocationFood.md).
+The [remaining sequence](NeolithicIssues55-58Plan.md) proceeds to #56 livestock exchange and traction.
 
 ## Neolithic subsistence claims and techniques (November 2026)
 

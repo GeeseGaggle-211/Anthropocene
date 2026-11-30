@@ -1,0 +1,74 @@
+[
+  {
+    "enabled": false,
+    "repeat": 0,
+    "camps": 183,
+    "prepareSeconds": 1.5234163,
+    "resolveSeconds": 3.0170895,
+    "allocatedBytes": 1069846576,
+    "trips": 0
+  },
+  {
+    "enabled": false,
+    "repeat": 1,
+    "camps": 183,
+    "prepareSeconds": 0.6925359,
+    "resolveSeconds": 1.7665792999999999,
+    "allocatedBytes": 1069615592,
+    "trips": 0
+  },
+  {
+    "enabled": false,
+    "repeat": 2,
+    "camps": 183,
+    "prepareSeconds": 0.6211645,
+    "resolveSeconds": 1.6582107000000001,
+    "allocatedBytes": 1069608280,
+    "trips": 0
+  },
+  {
+    "enabled": false,
+    "repeat": 3,
+    "camps": 183,
+    "prepareSeconds": 0.5601886,
+    "resolveSeconds": 1.6194709999999999,
+    "allocatedBytes": 1069606720,
+    "trips": 0
+  },
+  {
+    "enabled": true,
+    "repeat": 0,
+    "camps": 183,
+    "prepareSeconds": 0.5984335,
+    "resolveSeconds": 1.5775940999999998,
+    "allocatedBytes": 1103437064,
+    "trips": 53
+  },
+  {
+    "enabled": true,
+    "repeat": 1,
+    "camps": 183,
+    "prepareSeconds": 0.5916478,
+    "resolveSeconds": 1.5633219,
+    "allocatedBytes": 1103433928,
+    "trips": 53
+  },
+  {
+    "enabled": true,
+    "repeat": 2,
+    "camps": 183,
+    "prepareSeconds": 0.607469,
+    "resolveSeconds": 1.637553,
+    "allocatedBytes": 1103433928,
+    "trips": 53
+  },
+  {
+    "enabled": true,
+    "repeat": 3,
+    "camps": 183,
+    "prepareSeconds": 0.5829371,
+    "resolveSeconds": 1.5481086,
+    "allocatedBytes": 1103433928,
+    "trips": 53
+  }
+]
