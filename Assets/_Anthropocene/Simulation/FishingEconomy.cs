@@ -334,7 +334,8 @@ namespace Anthropocene.Simulation
         public static int Range(WorldState world, Camp camp) => SailingEnabled(world, camp) ? SailingRange : GroundRange;
         public static double DistanceFactor(WorldState world, Camp camp, int distance)
             => distance < 1 || distance > Range(world, camp) ? 0 :
-                Math.Pow(SailingEnabled(world, camp) ? SailingDistanceRetention : DistanceRetention, distance - 1);
+                Math.Pow(FoodPreservation.DistanceRetention(world, camp,
+                    SailingEnabled(world, camp) ? SailingDistanceRetention : DistanceRetention), distance - 1);
         public const double GroundSwitchMargin = .025;
         public const double ProspectiveCapacityWeight = .20;
         private const double Epsilon = 1e-12;

@@ -35,6 +35,11 @@ In the tables below, simulation filenames are relative to `Assets/_Anthropocene/
 
 ### Simulation source map
 
+Food preservation: `FoodPreservation.cs` owns optional settings, receipt-driven
+village practice and learned pottery/retention helpers. Read
+`Docs/FoodPreservation.md`; focused checks use `--preservation-only` and native
+paired playthroughs enable `--preservation` in `CivicGovernanceSweep`.
+
 | Concern | Files and entry points |
 | --- | --- |
 | Authoritative state and tuning | `Model.cs`: `WorldState`, `SimulationConfig`, `Tile`, `SeasonData`, camps/hunters/herds, orders and turn records; `Numbers` supplies keyed randomness. |

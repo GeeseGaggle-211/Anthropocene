@@ -208,6 +208,7 @@ namespace Anthropocene.Simulation
             }
             AgriculturalTechnology.Close(w, record);
             SubsistenceTechnology.Close(w, record);
+            FoodPreservation.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
             using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
             // Close phase, after demography and progression: freeze the post-demography snapshot, then fission (Docs/Fission.md).

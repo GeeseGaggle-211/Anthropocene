@@ -74,6 +74,8 @@ internal static class SubsistencePlaythrough
                     dairyExperience = c.People.CraftExperience.TryGetValue(SubsistenceTechnology.Dairying,out double dx) ? dx : 0,
                     c.FoodNeedsMetRatio, food = c.Food, c.CivicStratification, c.CivicComplexity,
                     sailing = c.People.HasTech(NeolithicTech.Sailing),
+                    preservation = FoodPreservation.Learned(w,c), potteryCoverage = FoodPreservation.PotteryCoverage(w,c), c.Inventory.Pots,
+                    preservationExperience = c.People.CraftExperience.TryGetValue(NeolithicTech.FoodPreservation, out double px) ? px : 0,
                     sailingExperience = c.People.CraftExperience.TryGetValue(NeolithicTech.Sailing, out double sx) ? sx : 0,
                     cultivatedTiles = w.Map.Radius(c.Tile, 1).Count(t => w.Tiles[t].CultivationOperator == c.Id && w.Tiles[t].CultivationCapital > 1e-9),
                     policy.FishHomePercent, policy.PastureHomePercent, policy.Automatic,
@@ -125,7 +127,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,shape=freshTribes>0 ? shape.ToString() : null,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),sailing=args.Contains("--sailing"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,shape=freshTribes>0 ? shape.ToString() : null,policyTechniques,growthAwareMobility=args.Contains("--growth-aware-mobility"),sailing=args.Contains("--sailing"),preservation=args.Contains("--preservation"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 {shape} with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -139,6 +141,7 @@ internal static class SubsistencePlaythrough
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";
                 w.Config.NeolithicSailingEnabled=args.Contains("--sailing");
+                w.Config.Preservation=args.Contains("--preservation") ? new FoodPreservationSettings() : null;
                 w.Config.Subsistence=arm=="prior"||arm=="fishing" ? null : new SubsistenceSettings {
                     RelaxMobileCampSpacing=revision=="spacing"||revision=="revised",
                     IdentifyVisibleFishingCrews=revision=="detection"||revision=="revised",
@@ -209,7 +212,7 @@ internal static class SubsistencePlaythrough
                     };
                     foreach(var pair in stats)Add(totals,pair.Key,pair.Value);
                     double elapsed=(w.Days-start)/w.Config.DaysPerYear;
-                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.Sailing})
+                    foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.Sailing,NeolithicTech.FoodPreservation})
                         if(!first.ContainsKey(tech)&&w.Societies.Any(s=>s.HasTech(tech)))first[tech]=elapsed;
                     receipts.WriteLine(JsonSerializer.Serialize(new {turn=w.Turn,years=elapsed,stats,
                         discoveries=w.Camps.Where(c=>(c.People.HasTech(NeolithicTech.Sailing)&&!openingSailing.Contains(c.Id)) || (c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id)) ||

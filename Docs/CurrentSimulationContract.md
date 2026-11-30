@@ -1,5 +1,16 @@
 # Current simulation contract index
 
+## Food preservation (November 2026)
+
+[Food preservation](FoodPreservation.md) adds optional village discovery from
+actual food handling, pottery supply and food/reserve pressure or harvest surplus.
+Learned preservation doubles food storage per pot and halves per-step fishing
+distance losses at full village pottery coverage, composing with Sailing.
+`SimulationConfig.Preservation` is null by default and in older saves; the
+native harness enables it with `--preservation`. Discovery commits at Close;
+range, ecology and catch per Fisher ceilings are unchanged. Shared goods
+storage retains its physical volume and converts food through learned density.
+
 ## Neolithic subsistence claims and techniques (November 2026)
 
 The follow-up to [PR #53's request](https://github.com/GeeseGaggle-211/Anthropocene/pull/53#issuecomment-7247384206)

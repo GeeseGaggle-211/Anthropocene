@@ -149,7 +149,7 @@ namespace Anthropocene.Presentation
                 GUI.Label(new Rect(x, cy, col - 8, 50), $"Fishing tools {camp.Inventory.FishingTools:F2}: {fishingInputs} each, made by {fishingRecipe.Specialist}; {world.Config.Neolithic.FishingToolFisherYearsPerUnit:F0} harvest-Fisher-years per unit, {SubsistenceTechnology.NetMultiplier(world, camp):F2}× covered catch only. Current-turn coverage {coverage:F2} Fisher-years.", small); cy += 56;
             }
             double storageIntervals = world.Config.TurnDays / world.Config.BaseDays;
-            double potStorage = camp.Inventory.Pots * world.Config.Neolithic.PotStorageFoodPerUnit;
+            double potStorage = camp.Inventory.Pots * FoodPreservation.FoodPerPot(world, camp);
             double storageCapacity = NeolithicProduction.StorageCapacity(world, camp, storageIntervals);
             GUI.Label(new Rect(x, cy, col - 8, fishing ? 154 : 132), $"Stone {inventory.Stone:F2}\nClay {inventory.Clay:F2}\nWood {inventory.Wood:F2}\nPots {inventory.Pots:F2} (+{potStorage:F2} storage)\nFarm tools {inventory.FarmTools:F2}\n{(fishing ? "Fishing tools " + inventory.FishingTools.ToString("F2") + "\n" : "")}Storage capacity {storageCapacity:F2}\nHand tools {inventory.HandTools:F2}\nImproved tools {inventory.Tools:F2}", small); cy += fishing ? 166 : 144;
             string farmToolNote = AgriculturalTechnology.Plough(world, camp)
@@ -157,7 +157,14 @@ namespace Anthropocene.Presentation
                 : world.Config.Agriculture?.PloughEnabled == true
                     ? "Stone Farm Tools reduce maintenance and expansion labor for covered field work; they do not multiply harvest or ecology until Plough is learned."
                     : "Stone Farm Tools reduce maintenance and expansion labor for covered field work; they do not multiply harvest or ecology.";
-            string craftSummary = $"Crafting consumes tools with useful output. Pots add {world.Config.Neolithic.PotStorageFoodPerUnit:F0} food storage each and retain {100 * (1 - world.Config.Neolithic.PotDecayPerReferenceTurn):F0}% per {world.Config.Neolithic.ReferenceTurnYears:F0}-year reference turn. {farmToolNote}";
+            string craftSummary = $"Crafting consumes tools with useful output. Pots add {FoodPreservation.FoodPerPot(world, camp):F0} food storage each and retain {100 * (1 - world.Config.Neolithic.PotDecayPerReferenceTurn):F0}% per {world.Config.Neolithic.ReferenceTurnYears:F0}-year reference turn. {farmToolNote}";
+            if (world.Config.Preservation != null)
+            {
+                camp.People.CraftExperience.TryGetValue(NeolithicTech.FoodPreservation, out double preservationPractice);
+                craftSummary += FoodPreservation.Learned(world, camp)
+                    ? $" Food preservation mastered. Village pottery coverage {FoodPreservation.PotteryCoverage(world, camp):P0}; fishing retains {FoodPreservation.DistanceRetention(world, camp, FishingEconomy.SailingEnabled(world, camp) ? FishingEconomy.SailingDistanceRetention : FishingEconomy.DistanceRetention):P0} per extra water step."
+                    : $" Food preservation practice {preservationPractice:F1}/{world.Config.Neolithic.CraftMasteryThreshold:F0}: villages learn while handling food with pottery, under food/reserve pressure or harvest surplus.";
+            }
             float craftSummaryHeight = Math.Max(100f, small.CalcHeight(new GUIContent(craftSummary), col - 8) + 8f);
             GUI.Label(new Rect(x, cy, col - 8, craftSummaryHeight), craftSummary, small);
             cy += craftSummaryHeight + 8f;
