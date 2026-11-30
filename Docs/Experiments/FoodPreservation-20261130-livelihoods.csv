@@ -1,0 +1,7 @@
+preservation,group,n,p25,median,p75,total
+off,Fishing villages,56,1375.25,1955.5,2738.75,118147
+off,Agricultural villages,312,2428.5,3052.0,4329.25,1148615
+off,Mobile pastoral,16,127.25,714.5,889.0,8691
+on,Fishing villages,56,1375.25,1955.5,2737.5,118141
+on,Agricultural villages,312,2428.5,3052.0,4201.75,1148012
+on,Mobile pastoral,16,127.25,714.5,902.5,8777

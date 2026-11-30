@@ -1,5 +1,17 @@
 # Configuration units
 
+## Opt-in food preservation
+
+`SimulationConfig.Preservation` defaults to null, including absent-field saves.
+When supplied, `StorageMultiplier=2` is a dimensionless food-per-pot multiplier;
+`DistancePenaltyReduction=0.5` is the avoided fraction of each extra fishing
+step's loss at full pottery coverage; `PotsPerResident=0.1` is the full-coverage
+stock per resident; and `PracticePerYear=1` is the maximum village practice
+per physical year under full coverage, handling and motive. All must be finite;
+storage is at least one, loss reduction lies in [0,1], and the two rate/coverage
+denominators are positive. Progress uses the existing craft mastery threshold.
+See [FoodPreservation.md](FoodPreservation.md) for the exact signals and stacking.
+
 ## Opt-in subsistence settings
 
 `SimulationConfig.Subsistence` defaults to null. The annual-food and civic

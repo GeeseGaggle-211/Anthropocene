@@ -298,6 +298,7 @@ internal static class Program
         if (args.Any(a => a.StartsWith("--subsistence-playthrough="))) { SubsistenceChecks.Playthrough(args.First(a => a.StartsWith("--subsistence-playthrough=")).Split('=')[1]); return 0; }
         if (args.Contains("--subsistence-scale")) { SubsistenceChecks.Scale(); return 0; }
         if (args.Contains("--subsistence-only")) { SubsistenceChecks.Run(); return 0; }
+        if (args.Contains("--preservation-only")) { FoodPreservationChecks.Run(); return 0; }
         if (args.Contains("--civic-cooperation-only")) { CivicCooperationChecks.Run(); return 0; }
         var kernelScaling = args.FirstOrDefault(a => a.StartsWith("--kernel-scaling=", StringComparison.Ordinal));
         if (kernelScaling != null)
@@ -430,6 +431,9 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "GeologyGenerationChecks", Cost = 7, Run = () => GeologyGenerationChecks.Run() },
                 new ParallelChecks.Entry { Name = "AquaticChecks", Run = () => AquaticChecks.Run() },
                 new ParallelChecks.Entry { Name = "AquaticSeasonalPressureChecks", Run = () => AquaticSeasonalPressureChecks.Run() },
+                new ParallelChecks.Entry { Name = "SailingChecks", Run = () => SailingChecks.Run() },
+                new ParallelChecks.Entry { Name = "FoodPreservationChecks", Run = () => FoodPreservationChecks.Run() },
+                new ParallelChecks.Entry { Name = "FishingInspectionChecks", Run = () => FishingInspectionChecks.Run() },
                 new ParallelChecks.Entry { Name = "FishingObservationChecks", Run = () => FishingObservationChecks.Run() },
                 new ParallelChecks.Entry { Name = "FishingEconomyChecks", Run = () => FishingEconomyChecks.Run() },
                 new ParallelChecks.Entry { Name = "FishingResourceChecks", Run = () => FishingResourceChecks.Run() },

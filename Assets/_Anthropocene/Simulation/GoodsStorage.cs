@@ -19,13 +19,13 @@ namespace Anthropocene.Simulation
     internal sealed class GoodsStorage
     {
         internal const int Cloth = 0, AnimalFabric = 1, HousingMaterial = 2, LightHousing = 3, HandTools = 4, Tools = 5, FarmTools = 6, HerdingTools = 7, Ceramics = 8, FishingTools = 9, Count = 10;
-        private readonly double space, baseUnits, naturalFood, reserveFood, potFood;
+        private readonly double space, baseUnits, naturalFood, reserveFood, potFood, foodDensity;
         private readonly double clothing, housingMaterial, tents, toolOutputs, farmTools, herdingTools, fishingTools;
 
-        private GoodsStorage(double space, double baseUnits, double naturalFood, double reserveFood, double potFood,
+        private GoodsStorage(double space, double baseUnits, double naturalFood, double reserveFood, double potFood, double foodDensity,
             double clothing, double housingMaterial, double tents, double toolOutputs, double farmTools, double herdingTools, double fishingTools)
         {
-            this.space = space; this.baseUnits = baseUnits; this.naturalFood = naturalFood; this.reserveFood = reserveFood; this.potFood = potFood;
+            this.space = space; this.baseUnits = baseUnits; this.naturalFood = naturalFood; this.reserveFood = reserveFood; this.potFood = potFood; this.foodDensity = foodDensity;
             this.clothing = clothing; this.housingMaterial = housingMaterial; this.tents = tents; this.toolOutputs = toolOutputs; this.farmTools = farmTools; this.herdingTools = herdingTools; this.fishingTools = fishingTools;
         }
 
@@ -51,7 +51,7 @@ namespace Anthropocene.Simulation
                 ? Math.Min(Math.Max(0, c.Inventory.FishingTools), Math.Max(0, fishers) * Math.Max(0, years) / n.FishingToolFisherYearsPerUnit)
                 : 0;
             return new GoodsStorage(cfg.GoodsStorageSpacePerUnit, cfg.GoodsBaseStoragePerResident * residents,
-                NeolithicProduction.NaturalStorageCapacity(w, c, 0), NeolithicProduction.DesiredReserveFood(w, NeolithicProduction.ReservePopulation(w, c)), n.PotStorageFoodPerUnit,
+                NeolithicProduction.NaturalStorageCapacity(w, c, 0), NeolithicProduction.DesiredReserveFood(w, NeolithicProduction.ReservePopulation(w, c)), n.PotStorageFoodPerUnit, FoodPreservation.StorageMultiplier(w, c),
                 clothing, material, tents, endOfTurn ? 0 : Math.Max(0, equipmentOutputs), farm, herding, fishingTools);
         }
 
@@ -87,7 +87,7 @@ namespace Anthropocene.Simulation
         private double FoodPot(double food, double pots)
         {
             double p = Math.Max(0, pots) * potFood;
-            return Math.Min(p, Math.Max(0, Math.Max(food, reserveFood) - naturalFood));
+            return Math.Min(p, Math.Max(0, Math.Max(food, reserveFood) - naturalFood) / foodDensity);
         }
         // Space for goods: the base allowance plus the pots the food does not hold back.
         public double Capacity(double food, double pots) => space * baseUnits + Math.Max(0, Math.Max(0, pots) * potFood - FoodPot(food, pots));
@@ -97,7 +97,7 @@ namespace Anthropocene.Simulation
         {
             double p = Math.Max(0, pots) * potFood;
             double goodsPot = Math.Max(0, goodsOccupied - space * baseUnits);
-            return naturalFood + Math.Max(p - goodsPot, Math.Min(p, Math.Max(0, reserveFood - naturalFood)));
+            return naturalFood + foodDensity * Math.Max(p - goodsPot, Math.Min(p, Math.Max(0, reserveFood - naturalFood) / foodDensity));
         }
 
         // The largest a in [0, amount] such that making a units of `good`, consuming fabricPerUnit Animal Fabric and

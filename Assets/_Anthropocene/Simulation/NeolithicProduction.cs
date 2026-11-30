@@ -49,7 +49,8 @@ namespace Anthropocene.Simulation
         public const string Toolmaking = "Toolmaking", Pottery = "Pottery", Weaving = "Weaving", Carpentry = "Carpentry", Construction = "Construction";
         public const string KilnFiring = "KilnFiring", Plough = "Plough", Irrigation = "Irrigation", Sailing = "Sailing", WheelAndAxle = "WheelAndAxle", CopperWorking = "CopperWorking";
         public static readonly string[] FirstTier = { Toolmaking, Pottery, Weaving, Carpentry, Construction };
-        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing, SubsistenceTechnology.Netmaking, SubsistenceTechnology.Dairying };
+        public const string FoodPreservation = "FoodPreservation";
+        public static readonly string[] SecondTier = { KilnFiring, Plough, Irrigation, Sailing, SubsistenceTechnology.Netmaking, SubsistenceTechnology.Dairying, FoodPreservation };
         public static readonly string[] Convergence = { WheelAndAxle, CopperWorking };
     }
     // Append new values so existing saved/history enum ordinals remain stable.
@@ -875,7 +876,7 @@ namespace Anthropocene.Simulation
             double reservePopulation = ReservePopulation(w, c, residents);
             double natural = NaturalStorageCapacity(w, c, 0, residents);
             double desired = DesiredReserveFood(w, reservePopulation);
-            return Math.Max(0, desired - natural) / w.Config.Neolithic.PotStorageFoodPerUnit;
+            return Math.Max(0, desired - natural) / FoodPreservation.FoodPerPot(w, c);
         }
         public static double PotDemand(WorldState w, Camp c, double years, double residents = -1)
         {
@@ -891,7 +892,7 @@ namespace Anthropocene.Simulation
             c.Inventory.Pots = Math.Max(0, c.Inventory.Pots) * Math.Pow(1 - n.PotDecayPerReferenceTurn, Math.Max(0, years) / n.ReferenceTurnYears);
         }
         public static double StorageCapacity(WorldState w, Camp c, double intervals)
-            => NaturalStorageCapacity(w, c, intervals) + Math.Max(0, c.Inventory.Pots) * w.Config.Neolithic.PotStorageFoodPerUnit;
+            => NaturalStorageCapacity(w, c, intervals) + Math.Max(0, c.Inventory.Pots) * FoodPreservation.FoodPerPot(w, c);
         // Managed AnimalFood is received before ResolveCampNeolithic depreciates
         // existing Pots.  Project that one scheduled depreciation without mutating
         // the camp so the common food budget cannot accept inventory that will be
@@ -903,7 +904,7 @@ namespace Anthropocene.Simulation
             double baseNatural = BaseNaturalStorageCapacity(w, c);
             double mult = CivicGovernance.GranaryStorageMultiplierLowerBound(w, c, years);
             double natural = mult == 1 ? baseNatural : baseNatural * mult;
-            return natural + retainedPots * n.PotStorageFoodPerUnit;
+            return natural + retainedPots * FoodPreservation.FoodPerPot(w, c);
         }
         public static double FabricFeedstockNeed(WorldState w, Camp c, double intervals, double years, double residentPopulation = -1, bool fieldWorkAlreadyResolved = false, bool potsAlreadyDecayed = false)
         {

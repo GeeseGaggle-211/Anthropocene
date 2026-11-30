@@ -1,5 +1,17 @@
 # Streaming save persistence
 
+## Additive preservation settings (November 2026)
+
+Optional `SimulationConfig.Preservation` stores the preservation calibration;
+absent settings remain null and keep previous behavior. Learned
+`FoodPreservation` and partial practice use the existing Society technology list
+and craft-experience dictionary, including daughter inheritance. No envelope,
+world/config or observation-schema version changes, generated ecology migration,
+new food pool or custom codec path are required. Focused checks cover partial
+practice, learned knowledge, disabled settings and exact saved continuation;
+native controls load the earlier Archipelagos starts unchanged. See
+[FoodPreservation.md](FoodPreservation.md).
+
 ## Additive subsistence state (November 2026)
 
 The existing save envelope also preserves optional `SimulationConfig.Subsistence`,
@@ -13,6 +25,12 @@ needed. The optional subsistence revision flags (`RelaxMobileCampSpacing`,
 `IdentifyVisibleFishingCrews`, `EfficientNetCrafting`, `GrowthAwareCampMobility`) load false when absent.
 Observation schema 27 is a separate interface revision; private credits
 are not serialized into player observations. The effective mobile spacing and filtered growth prospects are public. See [NeolithicSubsistence.md](NeolithicSubsistence.md).
+
+The optional `NeolithicSailingEnabled` gate also defaults false when absent.
+Sailing practice and mastery use the existing society craft fields. Enabled
+worlds may retain at most one terminal Ocean ground among three selected fishing
+grounds, with zero offshore capital/operation. No save-envelope change or
+automatic feature activation accompanies the [integration](SailingSubsistenceIntegration.md).
 
 `SaveCodec` serializes a committed turn boundary, including authoritative
 geography, ecology, ownership, infrastructure and retained history. Saving does
