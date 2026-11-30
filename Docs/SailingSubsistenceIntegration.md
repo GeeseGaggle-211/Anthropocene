@@ -4,6 +4,12 @@ This integration joins PR47 (`b3d265a`) to PR54 (`44eac41`) on
 `features/subsistence-sailing-integration`, stacked above PR54. PR54 remains
 published above PR53; neither source PR is merged into main by this work.
 
+The subsequent [food preservation implementation and audit](FoodPreservation.md)
+adds pottery-supported village discovery, doubled food capacity per pot and
+reduced fishing distance loss. Six further matched Archipelagos playthroughs
+keep Sailing on and isolate preservation; the historical Sailing-only results
+below remain separate.
+
 The completed [Archipelagos follow-up](SailingArchipelagosValidation.md) adds six
 matched native playthroughs: 56 active fishing villages per arm versus five on
 Continents, population −0.071%, resident fish +0.510%, and fish per Fisher-year

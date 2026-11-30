@@ -10,6 +10,10 @@ distance losses at full village pottery coverage, composing with Sailing.
 native harness enables it with `--preservation`. Discovery commits at Close;
 range, ecology and catch per Fisher ceilings are unchanged. Shared goods
 storage retains its physical volume and converts food through learned density.
+The six matched native Archipelagos playthroughs show natural acquisition in
+119 endpoint settlements, population −0.0152%, pot stock −23.4486% and stored
+food +0.6911%. All 78 engine suites and 42 final focused preservation assertions
+pass; Unity presentation remains unverified.
 
 ## Neolithic subsistence claims and techniques (November 2026)
 

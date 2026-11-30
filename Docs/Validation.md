@@ -1,5 +1,26 @@
 # Validation - September 25, 2026
 
+## Food preservation — 30 November 2026
+
+[Food preservation](FoodPreservation.md) passes all **78 registered headless
+suites**, including **39 new assertions**, plus six native 80-founder
+Archipelagos playthroughs over 2,000 years (1,020 turns). Sailing and growth-aware
+mobility stay enabled in both arms; only preservation differs. All runs pass
+invariants, occupancy/village spacing, zero rejected orders, pure census/Prepare
+and exact live/save continuation. The reducer verifies receipts, route limits,
+input/binary/final-save hashes and pre-mastery agreement. Disabled controls
+exactly reproduce preceding Sailing-on endpoints.
+
+Preservation emerges naturally around years 712–834 and is known by 119 endpoint
+settlements, including 13 fishing villages with pottery support. Population
+changes **−0.0152%**, fish **+0.0165%**, pot stock **−23.4486%**, and stored food
+**+0.6911%**. Villages/mobile camps remain 312/84; civic bands remain 215/3/94.
+No catch occurs beyond range three. These are descriptive results from three
+paired seeds. Both Release builds and contract/whitespace checks pass. Unity
+is unavailable on this host, so the inspector changes remain unverified there.
+The final focused extension passes **42 preservation assertions**, adding
+actual access-plan retention and immutable/current-stock preparation checks.
+
 ## Sailing on Archipelagos — 29 November 2026
 
 The [Archipelagos follow-up](SailingArchipelagosValidation.md) completes six

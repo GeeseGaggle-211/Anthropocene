@@ -65,6 +65,20 @@ internal static class FoodPreservationChecks
         Near(FishingEconomy.DistanceFactor(w,c,5),Math.Pow(.95,4),"preservation stacks with Sailing");
         Near(FishingEconomy.DistanceFactor(w,c,1),1,"no adjacent catch multiplier");
         Near(FishingEconomy.DistanceFactor(w,c,6),0,"no range extension");
+        for(int x=11;x<=12;x++)
+        {
+            var tile=w.Tiles[w.Map.At(x,8)];tile.Environment=EnvironmentKind.Shallows;tile.Terrain=Terrain.Shallows;
+            tile.ElevationLevel=0;tile.WaterBody=WaterKind.Saltwater;tile.Food=1000;tile.PotentialFood=2000;
+            for(int season=0;season<4;season++)tile.Seasons[season]=new SeasonData{MaxFood=1000,MaxPotentialFood=2000,BiomassRecoveryPerDay=.02f};
+        }
+        var access=FishingEconomy.BuildAccess(w,c,c.Tile,c.Population,w.Days,w.Config.TurnDays);
+        var distant=access.Candidates.Single(g=>g.TileId==w.Map.At(12,8));
+        Near(distant.DistanceFactor,.95,"access-plan ground uses preservation retention");
+        c.Inventory.Pots=0;
+        var frozen=FishingEconomy.PreparePlan(w,c,access,100,0,w.Config.TurnDays,false);
+        Near(frozen.Grounds.Single(g=>g.TileId==distant.TileId).DistanceFactor,.95,"prepared factors do not change after pot stock changes");
+        Near(FishingEconomy.BuildAccess(w,c,c.Tile,c.Population,w.Days,w.Config.TurnDays).Candidates.Single(g=>g.TileId==distant.TileId).DistanceFactor,.9,"new preparation reads lost pottery support");
+        c.Inventory.Pots=10;
         c.IsVillage=false;Near(FishingEconomy.DistanceFactor(w,c,2),.9,"mobile crews receive no village preservation logistics");c.IsVillage=true;
         double natural=NeolithicProduction.NaturalStorageCapacity(w,c,0);
         Near(NeolithicProduction.StorageCapacity(w,c,0),natural+1600,"food capacity doubles per pot");

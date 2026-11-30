@@ -1,5 +1,17 @@
 # Streaming save persistence
 
+## Additive preservation settings (November 2026)
+
+Optional `SimulationConfig.Preservation` stores the preservation calibration;
+absent settings remain null and keep previous behavior. Learned
+`FoodPreservation` and partial practice use the existing Society technology list
+and craft-experience dictionary, including daughter inheritance. No envelope,
+world/config or observation-schema version changes, generated ecology migration,
+new food pool or custom codec path are required. Focused checks cover partial
+practice, learned knowledge, disabled settings and exact saved continuation;
+native controls load the earlier Archipelagos starts unchanged. See
+[FoodPreservation.md](FoodPreservation.md).
+
 ## Additive subsistence state (November 2026)
 
 The existing save envelope also preserves optional `SimulationConfig.Subsistence`,

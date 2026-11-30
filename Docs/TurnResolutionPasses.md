@@ -50,6 +50,11 @@ coefficients. They do not create seasonal or annual world states.
 
 ## Rules protecting the pass order
 
+- [Food preservation](FoodPreservation.md) reads completed demographic receipts
+  and pottery stock at Close, after subsistence technology and before civic
+  Close. Its learned state enters subsequent preparation and storage; it does
+  not revise current-turn fishing claims or repeat the completed storage cutoff.
+
 - Trade ([Trade.md](Trade.md)) is agreed once, in preparation, from the committed
   boundary; nothing pending is saved. Food legs leave their giver into escrow after the
   economy intents and before dispatch, so provisions and the food ledger see the
