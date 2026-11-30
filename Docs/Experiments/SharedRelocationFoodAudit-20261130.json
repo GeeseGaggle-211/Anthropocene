@@ -1,0 +1,437 @@
+{
+  "savedExample": {
+    "Seed": 47,
+    "Turn": 173,
+    "camp": 1830,
+    "isolated": {
+      "Camp": 1830,
+      "Population": 454,
+      "HorizonYears": 6.894724633827929,
+      "FoodAvailable": 25426.04182860867,
+      "FoodNeed": 14680.673468847795,
+      "Nutrition": 1,
+      "ClothingAvailable": 318.8007008919709,
+      "ClothingNeed": 183.50841836059746,
+      "ClothingCoverage": 1,
+      "ShelterCapacity": 446.5313272969877,
+      "HousingCoverage": 0.9835491790682548,
+      "WaterCoverage": 1,
+      "QoL": 0.9276689541286706,
+      "MortalityRisk": 0.1429565485532237,
+      "PersonYears": 3387.561051240021,
+      "EndPopulation": 530.6449463740113,
+      "BirthRate": 0.045,
+      "MortalityRate": 0.022374593338781223,
+      "ExposureRate": 0.0034965110340601795,
+      "CrowdingRate": 0.014175200696267484,
+      "DiseaseRate": 0.004702881608453563,
+      "StarvationRate": 0,
+      "ExposureDeaths": 11.844644594213234,
+      "CrowdingDeaths": 48.019357772186154,
+      "DiseaseDeaths": 15.93129856539031,
+      "StarvationDeaths": 0,
+      "PlantFoodProduction": 21442.12397508628,
+      "AnimalFoodProduction": 0,
+      "AquaticFoodProduction": 0,
+      "RenewableFoodRatio": 1.460568142230409,
+      "RenewableFoodCoverage": 1,
+      "RenewableClothingCoverage": 1,
+      "Stability": 0.9835491790682548,
+      "HerdForageCoverage": 1,
+      "HerdWaterCoverage": 1,
+      "Confidence": 95
+    },
+    "corrected": {
+      "Camp": 1830,
+      "Population": 454,
+      "HorizonYears": 6.894724633827929,
+      "FoodAvailable": 3983.917853522389,
+      "FoodNeed": 14680.673468847795,
+      "Nutrition": 0.2713716003544533,
+      "ClothingAvailable": 37.84067206348291,
+      "ClothingNeed": 183.50841836059746,
+      "ClothingCoverage": 0.20620673646222207,
+      "ShelterCapacity": 447.8240881658304,
+      "HousingCoverage": 0.9863966699687894,
+      "WaterCoverage": 1,
+      "QoL": 0.15141082257109473,
+      "MortalityRisk": 0.2281086685953333,
+      "PersonYears": 2889.472699551304,
+      "EndPopulation": 381.2221047407746,
+      "BirthRate": 0.012211722015950395,
+      "MortalityRate": 0.03755211629833618,
+      "ExposureRate": 0.015083704061072132,
+      "CrowdingRate": 0.014175200696267485,
+      "DiseaseRate": 0.0047028816084535635,
+      "StarvationRate": 0.0035903299325430005,
+      "ExposureDeaths": 43.58395109257904,
+      "CrowdingDeaths": 40.958855422525524,
+      "DiseaseDeaths": 13.588848016848491,
+      "StarvationDeaths": 9.931678106870573,
+      "PlantFoodProduction": 0,
+      "AnimalFoodProduction": 0,
+      "AquaticFoodProduction": 0,
+      "RenewableFoodRatio": 0,
+      "RenewableFoodCoverage": 0,
+      "RenewableClothingCoverage": 0,
+      "Stability": 0,
+      "HerdForageCoverage": 1,
+      "HerdWaterCoverage": 1,
+      "Confidence": 95
+    }
+  },
+  "outcomesControl47": {
+    "Seed": 47,
+    "Turn": 173,
+    "arrivals": 271976,
+    "starvingArrivals": 2520,
+    "cohorts": 8912,
+    "starvingCohorts": 248,
+    "daughters": 178,
+    "starvingDaughters": 0
+  },
+  "outcomesFix47": {
+    "Seed": 47,
+    "Turn": 173,
+    "arrivals": 130902,
+    "starvingArrivals": 564,
+    "cohorts": 3644,
+    "starvingCohorts": 52,
+    "daughters": 100,
+    "starvingDaughters": 0
+  },
+  "timingBeforeCache": [
+    {
+      "enabled": false,
+      "repeat": 0,
+      "camps": 166,
+      "prepareSeconds": 1.5184305,
+      "resolveSeconds": 2.2930065,
+      "allocatedBytes": 427733464,
+      "ImmigrationMilliseconds": 627.4069,
+      "FissionMilliseconds": 134.7643,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 1,
+      "camps": 166,
+      "prepareSeconds": 2.7747253,
+      "resolveSeconds": 2.1738627,
+      "allocatedBytes": 427514416,
+      "ImmigrationMilliseconds": 258.6727,
+      "FissionMilliseconds": 82.4952,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 2,
+      "camps": 166,
+      "prepareSeconds": 0.7528842,
+      "resolveSeconds": 0.8472445,
+      "allocatedBytes": 427493544,
+      "ImmigrationMilliseconds": 234.8378,
+      "FissionMilliseconds": 104.7254,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 3,
+      "camps": 166,
+      "prepareSeconds": 0.5608583,
+      "resolveSeconds": 0.7152163,
+      "allocatedBytes": 427491168,
+      "ImmigrationMilliseconds": 226.3479,
+      "FissionMilliseconds": 60.4365,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": true,
+      "repeat": 0,
+      "camps": 166,
+      "prepareSeconds": 0.5390934,
+      "resolveSeconds": 1.5985111,
+      "allocatedBytes": 913359296,
+      "ImmigrationMilliseconds": 1018.8644,
+      "FissionMilliseconds": 227.9383,
+      "SocialForecasts": 3887,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 5595
+    },
+    {
+      "enabled": true,
+      "repeat": 1,
+      "camps": 166,
+      "prepareSeconds": 0.5232108,
+      "resolveSeconds": 1.4473253,
+      "allocatedBytes": 913358352,
+      "ImmigrationMilliseconds": 974.574,
+      "FissionMilliseconds": 180.3915,
+      "SocialForecasts": 3887,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 5595
+    },
+    {
+      "enabled": true,
+      "repeat": 2,
+      "camps": 166,
+      "prepareSeconds": 0.5988565,
+      "resolveSeconds": 1.5517338999999999,
+      "allocatedBytes": 913358016,
+      "ImmigrationMilliseconds": 1025.9973,
+      "FissionMilliseconds": 201.8074,
+      "SocialForecasts": 3887,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 5595
+    },
+    {
+      "enabled": true,
+      "repeat": 3,
+      "camps": 166,
+      "prepareSeconds": 0.7859079,
+      "resolveSeconds": 1.8954297,
+      "allocatedBytes": 913358016,
+      "ImmigrationMilliseconds": 1306.615,
+      "FissionMilliseconds": 241.4325,
+      "SocialForecasts": 3887,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 5595
+    }
+  ],
+  "timingFinal": [
+    {
+      "enabled": false,
+      "repeat": 0,
+      "camps": 166,
+      "prepareSeconds": 1.5485397,
+      "resolveSeconds": 2.0117152,
+      "allocatedBytes": 427733552,
+      "ImmigrationMilliseconds": 539.8401,
+      "FissionMilliseconds": 134.3468,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 1,
+      "camps": 166,
+      "prepareSeconds": 0.6241223,
+      "resolveSeconds": 0.8111717999999999,
+      "allocatedBytes": 427530824,
+      "ImmigrationMilliseconds": 276.9625,
+      "FissionMilliseconds": 86.5443,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 2,
+      "camps": 166,
+      "prepareSeconds": 0.5563916,
+      "resolveSeconds": 0.6220064000000001,
+      "allocatedBytes": 427493056,
+      "ImmigrationMilliseconds": 185.0585,
+      "FissionMilliseconds": 62.1909,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": false,
+      "repeat": 3,
+      "camps": 166,
+      "prepareSeconds": 0.5416973,
+      "resolveSeconds": 0.6058893999999999,
+      "allocatedBytes": 427491256,
+      "ImmigrationMilliseconds": 195.4438,
+      "FissionMilliseconds": 62.9391,
+      "SocialForecasts": 1221,
+      "SocialForecastCacheBuilds": 223,
+      "SocialForecastCacheHits": 3374
+    },
+    {
+      "enabled": true,
+      "repeat": 0,
+      "camps": 166,
+      "prepareSeconds": 0.5156799,
+      "resolveSeconds": 1.0967369000000002,
+      "allocatedBytes": 684526200,
+      "ImmigrationMilliseconds": 578.8201,
+      "FissionMilliseconds": 188.5386,
+      "SocialForecasts": 2316,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 3108
+    },
+    {
+      "enabled": true,
+      "repeat": 1,
+      "camps": 166,
+      "prepareSeconds": 0.5945167,
+      "resolveSeconds": 1.3659974,
+      "allocatedBytes": 684525256,
+      "ImmigrationMilliseconds": 643.6493,
+      "FissionMilliseconds": 331.4724,
+      "SocialForecasts": 2316,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 3108
+    },
+    {
+      "enabled": true,
+      "repeat": 2,
+      "camps": 166,
+      "prepareSeconds": 0.5240625,
+      "resolveSeconds": 1.0976148000000001,
+      "allocatedBytes": 684525256,
+      "ImmigrationMilliseconds": 611.5659,
+      "FissionMilliseconds": 185.6611,
+      "SocialForecasts": 2316,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 3108
+    },
+    {
+      "enabled": true,
+      "repeat": 3,
+      "camps": 166,
+      "prepareSeconds": 0.5313801,
+      "resolveSeconds": 1.1315525,
+      "allocatedBytes": 684525256,
+      "ImmigrationMilliseconds": 623.8142,
+      "FissionMilliseconds": 196.3317,
+      "SocialForecasts": 2316,
+      "SocialForecastCacheBuilds": 351,
+      "SocialForecastCacheHits": 3108
+    }
+  ],
+  "nativeFrozenManifest": {
+    "seeds": [
+      47
+    ],
+    "arms": [
+      "full"
+    ],
+    "years": 2000,
+    "revision": "revised",
+    "startFile": null,
+    "freshTribes": 80,
+    "policyTechniques": false,
+    "kilns": "1",
+    "weirs": "1",
+    "sharedFood": "1",
+    "growthAwareMobility": false,
+    "createdUtc": "2026-11-29T23:56:44.0137084Z",
+    "binarySha256": "c7508aa968d4125a686cdbc68bff794e74fa54134a1a5c2bd48e5739445840ef",
+    "method": "Native turn-one Standard 1024x512 Continents with 80 independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled."
+  },
+  "parityFrozenManifest": {
+    "seeds": [
+      11
+    ],
+    "arms": [
+      "full"
+    ],
+    "years": 1,
+    "revision": "revised",
+    "startFile": "TestResults/SharedRelocationFood/fix-11-1729/seed-11-full-final.anthro",
+    "freshTribes": 0,
+    "policyTechniques": false,
+    "kilns": "1",
+    "weirs": "1",
+    "sharedFood": "1",
+    "growthAwareMobility": false,
+    "createdUtc": "2026-11-30T00:03:52.7519484Z",
+    "binarySha256": "c7508aa968d4125a686cdbc68bff794e74fa54134a1a5c2bd48e5739445840ef",
+    "method": "Native saved-encounter continuation; no grants. Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."
+  },
+  "parityFinalManifest": {
+    "seeds": [
+      11
+    ],
+    "arms": [
+      "full"
+    ],
+    "years": 1,
+    "revision": "revised",
+    "startFile": "TestResults/SharedRelocationFood/fix-11-1729/seed-11-full-final.anthro",
+    "freshTribes": 0,
+    "policyTechniques": false,
+    "kilns": "1",
+    "weirs": "1",
+    "sharedFood": "1",
+    "growthAwareMobility": false,
+    "createdUtc": "2026-11-30T00:08:16.4210145Z",
+    "binarySha256": "367ca189ef54516c7bf9fcd9ea70ab692823d31e46ef6108ee0c4a31f7cd31a9",
+    "method": "Native saved-encounter continuation; no grants. Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."
+  },
+  "parity": {
+    "finalSha256": {
+      "frozen": "0619f7ee6967ef1397fe3ae4fb939e77165592f909d5e74a1ab7c633158b9736",
+      "final": "0619f7ee6967ef1397fe3ae4fb939e77165592f909d5e74a1ab7c633158b9736",
+      "equal": true
+    },
+    "liveNextFingerprint": {
+      "frozen": "053174DED8CD5052E40DD4E0EA806DB141561CAD3AC224C67BBF68C972F61540",
+      "final": "053174DED8CD5052E40DD4E0EA806DB141561CAD3AC224C67BBF68C972F61540",
+      "equal": true
+    }
+  },
+  "scale": [
+    {
+      "camps": 80,
+      "tiles": 1280,
+      "years": 20,
+      "seconds": 0.0113252,
+      "allocatedBytes": 1755432,
+      "food": 544000
+    },
+    {
+      "camps": 80,
+      "tiles": 1280,
+      "years": 100,
+      "seconds": 0.0107357,
+      "allocatedBytes": 1755432,
+      "food": 544000
+    },
+    {
+      "camps": 320,
+      "tiles": 5120,
+      "years": 20,
+      "seconds": 0.0443734,
+      "allocatedBytes": 7142448,
+      "food": 2208000
+    },
+    {
+      "camps": 320,
+      "tiles": 5120,
+      "years": 100,
+      "seconds": 0.0401614,
+      "allocatedBytes": 7142448,
+      "food": 2208000
+    },
+    {
+      "camps": 1280,
+      "tiles": 20480,
+      "years": 20,
+      "seconds": 0.2097317,
+      "allocatedBytes": 28718456,
+      "food": 8896000
+    },
+    {
+      "camps": 1280,
+      "tiles": 20480,
+      "years": 100,
+      "seconds": 0.2763264,
+      "allocatedBytes": 28722104,
+      "food": 8896000
+    }
+  ]
+}

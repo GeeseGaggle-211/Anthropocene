@@ -352,6 +352,7 @@ namespace Anthropocene.Simulation
                     ? new SocialRelocationForecastCache(w, w.Camps) : null);
                 index = new Lazy<PlanningIndex>(() => new PlanningIndex(w), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             }
+            public void ClearSources(){sourceProjections.Clear();}
             public SocialServiceForecast Baseline(Camp camp) => Forecasts.Baseline(camp);
             public SourceProjection Source(Camp parent, int daughter)
             {
@@ -541,7 +542,25 @@ namespace Anthropocene.Simulation
                     demographics = new Dictionary<int, DemographicReport>();
                     foreach (var d in record.Demographics) demographics[d.Camp] = d;
                 }
+                if(!legacyDecision&&w.Config.SharedRelocationFoodEnabled&&committed.Any(t=>w.Map.Distance(t,e.Tile)<=2*w.Config.GatherRadius||w.Map.Distance(t,e.Camp.Tile)<=2*w.Config.GatherRadius))
+                {
+                    e.Desirability=Desirability(context,e.Camp,e.Tile,e.Daughter,RegimeOf(w,e.Camp),new Dictionary<int,double>(),e,out _,out var checkedCapacity);
+                    var checkedDecision=RelocationAt(context,e.Camp,e.Tile,e.Daughter,checkedCapacity,out var checkedWorkforce);
+                    if(!checkedDecision.Accepted)
+                    {
+                        metrics.FissionDropped++;
+                        if(diag!=null)diag.Stage="dropped-shared-food";
+                        continue;
+                    }
+                    e.Decision=checkedDecision;e.Workforce=checkedWorkforce;
+                    UpdateDecision(e,checkedDecision,EffectiveMoverThreshold(w,e.Camp));
+                }
                 Found(w, e, record, knowledge, demographics);
+                if(!legacyDecision&&w.Config.SharedRelocationFoodEnabled)
+                {
+                    context.Forecasts.RefreshCompetition(w.Camps.Last());
+                    context.ClearSources();
+                }
                 committed.Add(e.Tile); metrics.FissionCommits++;
                 if (e.Decision != null) metrics.SocialMatchedOpportunities += e.Decision.Opportunity.Matched;
                 if (e.Trigger == FissionTrigger.Distress) { metrics.FissionDistressCommits++; metrics.FissionDistressDaughters += e.Daughter; } else metrics.FissionCrowdingCommits++;
@@ -560,6 +579,17 @@ namespace Anthropocene.Simulation
             var daughterState = context.Forecasts.Daughter(parent, daughter, tile, daughterInventory,
                 workforce.Movers, parent.PlantFood * fraction, parent.AnimalFood * fraction,
                 parent.AquaticFood * fraction, siteCapacity);
+            var sourceForecast=source.Forecast;
+            if(cfg.SharedRelocationFoodEnabled)
+            {
+                var retained=SocialRelocationForecastCache.Existing(parent,residents-daughter,
+                    parent.PlantFood*(1-fraction),parent.AnimalFood*(1-fraction),parent.AquaticFood*(1-fraction),
+                    workforce.Stayers,SocialRelocationForecastCache.RemainingInventory(parent.Inventory,fraction),
+                    densityPopulationOffset:context.Forecasts.DensityOffset(parent),managedAnimalFraction:1-fraction);
+                retained.AdditionalCompetitor=daughterState.View;
+                daughterState.CompetingView=id=>id==parent.Id?retained.View:null;
+                sourceForecast=context.Forecasts.Forecast(retained);
+            }
             var request = new EmploymentOpportunityRequest(parent.Id, daughterState.View.Id, daughter,
                 SocialRelocationDestination.NewDaughter, workforce.MoverComposition);
             var opportunity = EmploymentOpportunityMatcher.Match(context.Opportunities, request);
@@ -567,7 +597,7 @@ namespace Anthropocene.Simulation
             var policy = new SocialRelocationPolicy(EffectiveMoverThreshold(w, parent), 0,
                 cfg.FissionDaughterMargin, cfg.FissionDaughterMargin);
             return SocialRelocationEvaluator.Evaluate(SocialRelocationDestination.NewDaughter,
-                context.Baseline(parent), source.Forecast,
+                context.Baseline(parent), sourceForecast,
                 SocialServiceForecast.Empty(daughterState.View.Id, cfg.TurnDays / cfg.DaysPerYear),
                 daughterAfter, policy, opportunity);
         }
@@ -863,6 +893,14 @@ namespace Anthropocene.Simulation
             e.Daughter = chosenSize > 0 ? chosenSize : size;
             if (chosenSize > 0) e.Desirability = chosenCoverage;
             e.Trigger = distressLegal ? FissionTrigger.Distress : FissionTrigger.Crowding;
+            UpdateDecision(e, chosenDecision, threshold);
+            e.Workforce = chosenWorkforce;
+            e.Propose = chosenDecision.Accepted;
+            return e;
+        }
+
+        private static void UpdateDecision(Evaluation e, SocialRelocationEvaluation chosenDecision, double threshold)
+        {
             e.Gain = chosenDecision.SourceUtilityChange; e.DaughterGain = chosenDecision.MoverUtilityChange;
             e.DaughterQoL = chosenDecision.DestinationAfter.QoL;
             e.Push = Push(chosenDecision.MoverUtilityChange, threshold); e.Score = e.Push * e.Desirability;
@@ -880,9 +918,6 @@ namespace Anthropocene.Simulation
             e.BelowThreshold = !chosenDecision.MoverPass || !chosenDecision.AggregatePass;
             e.PhysicalDaughterNegativeNet = chosenDecision.DestinationAfter.BirthRate
                 - chosenDecision.DestinationAfter.MortalityRate < 0;
-            e.Workforce = chosenWorkforce;
-            e.Propose = chosenDecision.Accepted;
-            return e;
         }
 
         // Tiles the Society can know. Paleolithic: current vision only. After the first breakthrough: current vision plus explored tiles.

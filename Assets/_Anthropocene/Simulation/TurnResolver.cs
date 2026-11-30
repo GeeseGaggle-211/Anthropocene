@@ -214,12 +214,21 @@ namespace Anthropocene.Simulation
                 && (w.Config.ImmigrationEnabled || w.Config.FissionEnabled)
                 ? new SocialRelocationForecastCache(w, w.Camps) : null;
             HashSet<int> mobile; using (PhaseProfile.Scope("Immigration")) mobile = Immigration.Resolve(w, record, execution, LastMetrics, null, socialForecasts);
+            var immigrationForecasts=socialForecasts;
+            if(w.Config.SharedRelocationFoodEnabled&&socialForecasts!=null)
+                socialForecasts=new SocialRelocationForecastCache(w,w.Camps);
             using (PhaseProfile.Scope("Fission")) Fission.Resolve(w, record, execution, LastMetrics, mobile, null, socialForecasts);
             if (socialForecasts != null)
             {
                 LastMetrics.SocialForecasts = socialForecasts.Forecasts;
                 LastMetrics.SocialForecastCacheBuilds = socialForecasts.Builds;
                 LastMetrics.SocialForecastCacheHits = socialForecasts.CacheHits;
+                if(!ReferenceEquals(immigrationForecasts,socialForecasts)&&immigrationForecasts!=null)
+                {
+                    LastMetrics.SocialForecasts+=immigrationForecasts.Forecasts;
+                    LastMetrics.SocialForecastCacheBuilds+=immigrationForecasts.Builds;
+                    LastMetrics.SocialForecastCacheHits+=immigrationForecasts.CacheHits;
+                }
             }
             IrrigationEconomy.ReconcileOwnership(w);
             WelfareDiagnostics.Capture(w, record);

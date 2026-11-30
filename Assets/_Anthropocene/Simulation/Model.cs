@@ -31,6 +31,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public SubsistenceSettings Subsistence;
         [System.Runtime.Serialization.OptionalField] public KilnSettings Kilns;
         [System.Runtime.Serialization.OptionalField] public WeirSettings Weirs;
+        [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()

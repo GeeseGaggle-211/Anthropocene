@@ -15,7 +15,7 @@ internal static class SubsistencePlaythrough
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static void Add(Dictionary<string, double> values, string key, double value)
         => values[key] = values.TryGetValue(key, out double prior) ? prior + value : value;
-    private static PreparedTurn Prepare(WorldState w, string arm)
+    internal static PreparedTurn Prepare(WorldState w, string arm)
     {
         var ai = AiPlanning.Decide(w);
         var orders = ai.Orders.ToDictionary(p => p.Key, p => p.Value.ToList());
@@ -93,7 +93,7 @@ internal static class SubsistencePlaythrough
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
         config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
         config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
-        config.Kilns=null;config.Weirs=null;
+        config.Kilns=null;config.Weirs=null;config.SharedRelocationFoodEnabled=false;
         config.Validate();
         Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
         var timer=Stopwatch.StartNew();var w=new WorldGenerator().Generate(seed,config);
@@ -123,7 +123,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),weirs=Arg("--weirs","0"),growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),weirs=Arg("--weirs","0"),sharedFood=Arg("--shared-food","0"),growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -135,6 +135,7 @@ internal static class SubsistencePlaythrough
                 var profile=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
                 w.Config.Kilns=Arg("--kilns","0")=="1" ? profile.Kilns ?? new KilnSettings() : null;
                 w.Config.Weirs=Arg("--weirs","0")=="1" ? profile.Weirs ?? new WeirSettings() : null;
+                w.Config.SharedRelocationFoodEnabled=Arg("--shared-food","0")=="1";
                 w.Config.Civic=profile.Civic; w.Config.Civic.StratificationFeedbackStrength=.2; w.Config.Civic.CooperativeInstitutionsEnabled=true;
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";

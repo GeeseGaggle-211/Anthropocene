@@ -156,6 +156,27 @@ namespace Anthropocene.Simulation
             public readonly SocialRelocationForecastCache Forecasts;
             public readonly IEmploymentOpportunityProvider Opportunities;
             private readonly Dictionary<long, SourceProjection> sourceProjections = new Dictionary<long, SourceProjection>();
+            private readonly Dictionary<long,PairBaseline> pairs=new Dictionary<long,PairBaseline>();
+            internal sealed class PairBaseline
+            {
+                internal SocialSettlementState SourceState,DestinationState;
+                internal Lazy<SocialServiceForecast> Source,Destination;
+            }
+            public PairBaseline SharedBaseline(Camp source,Camp destination)
+            {
+                long key=((long)source.Id<<32)^(uint)destination.Id;
+                lock(pairs)
+                {
+                    if(pairs.TryGetValue(key,out var found))return found;
+                    var a=SocialRelocationForecastCache.Existing(source,source.Population,source.PlantFood,source.AnimalFood,source.AquaticFood,source.Workforce,densityPopulationOffset:Forecasts.DensityOffset(source));
+                    var b=SocialRelocationForecastCache.Existing(destination,destination.Population,destination.PlantFood,destination.AnimalFood,destination.AquaticFood,destination.Workforce,densityPopulationOffset:Forecasts.DensityOffset(destination));
+                    a.CompetingView=id=>id==destination.Id?b.View:null;
+                    b.CompetingView=id=>id==source.Id?a.View:null;
+                    return pairs[key]=new PairBaseline{SourceState=a,DestinationState=b,
+                        Source=new Lazy<SocialServiceForecast>(()=>Forecasts.Forecast(a)),
+                        Destination=new Lazy<SocialServiceForecast>(()=>Forecasts.Forecast(b))};
+                }
+            }
             private readonly Lazy<PlanningIndex> index;
             public PlanningIndex Index => index.Value;
             public Context(WorldState w, IEmploymentOpportunityProvider opportunities, SocialRelocationForecastCache forecasts)
@@ -182,7 +203,7 @@ namespace Anthropocene.Simulation
                     return sourceProjections[key] = new SourceProjection
                     {
                         Workforce = transfer,
-                        Forecast = Forecasts.Forecast(state)
+                        Forecast = World.Config.SharedRelocationFoodEnabled?null:Forecasts.Forecast(state)
                     };
                 }
             }
@@ -253,7 +274,7 @@ namespace Anthropocene.Simulation
             transfer = sourceProjection.Workforce;
             double fraction = residents > 0 ? movers / (double)residents : 0;
             var sourceAfter = sourceProjection.Forecast;
-            var sourceNoMove = context.Baseline(source);
+            var sourceNoMove = cfg.SharedRelocationFoodEnabled?null:context.Baseline(source);
 
             int destinationBeforePopulation = destination.Population + pendingPopulation;
             var destinationWorkers = WorkforceTransfer.Copy(destination.Workforce);
@@ -271,6 +292,31 @@ namespace Anthropocene.Simulation
                 destination.AnimalFood + pendingAnimal + source.AnimalFood * fraction,
                 destination.AquaticFood + pendingAquatic + source.AquaticFood * fraction,
                 destinationAfterWorkers, null, deficit, context.Forecasts.DensityOffset(destination));
+            SocialSettlementState sharedBefore = null;
+            Context.PairBaseline sharedPair = null;
+            if(cfg.SharedRelocationFoodEnabled)
+            {
+                var beforeSource=SocialRelocationForecastCache.Existing(source,residents,source.PlantFood,source.AnimalFood,source.AquaticFood,source.Workforce,
+                    densityPopulationOffset:context.Forecasts.DensityOffset(source));
+                var afterSource=SocialRelocationForecastCache.Existing(source,residents-movers,source.PlantFood*(1-fraction),source.AnimalFood*(1-fraction),source.AquaticFood*(1-fraction),transfer.Stayers,
+                    densityPopulationOffset:context.Forecasts.DensityOffset(source));
+                double beforeDeficit=destinationBeforePopulation>0?(destination.FoodDeficitYears*destination.Population+pendingDeficitExposure)/destinationBeforePopulation:0;
+                sharedBefore=SocialRelocationForecastCache.Existing(destination,destinationBeforePopulation,
+                    destination.PlantFood+pendingPlant,destination.AnimalFood+pendingAnimal,destination.AquaticFood+pendingAquatic,
+                    destinationWorkers,null,beforeDeficit,context.Forecasts.DensityOffset(destination));
+                beforeSource.CompetingView=id=>id==destination.Id?sharedBefore.View:null;
+                sharedBefore.CompetingView=id=>id==source.Id?beforeSource.View:null;
+                afterSource.CompetingView=id=>id==destination.Id?destinationState.View:null;
+                destinationState.CompetingView=id=>id==source.Id?afterSource.View:null;
+                if(pendingPopulation==0&&(pendingOpportunity==null||pendingOpportunity.Matched==0))
+                {
+                    sharedPair=context.SharedBaseline(source,destination);
+                    sharedBefore=sharedPair.DestinationState;
+                    sourceNoMove=sharedPair.Source.Value;
+                }
+                else sourceNoMove=context.Forecasts.Forecast(beforeSource);
+                sourceAfter=context.Forecasts.Forecast(afterSource);
+            }
             var request = new EmploymentOpportunityRequest(source.Id, destination.Id, movers,
                 SocialRelocationDestination.ExistingSettlement, transfer.MoverComposition, pendingReservations);
             var opportunity = EmploymentOpportunityMatcher.Match(context.Opportunities, request);
@@ -299,7 +345,9 @@ namespace Anthropocene.Simulation
                 ? (destination.FoodDeficitYears * destination.Population + pendingDeficitExposure)
                     / destinationBeforePopulation : 0;
             SocialServiceForecast destinationBefore;
-            if (pendingPopulation == 0 && (pendingOpportunity == null || pendingOpportunity.Matched == 0))
+            if(sharedPair!=null)destinationBefore=sharedPair.Destination.Value;
+            else if(sharedBefore!=null)destinationBefore=context.Forecasts.Forecast(sharedBefore,pendingOpportunity);
+            else if (pendingPopulation == 0 && (pendingOpportunity == null || pendingOpportunity.Matched == 0))
                 destinationBefore = context.Baseline(destination);
             else
             {
@@ -457,6 +505,19 @@ namespace Anthropocene.Simulation
                 if (excluded != null && bucket.MarginalForecasts.TryGetValue(excluded, out var cached))
                     return cached;
 
+                var state=State(camp,excluded,out var opportunity);
+                if(context.World.Config.SharedRelocationFoodEnabled)
+                    state.CompetingView=id=>camps.TryGetValue(id,out var neighbor)?State(neighbor.Camp,excluded,out _).View:null;
+                var forecast = context.Forecasts.Forecast(state, opportunity);
+                metrics.SocialJointEndpointBuilds++;
+                if (excluded == null) bucket.FinalForecast = forecast;
+                else bucket.MarginalForecasts[excluded] = forecast;
+                return forecast;
+            }
+
+            private SocialSettlementState State(Camp camp,Intent excluded,out EmploymentOpportunityMatch opportunity)
+            {
+                var bucket=camps[camp.Id];
                 var outgoing = ReferenceEquals(bucket.Outgoing, excluded) ? null : bucket.Outgoing;
                 int population = camp.Population;
                 double plant = camp.PlantFood, animal = camp.AnimalFood, aquatic = camp.AquaticFood;
@@ -481,7 +542,7 @@ namespace Anthropocene.Simulation
                 double incomingAquatic = bucket.IncomingAquatic;
                 double incomingDeficit = bucket.IncomingDeficitExposure;
                 var incomingWorkforce = bucket.IncomingWorkforce;
-                var opportunity = bucket.IncomingOpportunity;
+                opportunity = bucket.IncomingOpportunity;
                 if (excludesIncoming)
                 {
                     double fraction = excluded.Accepted / (double)excluded.Residents;
@@ -499,13 +560,8 @@ namespace Anthropocene.Simulation
                     workforce = WorkforceTransfer.Merge(workforce, incomingWorkforce, population);
                 deficitExposure += incomingDeficit;
                 double deficit = population > 0 ? deficitExposure / population : 0;
-                var state = SocialRelocationForecastCache.Existing(camp, population, plant, animal, aquatic,
+                return SocialRelocationForecastCache.Existing(camp, population, plant, animal, aquatic,
                     workforce, null, deficit, context.Forecasts.DensityOffset(camp));
-                var forecast = context.Forecasts.Forecast(state, opportunity);
-                metrics.SocialJointEndpointBuilds++;
-                if (excluded == null) bucket.FinalForecast = forecast;
-                else bucket.MarginalForecasts[excluded] = forecast;
-                return forecast;
             }
 
             public SocialRelocationEvaluation Decide(Intent intent)
@@ -532,6 +588,11 @@ namespace Anthropocene.Simulation
                     affected.Add(source.Camp.Id); affected.Add(destination.Camp.Id);
                     rematch.Add(destination.Camp.Id);
                 }
+                if(context.World.Config.SharedRelocationFoodEnabled)
+                    foreach(int changed in affected.ToArray())
+                        foreach(int tile in context.World.Map.Radius(camps[changed].Camp.Tile,2*context.World.Config.GatherRadius))
+                            if(context.CampsByTile.TryGetValue(tile,out var neighbors))
+                                foreach(var neighbor in neighbors)if(camps.ContainsKey(neighbor.Id))affected.Add(neighbor.Id);
                 foreach (int id in rematch.OrderBy(i => i)) Rematch(camps[id]);
                 foreach (int id in affected)
                     if (!rematch.Contains(id)) camps[id].Invalidate();

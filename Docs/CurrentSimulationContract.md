@@ -170,13 +170,19 @@ receiver incumbents and population-weighted experienced welfare. There is no
 instantaneous net-growth veto. The neutral future-employment provider has zero
 weight and creates no world state, reward or observation field.
 
+Shared terrestrial-food relocation forecasts are enabled in the annual-land-food
+and civic opening profiles. Absent saved `SharedRelocationFoodEnabled` remains
+false. The pure local shared-stock bound, uncertainty policy, joint revalidation
+and validation are described in [SharedRelocationFood.md](SharedRelocationFood.md).
+
 QoL itself is unchanged and remains the experienced-welfare/economic/RL signal.
 It does not determine births or deaths. Close-phase transfers conserve typed food,
 workforce, demographic ledgers, histories, portable goods and herds; receiving
 population enters the real economy and physical demography on the following turn.
 Final immigration revalidation indexes population, provisions, workforce and
 opportunities by endpoint, caches marginal forecasts and retries only flows
-incident to a rejected batch. Physical-v1 fission's pre-site bound uses an exact
+incident to a rejected batch (including overlapping food catchments when the
+shared-food check is enabled). Physical-v1 fission's pre-site bound uses an exact
 source envelope plus an optimistic full-service daughter; it does not read
 historical coverage, and `FissionSearchFraction` only lowers that valid upper-
 bound request threshold.

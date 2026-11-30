@@ -108,3 +108,9 @@ dotnet Tools/CivicGovernanceSweep/bin/Release/net8.0/Anthropocene.CivicGovernanc
 python Tools/CivicGovernanceSweep/SummarizeKilnStarvation.py TestResults/KilnStarvation \
   Docs/Experiments/KilnStarvation-20261129.json
 ```
+
+The subsequent fix and matched 80-founder results are now recorded in
+[SharedRelocationFoodPlaythroughs.md](SharedRelocationFoodPlaythroughs.md).
+It corrects the optimistic terrestrial-food relocation forecast, while retaining
+physical harvesting and mortality. The report includes the lower-starvation /
+lower-population tradeoff and the conservative treatment of unknown rival labor.

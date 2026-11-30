@@ -1338,7 +1338,7 @@ internal static class FissionChecks
     }
 
     // Six Neolithic camps under constant maximal pressure so fission, dropped conflicts and chains occur over several turns.
-    private static WorldState Busy(bool crowded = true)
+    internal static WorldState Busy(bool crowded = true)
     {
         var w = crowded ? World(true, new[] { 3, 3 }, new[] { 9, 3 }, new[] { 15, 3 }, new[] { 3, 10 }, new[] { 9, 10 }, new[] { 15, 10 }) : World(48, 32, true, new[] { 6, 6 }, new[] { 30, 6 }, new[] { 18, 22 });
         Pressure(w, 0); w.Config.AnnualHumanGrowthRate = 0; w.Turn = 1; w.Days = 0; foreach (var t in w.Tiles) t.LastEcologyUpdateDays = 0;
