@@ -442,6 +442,10 @@ namespace Anthropocene.Simulation
     internal sealed class SocialSettlementState
     {
         internal Camp Origin, View;
+        internal Func<int,Camp> CompetingView;
+        internal Camp AdditionalCompetitor;
+        internal EmploymentOpportunityMatch SharedFoodOpportunity;
+        internal double? SharedPlant;
         internal double DeficitYears, WaterCoverage, DensityPopulationOffset;
         internal double ManagedAnimalFraction = 1;
         internal bool NewSite;
@@ -464,6 +468,7 @@ namespace Anthropocene.Simulation
         private static readonly FieldInfo[] InventoryFields = typeof(CampInventory).GetFields()
             .Where(f => f.FieldType == typeof(double)).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
         private readonly WorldState world;
+        private readonly SharedRelocationFood sharedFood;
         private readonly Dictionary<int, Lazy<Capacity>> capacity = new Dictionary<int, Lazy<Capacity>>();
         private readonly Dictionary<int, Lazy<SocialServiceForecast>> baseline = new Dictionary<int, Lazy<SocialServiceForecast>>();
         private readonly Dictionary<(int Parent, int Tile, int Population, long LandBits, long AquaticBits,
@@ -479,6 +484,7 @@ namespace Anthropocene.Simulation
         internal SocialRelocationForecastCache(WorldState world, IEnumerable<Camp> camps)
         {
             this.world = world;
+            sharedFood=world.Config.SharedRelocationFoodEnabled?new SharedRelocationFood(world):null;
             densityOffsets = world.Hunters.GroupBy(h => h.SourceCamp)
                 .ToDictionary(g => g.Key, g => g.Sum(h => Math.Max(0, h.Population)));
             // Capacity and baseline entries are installed on first use.  Most
@@ -487,6 +493,13 @@ namespace Anthropocene.Simulation
             // camp made the close pass scale with every settlement even when no
             // physical counterfactual was requested.
             _ = camps;
+        }
+
+        internal void RefreshCompetition(Camp added)
+        {
+            sharedFood?.Add(added);
+            // Canonical Close only: no parallel forecast can still be running.
+            capacity.Clear();baseline.Clear();newSiteCapacity.Clear();
         }
 
         private Capacity Build(Camp camp)
@@ -788,6 +801,15 @@ namespace Anthropocene.Simulation
                 double herdFulfilment = reservedHerders > 0 ? Math.Min(1, herders / reservedHerders)
                     : cap.Husbandry ? (herders > 0 ? 1 : 0) : 1;
                 animalProduction = cap.ManagedAnimalFood * state.ManagedAnimalFraction * herdFulfilment;
+            }
+            if(sharedFood!=null)
+            {
+                if(!state.SharedPlant.HasValue||!ReferenceEquals(state.SharedFoodOpportunity,opportunity))
+                {
+                    state.SharedPlant=sharedFood.Plant(c,state.Origin,state.CompetingView,state.AdditionalCompetitor);
+                    state.SharedFoodOpportunity=opportunity;
+                }
+                plantProduction=Math.Min(plantProduction,state.SharedPlant.Value);
             }
             plantProduction = Math.Max(0, plantProduction) + opportunity.Food;
             double production = plantProduction + animalProduction + aquaticProduction;

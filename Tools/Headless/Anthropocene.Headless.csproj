@@ -13,6 +13,7 @@
     <Compile Include="SubsistenceChecks.cs" />
     <Compile Include="KilnChecks.cs" />
     <Compile Include="WeirChecks.cs" />
+    <Compile Include="SharedRelocationFoodChecks.cs" />
     <Compile Include="AnnualLandFoodChecks.cs" />
     <Compile Include="SaveCodecChecks.cs" />
     <Compile Include="ParallelChecks.cs" />

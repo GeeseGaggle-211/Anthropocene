@@ -38,7 +38,7 @@ internal static class SocialRelocationChecks
             population * years, 0, 0, 1, 1, 1, 1, 1, 1,
             SocialForecastConfidence.LocalPhysicalCapacity | SocialForecastConfidence.WorkforceBound);
 
-    private static WorldState World(int camps)
+    internal static WorldState World(int camps)
     {
         var cfg = SimulationConfig.Small(camps);
         cfg.DemographicModel = DemographicModel.PhysicalMortalityV1;
@@ -72,7 +72,7 @@ internal static class SocialRelocationChecks
         return w;
     }
 
-    private static TurnRecord ResolveImmigration(WorldState w, IEmploymentOpportunityProvider provider = null)
+    internal static TurnRecord ResolveImmigration(WorldState w, IEmploymentOpportunityProvider provider = null)
     {
         var record = new TurnRecord { Turn = w.Turn };
         foreach (var c in w.Camps) record.Demographics.Add(new DemographicReport
@@ -87,7 +87,7 @@ internal static class SocialRelocationChecks
         CommonEquation(); OpportunityContract(); SustainableForecast(); FiniteServiceEnvelope();
         SharedDensity(); FiniteMaterialEnvelope(); DaughterFoodEnvelope(); DaughterCapacityOrder();
         HerdCapacitySplit(); OpportunityLaborClosure(); NeutralParity();
-        NonmonotoneSizing(); ReservationRevalidation(); PendingBaselineRevalidation();
+        NonmonotoneSizing(); ReservationRevalidation(); PendingBaselineRevalidation(); PendingBaselineRevalidation(true);
         WorkforceAccounting(); PersistenceSurface(); CounterfactualViewMitigationAndBounds();
         Console.WriteLine("PASS: " + checks + " social relocation assertions"); return checks;
     }
@@ -500,9 +500,9 @@ internal static class SocialRelocationChecks
             "later pending inflows are rescored after opportunity reservations");
     }
 
-    private static void PendingBaselineRevalidation()
+    private static void PendingBaselineRevalidation(bool sharedFood = false)
     {
-        var w = World(3); PrepareNonmonotone(w); int destination = w.Camps.Last().Id;
+        var w = World(3); w.Config.SharedRelocationFoodEnabled = sharedFood; PrepareNonmonotone(w); int destination = w.Camps.Last().Id;
         var provider = new RecordsProvider(request => request.DestinationCamp == destination && request.Movers == 5
             ? new[] { new EmploymentOpportunityRecord(WorkforceRoles.Gatherer, 10, 10, 10, 10, 10,
                 foodPerWorker: 5000, clothingPerWorker: 500, shelterPeoplePerWorker: 500) }
