@@ -85,7 +85,11 @@ namespace Anthropocene.Simulation
                 : world != null && CivicGovernance.SanitationEnabled(world.Config) && camp != null && camp.Population > 0
                     ? CivicGovernance.DiseaseMitigation(world, camp)
                     : 1;
-        public static double AdditionalMortality(WorldState world, Camp camp) => AdditionalMortalityOverride != null ? AdditionalMortalityOverride(world, camp) : 0;
+        public static double AdditionalMortality(WorldState world, Camp camp)
+            => AdditionalMortalityOverride != null ? AdditionalMortalityOverride(world, camp)
+                : world != null && ExpeditionEconomy.Enabled(world) && camp != null && camp.Population > 0
+                    ? ExpeditionEconomy.AdditionalMortality(world, camp)
+                    : 0;
 
         // Read-only settlement projection used only by migration/fission diagnostics. It consumes explicit physical
         // coverage and headcount; composite QoL is intentionally not accepted by this API.

@@ -327,7 +327,7 @@ namespace Anthropocene.Simulation
             var agriculturalLabor = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c =>
                 new AgriculturalLabor
                 {
-                    Gatherers = c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer),
+                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
                     Footprint = CultivationEconomy.Enabled(c) && !abandoningVillages.Contains(c.Id)
                         ? CultivationEconomy.Footprint(w, c) : Array.Empty<int>()
                 });
@@ -457,7 +457,7 @@ namespace Anthropocene.Simulation
             ResolveManagedHerds(w, record, horizon, needs);
             LastMetrics.ManagedHerdMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             phaseClock.Restart();
-
+            if (ExpeditionEconomy.Enabled(w)) ExpeditionEconomy.VerifyFoodMargin(w, needs, record);
             var plans = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => PlanGrowth(w, c, intervals, years, needs[c.Id]));
             LastMetrics.GrowthPlanMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             phaseClock.Restart();
@@ -511,16 +511,49 @@ namespace Anthropocene.Simulation
             // needs (Docs/Trade.md); without such goods the camps produce and meet needs in one pass as before.
             bool tradeAfterProduction = trade != null && trade.Plan.AfterProduction;
             var neolithicCamps = w.Camps.OrderBy(c => c.Id).ToArray();
-            foreach (var camp in neolithicCamps)
+            bool hasActiveExpeditions = ExpeditionEconomy.Enabled(w)
+                && neolithicCamps.Any(c => c.ExpeditionRuntime != null && c.ExpeditionRuntime.Crew > 0 && c.ExpeditionRuntime.Home == c.Tile && c.ExpeditionRuntime.RequestedGross > 1e-12);
+            if (!hasActiveExpeditions)
             {
-                var labor = agriculturalLabor[camp.Id];
-                double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
-                labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
-                NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction);
-                if (CultivationEconomy.Enabled(camp))
+                foreach (var camp in neolithicCamps)
                 {
-                    foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
-                    foreach (int id in labor.Footprint) w.Tiles[id].CultivationOperatingFraction = 0;
+                    var labor = agriculturalLabor[camp.Id];
+                    double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
+                    labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
+                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction);
+                    if (CultivationEconomy.Enabled(camp))
+                    {
+                        foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
+                        foreach (int id in labor.Footprint) w.Tiles[id].CultivationOperatingFraction = 0;
+                    }
+                }
+            }
+            else
+            {
+                // 3-step material barrier (Docs/TurnResolutionPasses.md):
+                // Step 4a: Local radius-1 MaterialEconomy.Gather across all camps (local proximity priority).
+                var stages = new Dictionary<int, NeolithicProduction.CampNeolithicStage>(neolithicCamps.Length);
+                foreach (var camp in neolithicCamps)
+                {
+                    var labor = agriculturalLabor[camp.Id];
+                    double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
+                    labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
+                    stages[camp.Id] = NeolithicProduction.BeginCampNeolithic(w, camp, horizon, record,
+                        Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id]);
+                }
+                // Step 4b: Proportional distant Perform Expedition extraction & Camp.Inventory delivery.
+                var delivered = ExpeditionEconomy.Resolve(w, record, horizon, touch);
+                // Step 4c: Refresh HousingMaterialPlan for Clay/Wood deliveries, then Produce + CommitCapitals + ResolveNeeds.
+                foreach (var camp in neolithicCamps)
+                {
+                    var labor = agriculturalLabor[camp.Id];
+                    bool refreshHousing = delivered.TryGetValue(camp.Id, out var deliv) && (deliv.Clay > 1e-12 || deliv.Wood > 1e-12);
+                    NeolithicProduction.FinishCampNeolithic(w, stages[camp.Id], horizon, record, !tradeAfterProduction, refreshHousing);
+                    if (CultivationEconomy.Enabled(camp))
+                    {
+                        foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
+                        foreach (int id in labor.Footprint) w.Tiles[id].CultivationOperatingFraction = 0;
+                    }
                 }
             }
             if (tradeAfterProduction)

@@ -22,7 +22,8 @@ namespace Anthropocene.Simulation
             out DemandController.Allocation allocation)
             => Plan(w, c, settings, null, out production, out allocation);
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, FishingAccessPlan fishingAccess,
-            out ProductionOrder production, out DemandController.Allocation allocation, PlanningIndex index = null)
+            out ProductionOrder production, out DemandController.Allocation allocation, PlanningIndex index = null,
+            bool allowExpeditionPlan = true)
         {
             allocation = null;
             if (SubsistenceClaims.Enabled(w))
@@ -31,7 +32,7 @@ namespace Anthropocene.Simulation
                 var policy = settings.Subsistence ?? new SubsistencePolicy { Automatic = c.Player != 0 };
                 settings.Subsistence = SubsistenceClaims.ChoosePolicy(w, c, policy, index);
             }
-            if (IsDemandControl(w.Config)) return DemandController.Plan(w, c, settings, fishingAccess, out production, out allocation, index);
+            if (IsDemandControl(w.Config)) return DemandController.Plan(w, c, settings, fishingAccess, out production, out allocation, index, allowExpeditionPlan);
             return EconomicPlanner.Plan(w, c, settings, EconomicPlanner.ConfiguredRule(w.Config), out _, out production);
         }
     }
@@ -181,6 +182,7 @@ namespace Anthropocene.Simulation
             {
                 var copy = (Allocation)MemberwiseClone();
                 copy.Requests = Requests.Select(r => r.CopyForPreparation()).ToList();
+                copy.ExpeditionPlan = ExpeditionPlan?.Copy();
                 return copy;
             }
             public readonly Dictionary<string, int> Staff = new Dictionary<string, int>();
@@ -218,13 +220,15 @@ namespace Anthropocene.Simulation
             public ElderAction ElderAction;
             public List<ElderAction> KernelCandidates;
             public InformationNeed[] InformationNeeds = Array.Empty<InformationNeed>();
+            internal ExpeditionPlan ExpeditionPlan;
         }
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, out ProductionOrder production, out Allocation allocation)
             => Plan(w, c, settings, null, out production, out allocation, null);
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, FishingAccessPlan fishingAccess,
-            out ProductionOrder production, out Allocation allocation, PlanningIndex index = null)
+            out ProductionOrder production, out Allocation allocation, PlanningIndex index = null,
+            bool allowExpeditionPlan = true)
         {
             production = null; var alloc = new Allocation(); allocation = alloc;
             var e = settings.Copy(); e.Assignments.Clear(); e.Labor = null;
@@ -423,6 +427,8 @@ namespace Anthropocene.Simulation
             alloc.AccessibleStone = d.Accessible.TryGetValue(MaterialId.Stone, out double accessibleStone) ? accessibleStone : 0;
             alloc.AccessibleClay = d.Accessible.TryGetValue(MaterialId.Clay, out double accessibleClay) ? accessibleClay : 0;
             alloc.AccessibleWood = d.Accessible.TryGetValue(MaterialId.Wood, out double accessibleWood) ? accessibleWood : 0;
+            double expStone = 0, expClay = 0, expWood = 0, expProvisionFood = 0;
+            int expCrew = 0;
             // Kernel-scored Elder split state: set once a split is committed.
             bool protectedSplit = false, kernelEnacted = false;
             // The budget raise covers only the persons the Protected split is actually granted (set after its arbitration).
@@ -637,6 +643,57 @@ namespace Anthropocene.Simulation
                 byGood.ContainsKey(CraftGood.AnimalFabric) && Usable(byGood[CraftGood.AnimalFabric]);
             double tentAnimalNeed = tentTextileNeed
                 ? NeolithicProduction.PortableShelterFabricNeed(w, candidate, residents, years, endDays) * byGood[CraftGood.AnimalFabric].AnimalFood : 0;
+            // WP3 manual Target Perform Expedition hook (WP4 will extend this seam for Automatic):
+            // runs after clothingRoute and tentAnimalNeed are established (and before RouteFeasible /
+            // ShelterRequest / Binding / KernelSplit) so protected clothing and portable-shelter feedstocks
+            // match DemandControl's actual route selection and relocating camps never reserve phantom crew/stock.
+            if (allowExpeditionPlan && ExpeditionEconomy.Enabled(w) && e.Expedition != null && e.Expedition.Mode == ExpeditionMode.Target)
+            {
+                var expCfg = cfg.Expeditions;
+                int maxExpCrew = Math.Min(
+                    (int)Math.Floor(budget + Epsilon),
+                    Math.Min(Math.Max(0, residents - cfg.MinimumCamp),
+                        (int)Math.Floor(residents * Math.Min(expCfg.MaxExpeditionCrewFraction, e.Expedition.MaxCrewPercent / 100.0) + 1e-9)));
+                double clothingStockEst = Math.Max(0, c.Inventory.Cloth - c.TradeExport(CraftGood.Cloth))
+                    + Math.Max(0, c.Inventory.AnimalFabric - c.TradeExport(CraftGood.AnimalFabric));
+                double estClothingUnits = clothingNow;
+                if (KernelSplitOn(cfg) && PhysicalDemography.Enabled(cfg))
+                {
+                    double effEst = Math.Max(0, c.Population + c.GrowthRemainder - c.DeathRemainder + (d.Consumers - c.Population));
+                    double maxYearsEst = PhysicalDemography.BirthOnlyPersonYears(effEst, cfg.BaseBirthRate * PhysicalDemography.FertilityFactor(w, c), years);
+                    double kernelClothMax = Math.Min(clothingUseful,
+                        Math.Max(0, PhysicalDemography.ClothingPerPersonYear(cfg) * maxYearsEst - clothingStockEst));
+                    estClothingUnits = Math.Max(estClothingUnits, kernelClothMax);
+                }
+                double estProtPlant = 0, estProtAnimal = 0;
+                if (estClothingUnits > Epsilon)
+                {
+                    if (clothingRoute == CraftGood.Cloth && byGood.TryGetValue(CraftGood.Cloth, out var cr) && Usable(cr) && NeolithicProduction.Priority(candidate, CraftGood.Cloth) > 0)
+                        estProtPlant = estClothingUnits * n.PlantFoodPerFabricUnit;
+                    else if (clothingRoute == CraftGood.AnimalFabric && byGood.TryGetValue(CraftGood.AnimalFabric, out var ar) && Usable(ar) && NeolithicProduction.Priority(candidate, CraftGood.AnimalFabric) > 0)
+                        estProtAnimal = estClothingUnits * ar.AnimalFood;
+                }
+                if (tentAnimalNeed > Epsilon)
+                    estProtAnimal += tentAnimalNeed;
+                double estProtClothing = estProtPlant + estProtAnimal;
+                double expNonGathererFood = animalReceipts + harvest + fishingFood;
+                double expAvailGatherable = Math.Max(0, d.ForageAfterHerds - Math.Min(fishingFood, selectedPassive) - harvest);
+                int expTotalGatherers = foodGatherers + (int)Math.Floor(budget + Epsilon);
+                var targetPlan = ExpeditionEconomy.PlanTarget(w, c, e.Expedition, maxExpCrew, double.PositiveInfinity,
+                    c.Food, expNonGathererFood, expAvailGatherable, expTotalGatherers, gatherRate,
+                    d.Meals + estProtClothing, estProtPlant, estProtAnimal, years, index);
+                alloc.ExpeditionPlan = targetPlan;
+                if (targetPlan != null && targetPlan.Crew > 0)
+                {
+                    expCrew = targetPlan.Crew;
+                    expProvisionFood = targetPlan.ProvisionFood;
+                    if (targetPlan.Material == MaterialId.Stone) expStone = targetPlan.PlannedDelivered;
+                    else if (targetPlan.Material == MaterialId.Clay) expClay = targetPlan.PlannedDelivered;
+                    else if (targetPlan.Material == MaterialId.Wood) expWood = targetPlan.PlannedDelivered;
+                    budget = Math.Max(0, budget - expCrew);
+                    alloc.ResidentGoodsBudget = budget;
+                }
+            }
             bool RouteFeasible(CraftGood good, double people)
             {
                 if (!(people > Epsilon)) return true;
@@ -715,7 +772,7 @@ namespace Anthropocene.Simulation
                 fishers > 0 ? Math.Max(0, NeolithicProduction.FishingToolDemand(w, candidate, years)) : 0);
             // Storage: the Pots the food reserve needs beyond natural storage.
             double potNeed = Math.Max(0, NeolithicProduction.PotDemand(w, c, years, residents));
-            double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources, planStaffing: true);
+            double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources, planStaffing: true, extraWood: expWood);
             Request("kiln storage", ServiceClass.Recovery, CraftGood.KilnPots, kilnPots);
             Request("storage", ServiceClass.Recovery, CraftGood.Pots, potNeed - kilnPots);
             Request LabourRequest(string service, ServiceClass cls, string role, double persons)
@@ -1043,7 +1100,7 @@ namespace Anthropocene.Simulation
                     + w.Config.Kilns.HousingMaterials * byGood[CraftGood.HousingMaterial].ConstructionMaterial / Math.Max(Epsilon, woodRate);
                 double k = Math.Log(2) / w.Config.Kilns.HalfLifeYears;
                 double saving = saved * (1 - Math.Exp(-k * w.Config.Kilns.PaybackYears)) / k;
-                if (saving > buildCost && (c.Inventory.Wood + alloc.AccessibleWood) > Epsilon)
+                if (saving > buildCost && (Inventory(MaterialId.Wood) + alloc.AccessibleWood) > Epsilon)
                 {
                     kilnBuild = Request("kiln capacity", ServiceClass.Development, CraftGood.KilnConstruction, kilnDemand);
                     if (kilnBuild != null) kilnBuild.PriorityScore = saving / Math.Max(Epsilon, buildCost);
@@ -1265,7 +1322,8 @@ namespace Anthropocene.Simulation
             double coverage = Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool;
 
             // ---- Resources ----
-            double Inventory(MaterialId m) => Math.Max(0, MaterialEconomy.Inventory(c, m));
+            double Inventory(MaterialId m) => Math.Max(0, MaterialEconomy.Inventory(c, m))
+                + (m == MaterialId.Stone ? expStone : m == MaterialId.Clay ? expClay : m == MaterialId.Wood ? expWood : 0);
             double Accessible(MaterialId m) => d.Accessible.TryGetValue(m, out double a) ? Math.Max(0, a) : 0;
             string ExtractionRole(MaterialId m)
             {
@@ -1377,10 +1435,11 @@ namespace Anthropocene.Simulation
                 double animalLimit = Math.Min(animalClothingEnvelope, d.AnimalEnvelope + portfolio.SlaughterFood + currentAnimal);
                 if (total.Plant > plantLimit + Epsilon) return "plant feedstock";
                 if (total.Animal > animalLimit + Epsilon) return "animal feedstock";
-                double foodRoom = Math.Max(0, c.Food + d.Supply +
+                double effectiveCampFood = expProvisionFood > 0 ? Math.Max(0, c.Food - expProvisionFood) : c.Food;
+                double foodRoom = Math.Max(0, effectiveCampFood + d.Supply +
                     portfolio.SlaughterFood - d.Meals);
                 if (protectedSplit)
-                    foodRoom = Math.Min(Math.Max(0, c.Food + d.Supply + portfolio.SlaughterFood),
+                    foodRoom = Math.Min(Math.Max(0, effectiveCampFood + d.Supply + portfolio.SlaughterFood),
                         foodRoom + protectedPlant + protectedAnimal);
                 if (total.Plant + total.Animal + total.FoodService >
                     foodRoom + Epsilon) return "food room";
@@ -1460,7 +1519,7 @@ namespace Anthropocene.Simulation
                 double shelterMax = shelterCost == null ? 0 : totalGapPeople;
                 var capacityNow = NeolithicProduction.HousingCapacity(w, candidate, endDays);
                 double capacityEnd = capacityNow.Total;
-                int workers = Math.Max(0, residents - herders - farmers - fishers);
+                int workers = Math.Max(0, residents - herders - farmers - fishers - expCrew);
                 double terrestrialRoom = Math.Max(0, d.ForageAfterHerds - Math.Min(fishingFood, selectedPassive));
                 bool mixed = MixedRoutesOn(cfg) && d.CultivationEnabled && d.HusbandryEnabled;
                 double stoneRoom = Inventory(MaterialId.Stone) + Accessible(MaterialId.Stone);
@@ -1478,7 +1537,8 @@ namespace Anthropocene.Simulation
                     // Only clothing feedstock is paid before meals (ProtectedClothingUnits); shelter feedstock is ordinary
                     // manufacturing that may reduce newborn food but never current meals.
                     double protectedFood = qc * (cloth?.Food ?? 0), shelterFood = qh * (shelter?.Food ?? 0);
-                    double totalFood = Math.Max(0, c.Food) + income, afterClothing = Math.Max(0, totalFood - protectedFood);
+                    double effectiveKernelCampFood = expProvisionFood > 0 ? Math.Max(0, c.Food - expProvisionFood) : c.Food;
+                    double totalFood = Math.Max(0, effectiveKernelCampFood) + income, afterClothing = Math.Max(0, totalFood - protectedFood);
                     return new KernelCandidate
                     {
                         ClothingLevel = ci, ShelterLevel = hi, ClothingUnits = qc, ShelterPeople = qh, Persons = persons, ProtectedFood = protectedFood,

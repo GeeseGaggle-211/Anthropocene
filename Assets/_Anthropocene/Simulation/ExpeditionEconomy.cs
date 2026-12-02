@@ -194,18 +194,36 @@ namespace Anthropocene.Simulation
         public ExpeditionReport Copy() => (ExpeditionReport)MemberwiseClone();
     }
 
-#pragma warning disable CS0649
+    internal readonly struct KnownRouteCost
+    {
+        internal readonly int Distance;
+        internal readonly double EffectiveDistance;
+
+        internal KnownRouteCost(int distance, double effectiveDistance)
+        {
+            Distance = distance;
+            EffectiveDistance = effectiveDistance;
+        }
+    }
+
     internal sealed class ExpeditionPlan
     {
         internal int Camp, Home, Tile, Distance, Crew;
         internal string SourceId;
         internal MaterialId Material;
         internal double EffectiveDistance, WorkFraction, AwayFraction, LossRate;
-        internal double RequestedGross, PlannedDelivered, ProvisionFood, Years, PotteryCoverage;
+        internal double RequestedGross, PlannedDelivered, ProvisionFood, InitialProvisionFood, MarginRefundedFood, Years, PotteryCoverage;
+        internal double ProtectedPlantFood, ProtectedAnimalFood;
         internal double[] PaymentParts = new double[3];
-        internal string Status;
+        internal string Status, Reason;
+
+        internal ExpeditionPlan Copy()
+        {
+            var copy = (ExpeditionPlan)MemberwiseClone();
+            copy.PaymentParts = PaymentParts != null ? (double[])PaymentParts.Clone() : new double[3];
+            return copy;
+        }
     }
-#pragma warning restore CS0649
 
     public static class ExpeditionEconomy
     {
@@ -370,6 +388,1222 @@ namespace Anthropocene.Simulation
                 .ThenBy(s => (int)s.Material)
                 .ThenBy(s => s.Source, StringComparer.Ordinal)
                 .ToArray();
+        }
+
+        // Fog-safe known-elevation view: checks Visible U Explored before reading Tile.Elevation.
+        // Never touches WorldState.TerrainMetrics (which uses FitWorld over unseen radius-4 tiles).
+        private sealed class KnownHeightView : IReadOnlyDictionary<int, float>
+        {
+            private readonly Tile[] tiles;
+            private readonly HashSet<int> visible;
+            private readonly ExploredTiles explored;
+
+            internal KnownHeightView(Tile[] tiles, HashSet<int> visible, ExploredTiles explored)
+            {
+                this.tiles = tiles;
+                this.visible = visible;
+                this.explored = explored;
+            }
+
+            internal bool IsKnown(int tile)
+                => tile >= 0 && tile < tiles.Length
+                    && ((visible != null && visible.Contains(tile)) || (explored != null && explored.Contains(tile)));
+
+            public bool ContainsKey(int key) => IsKnown(key);
+
+            public bool TryGetValue(int key, out float value)
+            {
+                if (IsKnown(key)) { value = tiles[key].Elevation; return true; }
+                value = 0;
+                return false;
+            }
+
+            public float this[int key]
+                => TryGetValue(key, out float value) ? value : throw new KeyNotFoundException();
+
+            public IEnumerable<int> Keys
+            {
+                get
+                {
+                    for (int i = 0; i < tiles.Length; i++)
+                        if (IsKnown(i)) yield return i;
+                }
+            }
+
+            public IEnumerable<float> Values
+            {
+                get
+                {
+                    for (int i = 0; i < tiles.Length; i++)
+                        if (IsKnown(i)) yield return tiles[i].Elevation;
+                }
+            }
+
+            public int Count
+            {
+                get
+                {
+                    int n = 0;
+                    for (int i = 0; i < tiles.Length; i++)
+                        if (IsKnown(i)) n++;
+                    return n;
+                }
+            }
+
+            public IEnumerator<KeyValuePair<int, float>> GetEnumerator()
+            {
+                for (int i = 0; i < tiles.Length; i++)
+                    if (IsKnown(i)) yield return new KeyValuePair<int, float>(i, tiles[i].Elevation);
+            }
+
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        }
+
+        // Pure, thread-safe, fog-safe hop-bounded shortest paths over Visible U Memory.Explored.
+        // Uses TerrainPlane.FitKnown with per-call narrowIds and normalizes Ruggedness (0..100) by / 100.0.
+        internal static Dictionary<int, KnownRouteCost> ReachableKnownCosts(WorldState w, Camp c, PlanningIndex index = null)
+        {
+            var best = new Dictionary<int, KnownRouteCost>();
+            if (!Enabled(w) || c == null || c.Population <= 0 || w.Tiles == null) return best;
+            int maxRange = EffectiveRange(w, c);
+            if (maxRange < 1) return best;
+
+            var expCfg = w.Config.Expeditions;
+            var visible = index != null ? index.VisibleCached(c.Player) : Knowledge.Visible(w, c.Player);
+            var explored = c.People?.Memory?.Explored;
+            var knownHeights = new KnownHeightView(w.Tiles, visible, explored);
+            int[] narrowIds = w.Map.Width < 2 * TerrainMetrics.NeighborhoodRadius + 1
+                ? new int[TerrainMetrics.InteriorNeighborhoodCells]
+                : null;
+            int waterCost = Math.Max(1, w.Config.HunterMovement / Math.Max(1, w.Config.WaterMovement));
+            var stepCosts = new Dictionary<int, double>();
+
+            double StepCost(int tile)
+            {
+                if (stepCosts.TryGetValue(tile, out double cached)) return cached;
+                double baseStep = w.Tiles[tile].Terrain == Terrain.Shallows ? waterCost : 1.0;
+                LocalPlane plane = TerrainPlane.FitKnown(w.Map, knownHeights, tile, narrowIds);
+                double normalizedRuggedness = TerrainMetrics.Score(plane.ResidualRms) / 100.0;
+                double cost = baseStep * (1.0 + expCfg.RuggednessTravelScale * normalizedRuggedness);
+                stepCosts[tile] = cost;
+                return cost;
+            }
+
+            best[c.Tile] = new KnownRouteCost(0, 0.0);
+            var active = new HashSet<int> { c.Tile };
+            for (int hop = 1; hop <= maxRange; hop++)
+            {
+                var nextActive = new HashSet<int>();
+                var orderedActive = active.OrderBy(t => t).ToArray();
+                var stepStartCosts = new double[orderedActive.Length];
+                for (int i = 0; i < orderedActive.Length; i++)
+                    stepStartCosts[i] = best[orderedActive[i]].EffectiveDistance;
+                for (int i = 0; i < orderedActive.Length; i++)
+                {
+                    int cur = orderedActive[i];
+                    double curCost = stepStartCosts[i];
+                    foreach (int neighbor in w.Map.Neighbors(cur))
+                    {
+                        if (!knownHeights.IsKnown(neighbor) || !w.CanEnter(neighbor, true, c)) continue;
+                        double candCost = curCost + StepCost(neighbor);
+                        if (!best.TryGetValue(neighbor, out var prev)
+                            || candCost < prev.EffectiveDistance - 1e-12
+                            || (Math.Abs(candCost - prev.EffectiveDistance) <= 1e-12 && hop < prev.Distance))
+                        {
+                            best[neighbor] = new KnownRouteCost(hop, candCost);
+                            nextActive.Add(neighbor);
+                        }
+                    }
+                }
+                if (nextActive.Count == 0) break;
+                active = nextActive;
+            }
+            return best;
+        }
+
+        internal static double ProjectSurfaceWoodAvailable(WorldState w, int tile, double initial, double days)
+        {
+            if (!(initial > 0)) return 0;
+            var projection = MaterialEconomy.ProjectWoodSource(w, tile);
+            double queryDays = Math.Max(days, w.Tiles[tile].LastEcologyUpdateDays);
+            if (projection == null)
+            {
+                var projected = LazyEcology.ProjectEcology(w, tile, queryDays);
+                return Math.Max(0, MaterialEconomy.WoodCapacity(initial, w.Tiles[tile], projected, w.Config));
+            }
+            LazyEcology.ProjectEcology(w, tile, queryDays, true, projection.Recover);
+            return Math.Max(0, projection.Remaining);
+        }
+
+        internal static int CommittedCrew(Camp c)
+            => c?.ExpeditionRuntime != null && c.ExpeditionRuntime.Home == c.Tile && c.ExpeditionRuntime.Crew > 0
+                ? c.ExpeditionRuntime.Crew
+                : 0;
+
+        internal static double AwayCrew(Camp c)
+            => c?.ExpeditionRuntime != null && c.ExpeditionRuntime.Home == c.Tile && c.ExpeditionRuntime.Crew > 0
+                ? c.ExpeditionRuntime.Crew * Numbers.Clamp(c.ExpeditionRuntime.AwayFraction, 0, 1)
+                : 0;
+
+        internal static double AdditionalMortality(WorldState w, Camp c)
+        {
+            if (!Enabled(w) || c == null || c.Population <= 0 || c.ExpeditionRuntime == null) return 0;
+            double rate = w.Config.Expeditions.ExpeditionHazardRatePerYear;
+            if (!(rate > 0)) return 0;
+            var rt = c.ExpeditionRuntime;
+            if (rt.Crew <= 0 || rt.Home != c.Tile) return 0;
+            int exposedTotal = Math.Max(1, w.LinkedPopulation(c));
+            double crewShare = Numbers.Clamp((double)rt.Crew / exposedTotal, 0, 1);
+            double away = Numbers.Clamp(rt.AwayFraction, 0, 1);
+            return rate * crewShare * away;
+        }
+
+        private static double[] ComputePaymentParts(double plantFood, double animalFood, double aquaticFood,
+            double amount, double protectedPlant, double protectedAnimal)
+        {
+            var parts = new double[3];
+            if (!(amount > 1e-12)) return parts;
+            double p = Math.Max(0, plantFood);
+            double a = Math.Max(0, animalFood);
+            double q = Math.Max(0, aquaticFood);
+
+            // Never raid protected clothing/portable-shelter feedstocks; draw strictly from free opening food.
+            double freeP = Math.Max(0, p - Math.Max(0, protectedPlant));
+            double freeA = Math.Max(0, a - Math.Max(0, protectedAnimal));
+            double freeQ = q;
+            double freeTotal = freeP + freeA + freeQ;
+            if (freeTotal > 1e-12)
+            {
+                double takeFree = Math.Min(amount, freeTotal);
+                double frac = takeFree / freeTotal;
+                parts[0] = Math.Min(freeP, freeP * frac);
+                parts[1] = Math.Min(freeA, freeA * frac);
+                parts[2] = Math.Min(freeQ, freeQ * frac);
+            }
+            return parts;
+        }
+
+        private static ExpeditionSite ResolveTargetSite(WorldState w, Camp c, ExpeditionPolicy policy,
+            Dictionary<int, KnownRouteCost> routes, out KnownRouteCost route)
+        {
+            route = default;
+            if (policy == null || policy.Mode != ExpeditionMode.Target
+                || policy.TargetTile < 0 || !IsExpeditionMaterial(policy.TargetMaterial))
+                return null;
+            int maxRange = EffectiveRange(w, c);
+            if (maxRange < 2 || w.Map.Distance(c.Tile, policy.TargetTile) < 2) return null;
+            if (!routes.TryGetValue(policy.TargetTile, out route) || route.Distance < 2 || route.Distance > maxRange)
+                return null;
+
+            var knownEntries = MaterialAccessIndex.For(w).KnownBySociety(c.SocietyId);
+            ExpeditionSite best = null;
+            for (int i = 0; i < knownEntries.Count; i++)
+            {
+                var k = knownEntries[i];
+                if (k == null || k.Society != c.SocietyId || k.Tile != policy.TargetTile) continue;
+                var mat = ResolveMaterial(k);
+                if (mat != policy.TargetMaterial) continue;
+                var candidate = new ExpeditionSite
+                {
+                    Source = k.Source,
+                    Tile = k.Tile,
+                    Material = mat,
+                    Distance = route.Distance,
+                    ObservedBand = k.ObservedBand,
+                    SurveyedDays = k.SurveyedDays
+                };
+                if (best == null
+                    || candidate.SurveyedDays > best.SurveyedDays
+                    || (candidate.SurveyedDays == best.SurveyedDays && candidate.ObservedBand > best.ObservedBand)
+                    || (candidate.SurveyedDays == best.SurveyedDays && candidate.ObservedBand == best.ObservedBand
+                        && string.Compare(candidate.Source, best.Source, StringComparison.Ordinal) < 0))
+                {
+                    best = candidate;
+                }
+            }
+            return best;
+        }
+
+        internal static ExpeditionPlan PlanForCamp(
+            WorldState w,
+            Camp c,
+            ExpeditionSite site,
+            KnownRouteCost route,
+            int maxCrew,
+            double usefulShortfall,
+            double openingFood,
+            double nonGathererFood,
+            double availGatherable,
+            int totalAvailableGatherers,
+            double gatherRatePerWorker,
+            double protectedFoodNeed,
+            double protectedPlant,
+            double protectedAnimal,
+            double years,
+            out string cancelReason)
+        {
+            cancelReason = null;
+            var expCfg = w.Config.Expeditions;
+            double potteryCoverage = PotteryCoverage(w, c);
+            double endurance = 1.0 + expCfg.PotteryCarryBonus * potteryCoverage;
+            double effDist = Math.Max(1.0, route.EffectiveDistance);
+            double workFraction = Math.Max(0.0, 1.0 - (2.0 * effDist * expCfg.TravelDaysPerHex) / (expCfg.TripCycleDays * endurance));
+            double lossRate = Numbers.Clamp(expCfg.LossPerExtraHex * Math.Max(0.0, effDist - 1.0) / endurance, 0.0, expCfg.MaxTransitLoss);
+
+            ExpeditionPlan MakeCancelled(string reason)
+            {
+                return new ExpeditionPlan
+                {
+                    Camp = c.Id,
+                    Home = c.Tile,
+                    Tile = site.Tile,
+                    Distance = route.Distance,
+                    Crew = 0,
+                    SourceId = site.Source,
+                    Material = site.Material,
+                    EffectiveDistance = effDist,
+                    WorkFraction = workFraction,
+                    AwayFraction = 0.0,
+                    LossRate = lossRate,
+                    Years = years,
+                    PotteryCoverage = potteryCoverage,
+                    ProtectedPlantFood = protectedPlant,
+                    ProtectedAnimalFood = protectedAnimal,
+                    Status = "Cancelled",
+                    Reason = reason
+                };
+            }
+
+            if (!(workFraction > 1e-12))
+            {
+                cancelReason = "Route too long for trip cycle";
+                return MakeCancelled(cancelReason);
+            }
+            double extractionRate = SpecialistProductivity.ExtractionRate(w, c, site.Material, WorkforceRoles.Gatherer)
+                * (w.Config.DaysPerYear / w.Config.BaseDays);
+            double extractPerCrew = years * workFraction * extractionRate;
+            double haulPerCrew = years * expCfg.BaseHaulPerWorkerYear * endurance / effDist;
+            double grossCapPerCrew = Math.Min(extractPerCrew, haulPerCrew);
+            if (!(grossCapPerCrew > 1e-12))
+            {
+                cancelReason = "No positive extraction capacity";
+                return MakeCancelled(cancelReason);
+            }
+            if (maxCrew <= 0)
+            {
+                cancelReason = "No uncommitted gatherer crew available";
+                return MakeCancelled(cancelReason);
+            }
+
+            double provPerCrew = years * expCfg.ExtraProvisionFoodPerWorkerYear * effDist / endurance;
+            double freeOpeningFood = Math.Max(0.0, Math.Max(0.0, c.PlantFood) - Math.Max(0.0, protectedPlant))
+                + Math.Max(0.0, Math.Max(0.0, c.AnimalFood) - Math.Max(0.0, protectedAnimal))
+                + Math.Max(0.0, c.AquaticFood);
+            freeOpeningFood = Math.Min(Math.Max(0.0, openingFood), freeOpeningFood);
+            int crew = 0;
+            bool FoodFeasible(int candCrew)
+            {
+                double prov = candCrew * provPerCrew;
+                if (prov > freeOpeningFood + 1e-10) return false;
+                int remGatherers = Math.Max(0, totalAvailableGatherers - candCrew);
+                double gatherFood = Math.Min(Math.Max(0.0, availGatherable), remGatherers * Math.Max(0.0, gatherRatePerWorker));
+                double totalAfter = openingFood + Math.Max(0.0, nonGathererFood) + gatherFood - prov;
+                return totalAfter >= protectedFoodNeed - 1e-9;
+            }
+
+            if (FoodFeasible(maxCrew))
+            {
+                crew = maxCrew;
+            }
+            else if (FoodFeasible(1))
+            {
+                int lo = 1, hi = maxCrew;
+                while (lo + 1 < hi)
+                {
+                    int mid = lo + (hi - lo) / 2;
+                    if (FoodFeasible(mid)) lo = mid; else hi = mid;
+                }
+                crew = lo;
+            }
+            if (crew <= 0)
+            {
+                cancelReason = "Insufficient food surplus for expedition provisions";
+                return MakeCancelled(cancelReason);
+            }
+
+            if (!double.IsPositiveInfinity(usefulShortfall))
+            {
+                double neededGross = Math.Max(0.0, usefulShortfall) / Math.Max(1e-6, 1.0 - lossRate);
+                if (!(neededGross > 1e-9))
+                {
+                    cancelReason = "No material shortfall";
+                    return MakeCancelled(cancelReason);
+                }
+                int neededCrew = Math.Max(1, (int)Math.Ceiling(neededGross / grossCapPerCrew - 1e-9));
+                crew = Math.Min(crew, neededCrew);
+            }
+
+            double extractCap = crew * extractPerCrew;
+            double haulCap = crew * haulPerCrew;
+            double requestedGross = double.IsPositiveInfinity(usefulShortfall)
+                ? Math.Min(extractCap, haulCap)
+                : Math.Min(Math.Min(extractCap, haulCap), Math.Max(0.0, usefulShortfall) / Math.Max(1e-6, 1.0 - lossRate));
+            if (!(requestedGross > 1e-12))
+            {
+                cancelReason = "No positive extraction capacity";
+                return MakeCancelled(cancelReason);
+            }
+
+            double plannedDelivered = requestedGross * (1.0 - lossRate);
+            double provisionFood = crew * provPerCrew;
+            double[] paymentParts = ComputePaymentParts(c.PlantFood, c.AnimalFood, c.AquaticFood, provisionFood, protectedPlant, protectedAnimal);
+            double actualProvision = paymentParts[0] + paymentParts[1] + paymentParts[2];
+            if (provisionFood > 1e-12 && actualProvision + 1e-9 < provisionFood)
+            {
+                cancelReason = "Insufficient food surplus for expedition provisions";
+                return MakeCancelled(cancelReason);
+            }
+
+            return new ExpeditionPlan
+            {
+                Camp = c.Id,
+                Home = c.Tile,
+                Tile = site.Tile,
+                Distance = route.Distance,
+                Crew = crew,
+                SourceId = site.Source,
+                Material = site.Material,
+                EffectiveDistance = effDist,
+                WorkFraction = workFraction,
+                AwayFraction = 1.0,
+                LossRate = lossRate,
+                RequestedGross = requestedGross,
+                PlannedDelivered = plannedDelivered,
+                ProvisionFood = actualProvision,
+                InitialProvisionFood = actualProvision,
+                Years = years,
+                PotteryCoverage = potteryCoverage,
+                ProtectedPlantFood = protectedPlant,
+                ProtectedAnimalFood = protectedAnimal,
+                PaymentParts = paymentParts,
+                Status = "Planned",
+                Reason = ""
+            };
+        }
+
+        internal static ExpeditionPlan PlanTarget(
+            WorldState w,
+            Camp c,
+            ExpeditionPolicy policy,
+            int maxCrew,
+            double usefulShortfall,
+            double openingFood,
+            double nonGathererFood,
+            double availGatherable,
+            int totalAvailableGatherers,
+            double gatherRatePerWorker,
+            double protectedFoodNeed,
+            double protectedPlant,
+            double protectedAnimal,
+            double years,
+            PlanningIndex index = null)
+        {
+            if (!Enabled(w) || c == null || c.Population <= 0 || policy == null || policy.Mode != ExpeditionMode.Target)
+                return null;
+            var routes = ReachableKnownCosts(w, c, index);
+            var site = ResolveTargetSite(w, c, policy, routes, out var route);
+            if (site == null)
+            {
+                return new ExpeditionPlan
+                {
+                    Camp = c.Id,
+                    Home = c.Tile,
+                    Tile = policy.TargetTile,
+                    Material = policy.TargetMaterial,
+                    Years = years,
+                    PotteryCoverage = PotteryCoverage(w, c),
+                    Status = "Cancelled",
+                    Reason = "Target source is no longer reachable or legal"
+                };
+            }
+            return PlanForCamp(w, c, site, route, maxCrew, usefulShortfall, openingFood,
+                nonGathererFood, availGatherable, totalAvailableGatherers, gatherRatePerWorker,
+                protectedFoodNeed, protectedPlant, protectedAnimal, years, out _);
+        }
+
+        internal static ExpeditionReport ReportFromPlan(ExpeditionPlan plan, double realizedGross, double delivered,
+            double transitLoss, double refundedFood, double hazardMortalityAdded, string status = null, string reason = null)
+        {
+            return new ExpeditionReport
+            {
+                Camp = plan.Camp,
+                Source = plan.SourceId,
+                Tile = plan.Tile,
+                Material = plan.Material,
+                Distance = plan.Distance,
+                EffectiveDistance = plan.EffectiveDistance,
+                Crew = plan.Crew,
+                Status = status ?? plan.Status,
+                Reason = reason ?? (plan.Reason ?? ""),
+                RequestedGross = plan.RequestedGross,
+                RealizedGross = realizedGross,
+                Delivered = delivered,
+                TransitLoss = transitLoss,
+                ProvisionFood = plan.InitialProvisionFood,
+                RefundedFood = refundedFood,
+                WorkFraction = plan.WorkFraction,
+                HazardMortalityAdded = hazardMortalityAdded
+            };
+        }
+
+        internal static void PreparePlans(
+            WorldState w,
+            PreparedTurn prepared,
+            IReadOnlyDictionary<int, Order> acceptedActions,
+            IReadOnlyDictionary<int, Order> acceptedEconomy,
+            IReadOnlyDictionary<int, CampPolicies> effectivePolicies,
+            IReadOnlyDictionary<int, ExpeditionPlan> automatedPlans,
+            IReadOnlyDictionary<int, Hunter[]> huntersByCamp,
+            Func<Camp, int, TradePlan, CampPolicies?, Camp> planningCampAt,
+            PlanningIndex index)
+        {
+            if (!Enabled(w)) return;
+            var cfg = w.Config;
+            var expCfg = cfg.Expeditions;
+            var horizon = prepared.Horizon;
+            double years = horizon.Years;
+            double intervals = horizon.ReferenceIntervals;
+            double gatherRatePerWorker = cfg.GatherPerPerson * intervals;
+
+            foreach (var camp in w.Camps.OrderBy(c => c.Id))
+            {
+                int effectiveTile = prepared.Placement.Destinations[camp.Id];
+                bool abandoning = prepared.AbandoningVillages.Contains(camp.Id);
+                acceptedActions.TryGetValue(camp.Id, out var campAction);
+                int departing = campAction?.Kind == OrderKind.Dispatch ? campAction.Population : 0;
+                int residents = Math.Max(0, camp.Population - departing);
+                if (residents <= 0) continue;
+
+                var effectiveEconomy = acceptedEconomy.TryGetValue(camp.Id, out var economyOrder)
+                    ? economyOrder.Economy : EconomicIntent.From(camp);
+                var policy = effectiveEconomy?.Expedition ?? camp.ExpeditionPolicy;
+                if (policy == null || policy.Mode != ExpeditionMode.Target) continue;
+
+                if (effectiveTile != camp.Tile || abandoning)
+                {
+                    prepared.ExpeditionPreflightReports.Add(new ExpeditionReport
+                    {
+                        Camp = camp.Id,
+                        Tile = policy.TargetTile,
+                        Material = policy.TargetMaterial,
+                        Status = "Cancelled",
+                        Reason = "Camp is relocating or abandoning"
+                    });
+                    continue;
+                }
+
+                // Automated camp with no same-turn Dispatch already planned inside DemandControl.Plan.
+                if (automatedPlans != null && automatedPlans.TryGetValue(camp.Id, out var autoPlan)
+                    && autoPlan != null && departing == 0)
+                {
+                    if (autoPlan.Crew > 0)
+                        prepared.ExpeditionPlans[camp.Id] = autoPlan.Copy();
+                    else
+                        prepared.ExpeditionPreflightReports.Add(ReportFromPlan(autoPlan, 0, 0, 0, 0, 0));
+                    continue;
+                }
+
+                // Manual camp, Legacy planner camp, or automated camp whose residents shrank from Dispatch.
+                var planningCamp = planningCampAt(camp, effectiveTile, prepared.Trade, effectivePolicies[camp.Id]);
+                var previewCamp = EconomicPlanner.Preview(planningCamp, effectiveEconomy, residents);
+                var routes = ReachableKnownCosts(w, previewCamp, index);
+                var site = ResolveTargetSite(w, previewCamp, policy, routes, out var route);
+                if (site == null)
+                {
+                    if (!prepared.AutomatedCamps.Contains(camp.Id) && !acceptedEconomy.ContainsKey(camp.Id))
+                        prepared.SanitizeStaleExpeditionPolicies.Add(camp.Id);
+                    prepared.ExpeditionPreflightReports.Add(new ExpeditionReport
+                    {
+                        Camp = camp.Id,
+                        Tile = policy.TargetTile,
+                        Material = policy.TargetMaterial,
+                        Status = "Cancelled",
+                        Reason = "Target source is no longer reachable or legal"
+                    });
+                    continue;
+                }
+
+                int nonGatherers = effectiveEconomy?.Assignments?.Where(a => a != null && a.Role != WorkforceRoles.Gatherer).Sum(a => a.Population) ?? 0;
+                int totalGatherers = Math.Max(0, residents - nonGatherers);
+                int localMaterialReserved = (int)Math.Ceiling(Math.Max(0, effectiveEconomy?.Labor?.MaterialGatherers ?? 0) - 1e-9);
+                int uncommittedGatherers = Math.Max(0, totalGatherers - localMaterialReserved);
+                int aboveMinimum = Math.Max(0, residents - cfg.MinimumCamp);
+                int policyPct = Math.Min(policy.MaxCrewPercent, MaxCrewPercent(w));
+                int policyCap = (int)Math.Floor(residents * Math.Min(expCfg.MaxExpeditionCrewFraction, policyPct / 100.0) + 1e-9);
+                int maxCrew = Math.Min(uncommittedGatherers, Math.Min(aboveMinimum, policyCap));
+
+                int connectedHunters = 0;
+                if (huntersByCamp != null && huntersByCamp.TryGetValue(camp.Id, out var hunters))
+                {
+                    foreach (var hunter in hunters)
+                    {
+                        acceptedActions.TryGetValue(hunter.Id, out var hunterAction);
+                        int destination = hunterAction != null && hunterAction.Destination >= 0 ? hunterAction.Destination : hunter.Tile;
+                        if (Supply.InRange(w, planningCamp, destination)) connectedHunters += hunter.Population;
+                    }
+                }
+                int foodConsumers = residents + departing + connectedHunters;
+                double consumptionRequired = foodConsumers * cfg.Consumption * intervals;
+
+                double nonGathererFood = 0, availGatherable = 0;
+                if (CultivationEconomy.EconomyEnabled(w, previewCamp))
+                {
+                    var d = CampProductionDemand.BuildPhysical(w, previewCamp, effectiveEconomy ?? EconomicIntent.From(previewCamp), false, false);
+                    int assignedFarmers = effectiveEconomy?.Assignments?.Where(a => a != null && a.Role == WorkforceRoles.Farmer).Sum(a => a.Population) ?? 0;
+                    int assignedFishers = effectiveEconomy?.Assignments?.Where(a => a != null && a.Role == WorkforceRoles.Fisher).Sum(a => a.Population) ?? 0;
+                    double farmHarvest = assignedFarmers > 0 ? Math.Min(d.TerrestrialAfterHerds, assignedFarmers * d.HarvestProductivity * gatherRatePerWorker) : 0;
+                    double fishCatch = d.FishingEnabled && d.FishingAccess != null && assignedFishers > 0
+                        ? d.FishingAccess.CatchEnvelope(assignedFishers, Math.Max(0, previewCamp.Inventory.FishingTools)) : 0;
+                    double selectedPassive = Math.Min(d.SelectedFishingPassiveSupply, d.AquaticAfterHerds);
+                    nonGathererFood = d.ManagedFood.AnimalFood + farmHarvest + fishCatch;
+                    availGatherable = Math.Max(0, d.ForageAfterHerds - Math.Min(fishCatch, selectedPassive) - farmHarvest);
+                }
+                else
+                {
+                    foreach (int t in w.Map.Radius(previewCamp.Tile, cfg.GatherRadius))
+                        if (PassiveGathering.Eligible(w, previewCamp, t))
+                            availGatherable += LazyEcology.AccessibleAvailability(w, t, horizon.StartDays, horizon.Days);
+                }
+
+                double estProtPlant = 0, estProtAnimal = 0, estProtClothing = 0;
+                if (CultivationEconomy.EconomyEnabled(w, previewCamp))
+                {
+                    var recipes = NeolithicProduction.Recipes(cfg);
+                    var clothRecipe = recipes.FirstOrDefault(r => r.Good == CraftGood.Cloth);
+                    var animalRecipe = recipes.FirstOrDefault(r => r.Good == CraftGood.AnimalFabric);
+                    bool canCloth = clothRecipe != null && NeolithicProduction.RecipeAvailable(w, previewCamp, clothRecipe) && NeolithicProduction.Priority(previewCamp, CraftGood.Cloth) > 0;
+                    bool canAnimal = animalRecipe != null && NeolithicProduction.RecipeAvailable(w, previewCamp, animalRecipe) && NeolithicProduction.Priority(previewCamp, CraftGood.AnimalFabric) > 0;
+                    double clothNeed = residents * cfg.Neolithic.FabricConsumptionPerPersonTurn * years / cfg.Neolithic.ReferenceTurnYears;
+                    double clothHave = Math.Max(0, previewCamp.Inventory.Cloth - previewCamp.TradeExport(CraftGood.Cloth))
+                        + Math.Max(0, previewCamp.Inventory.AnimalFabric - previewCamp.TradeExport(CraftGood.AnimalFabric));
+                    double clothMissing = Math.Max(0, clothNeed - clothHave);
+                    if (clothMissing > 1e-9)
+                    {
+                        int assignedFarmersEst = effectiveEconomy?.Assignments?.Where(a => a != null && a.Role == WorkforceRoles.Farmer).Sum(a => a.Population) ?? 0;
+                        bool plantCap = assignedFarmersEst > 0 || previewCamp.Inventory.Cloth > 1e-9;
+                        bool portCap = previewCamp.Inventory.LightHousingUnits > 1e-9
+                            || previewCamp.Inventory.AnimalFabric > 1e-9
+                            || HerdingTooling.DomesticAnimals(w, previewCamp) > 0;
+                        bool chooseCloth;
+                        if (canCloth && !canAnimal) chooseCloth = true;
+                        else if (!canCloth && canAnimal) chooseCloth = false;
+                        else if (canCloth && canAnimal)
+                        {
+                            if (plantCap) chooseCloth = true;
+                            else if (portCap) chooseCloth = false;
+                            else
+                            {
+                                double pCloth = NeolithicProduction.Priority(previewCamp, CraftGood.Cloth);
+                                double pAnimal = NeolithicProduction.Priority(previewCamp, CraftGood.AnimalFabric);
+                                chooseCloth = Math.Abs(pCloth - pAnimal) > 1e-9 ? pCloth > pAnimal : previewCamp.PlantFood >= previewCamp.AnimalFood;
+                            }
+                        }
+                        else chooseCloth = false;
+
+                        if (canCloth && chooseCloth)
+                        {
+                            estProtPlant = clothMissing * cfg.Neolithic.PlantFoodPerFabricUnit;
+                            estProtClothing = estProtPlant;
+                        }
+                        else if (canAnimal)
+                        {
+                            estProtAnimal = clothMissing * animalRecipe.AnimalFood;
+                            estProtClothing = estProtAnimal;
+                        }
+                    }
+                    if (canAnimal && NeolithicProduction.AnimalTextileNeedApplies(w, previewCamp))
+                    {
+                        double endDays = w.Days + years * cfg.DaysPerYear;
+                        var shelterPreview = previewCamp.WithPrivateInventory();
+                        NeolithicProduction.DepreciateHousing(w, shelterPreview, years);
+                        double tentFabric = NeolithicProduction.PortableShelterFabricNeed(w, shelterPreview, residents, years, endDays);
+                        if (tentFabric > 1e-9)
+                        {
+                            double tentFood = tentFabric * animalRecipe.AnimalFood;
+                            estProtAnimal += tentFood;
+                            estProtClothing += tentFood;
+                        }
+                    }
+                }
+
+                var plan = PlanForCamp(w, previewCamp, site, route, maxCrew, double.PositiveInfinity,
+                    previewCamp.Food, nonGathererFood, availGatherable, totalGatherers, gatherRatePerWorker,
+                    consumptionRequired + estProtClothing, estProtPlant, estProtAnimal, years, out _);
+
+                if (plan.Crew > 0)
+                    prepared.ExpeditionPlans[camp.Id] = plan;
+                else
+                    prepared.ExpeditionPreflightReports.Add(ReportFromPlan(plan, 0, 0, 0, 0, 0));
+            }
+        }
+
+        // Aligns a prepared expedition plan with authoritative TurnNeeds protected feedstocks so
+        // ComputeNeeds' OpeningCampFood/FeedstockGaps and ExpeditionEconomy.Open agree exactly.
+        internal static bool ReconcilePlanWithNeeds(WorldState w, Camp planningCamp, ExpeditionPlan plan, TurnNeeds need, out bool cancelled)
+        {
+            cancelled = false;
+            if (!Enabled(w) || planningCamp == null || plan == null || plan.Crew <= 0 || need == null) return false;
+            double protPlant = Math.Max(0, plan.ProtectedPlantFood);
+            double protAnimal = Math.Max(0, plan.ProtectedAnimalFood);
+            if (need.ProtectedClothing || need.PlantClothingFeedstock > 0 || need.AnimalClothingFeedstock > 0)
+            {
+                protPlant = Math.Max(protPlant, Math.Max(0, need.PlantClothingFeedstock));
+                protAnimal = Math.Max(protAnimal, Math.Max(0, need.AnimalClothingFeedstock));
+            }
+            plan.ProtectedPlantFood = protPlant;
+            plan.ProtectedAnimalFood = protAnimal;
+
+            bool hasParts = plan.PaymentParts != null && plan.PaymentParts.Length == 3;
+            bool violatesPlant = hasParts && plan.PaymentParts[0] > 1e-12 && planningCamp.PlantFood - plan.PaymentParts[0] < protPlant - 1e-8;
+            bool violatesAnimal = hasParts && plan.PaymentParts[1] > 1e-12 && planningCamp.AnimalFood - plan.PaymentParts[1] < protAnimal - 1e-8;
+            if (hasParts && !violatesPlant && !violatesAnimal) return false;
+
+            var expCfg = w.Config.Expeditions;
+            double freeOpening = Math.Max(0, Math.Max(0, planningCamp.PlantFood) - protPlant)
+                + Math.Max(0, Math.Max(0, planningCamp.AnimalFood) - protAnimal)
+                + Math.Max(0, planningCamp.AquaticFood);
+            double endurance = 1.0 + expCfg.PotteryCarryBonus * plan.PotteryCoverage;
+            double provPerCrew = plan.Years * expCfg.ExtraProvisionFoodPerWorkerYear * plan.EffectiveDistance / endurance;
+            int crew = plan.Crew;
+            if (provPerCrew > 1e-12 && freeOpening + 1e-9 < crew * provPerCrew)
+                crew = Math.Min(crew, Math.Max(0, (int)Math.Floor(freeOpening / provPerCrew + 1e-9)));
+
+            if (crew <= 0)
+            {
+                plan.Crew = 0;
+                plan.RequestedGross = 0;
+                plan.PlannedDelivered = 0;
+                plan.ProvisionFood = 0;
+                plan.InitialProvisionFood = 0;
+                plan.PaymentParts = new double[3];
+                plan.Status = "Cancelled";
+                plan.Reason = "Insufficient food surplus for expedition provisions";
+                cancelled = true;
+                return true;
+            }
+
+            if (crew != plan.Crew)
+            {
+                double ratio = (double)crew / plan.Crew;
+                plan.Crew = crew;
+                plan.RequestedGross *= ratio;
+                plan.PlannedDelivered *= ratio;
+                plan.ProvisionFood = crew * provPerCrew;
+            }
+            double[] parts = ComputePaymentParts(planningCamp.PlantFood, planningCamp.AnimalFood, planningCamp.AquaticFood,
+                plan.ProvisionFood, protPlant, protAnimal);
+            plan.PaymentParts = parts;
+            plan.ProvisionFood = parts[0] + parts[1] + parts[2];
+            plan.InitialProvisionFood = plan.ProvisionFood;
+            return true;
+        }
+
+        internal static void Open(WorldState w, PreparedTurn prepared, TurnRecord record)
+        {
+            foreach (var c in w.Camps) c.ExpeditionRuntime = null;
+            if (!Enabled(w) || prepared == null) return;
+
+            var campsById = w.Camps.ToDictionary(c => c.Id);
+            foreach (int staleCampId in prepared.SanitizeStaleExpeditionPolicies.OrderBy(id => id))
+            {
+                if (!campsById.TryGetValue(staleCampId, out var camp) || camp.ExpeditionPolicy == null) continue;
+                var legal = LegalSites(w, camp);
+                camp.ExpeditionPolicy = SanitizePolicy(camp.ExpeditionPolicy, true, MaxCrewPercent(w), legal);
+            }
+
+            if (prepared.ExpeditionPreflightReports.Count > 0)
+            {
+                record.ExpeditionReports ??= new List<ExpeditionReport>();
+                for (int i = 0; i < prepared.ExpeditionPreflightReports.Count; i++)
+                    record.ExpeditionReports.Add(prepared.ExpeditionPreflightReports[i].Copy());
+            }
+
+            var cfg = w.Config;
+            var expCfg = cfg.Expeditions;
+            foreach (var planned in prepared.ExpeditionPlans.Values.OrderBy(p => p.Camp))
+            {
+                var plan = planned.Copy();
+                if (!campsById.TryGetValue(plan.Camp, out var c) || c.Population <= 0
+                    || c.Tile != plan.Home || prepared.AbandoningVillages.Contains(c.Id))
+                {
+                    record.ExpeditionReports ??= new List<ExpeditionReport>();
+                    record.ExpeditionReports.Add(ReportFromPlan(plan, 0, 0, 0, 0, 0, "Cancelled", "Camp moved or no longer active"));
+                    continue;
+                }
+
+                int totalGatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer));
+                int aboveMin = Math.Max(0, c.Population - cfg.MinimumCamp);
+                int policyPct = Math.Min(Policy(w, c).MaxCrewPercent, MaxCrewPercent(w));
+                int policyCap = (int)Math.Floor(c.Population * Math.Min(expCfg.MaxExpeditionCrewFraction, policyPct / 100.0) + 1e-9);
+                int maxLiveCrew = Math.Min(totalGatherers, Math.Min(aboveMin, policyCap));
+                int crew = Math.Min(plan.Crew, maxLiveCrew);
+
+                double protPlant = Math.Max(0, plan.ProtectedPlantFood);
+                double protAnimal = Math.Max(0, plan.ProtectedAnimalFood);
+                if (prepared.Needs.TryGetValue(c.Id, out var need) && need != null
+                    && (need.ProtectedClothing || need.PlantClothingFeedstock > 0 || need.AnimalClothingFeedstock > 0))
+                {
+                    protPlant = Math.Max(protPlant, Math.Max(0, need.PlantClothingFeedstock));
+                    protAnimal = Math.Max(protAnimal, Math.Max(0, need.AnimalClothingFeedstock));
+                }
+                plan.ProtectedPlantFood = protPlant;
+                plan.ProtectedAnimalFood = protAnimal;
+                double freeOpening = Math.Max(0, Math.Max(0, c.PlantFood) - protPlant)
+                    + Math.Max(0, Math.Max(0, c.AnimalFood) - protAnimal)
+                    + Math.Max(0, c.AquaticFood);
+
+                double endurance = 1.0 + expCfg.PotteryCarryBonus * plan.PotteryCoverage;
+                double provPerCrew = plan.Years * expCfg.ExtraProvisionFoodPerWorkerYear * plan.EffectiveDistance / endurance;
+                if (provPerCrew > 1e-12 && freeOpening + 1e-9 < crew * provPerCrew)
+                    crew = Math.Min(crew, Math.Max(0, (int)Math.Floor(freeOpening / provPerCrew + 1e-9)));
+
+                if (crew <= 0)
+                {
+                    plan.Crew = 0;
+                    plan.RequestedGross = 0;
+                    plan.PlannedDelivered = 0;
+                    plan.ProvisionFood = 0;
+                    plan.InitialProvisionFood = 0;
+                    record.ExpeditionReports ??= new List<ExpeditionReport>();
+                    record.ExpeditionReports.Add(ReportFromPlan(plan, 0, 0, 0, 0, 0, "Cancelled",
+                        maxLiveCrew <= 0 ? "No uncommitted gatherer crew available" : "Insufficient food surplus for expedition provisions"));
+                    continue;
+                }
+
+                bool scaled = crew != plan.Crew;
+                if (scaled)
+                {
+                    double ratio = (double)crew / plan.Crew;
+                    plan.Crew = crew;
+                    plan.RequestedGross *= ratio;
+                    plan.PlannedDelivered *= ratio;
+                    plan.ProvisionFood = crew * provPerCrew;
+                }
+
+                double[] parts;
+                bool usePlannedParts = !scaled
+                    && plan.PaymentParts != null && plan.PaymentParts.Length == 3
+                    && c.PlantFood + 1e-8 >= plan.PaymentParts[0]
+                    && c.AnimalFood + 1e-8 >= plan.PaymentParts[1]
+                    && c.AquaticFood + 1e-8 >= plan.PaymentParts[2]
+                    && (plan.PaymentParts[0] <= 1e-12 || c.PlantFood - plan.PaymentParts[0] >= protPlant - 1e-8)
+                    && (plan.PaymentParts[1] <= 1e-12 || c.AnimalFood - plan.PaymentParts[1] >= protAnimal - 1e-8);
+                if (usePlannedParts)
+                {
+                    parts = new[]
+                    {
+                        Math.Min(c.PlantFood, plan.PaymentParts[0]),
+                        Math.Min(c.AnimalFood, plan.PaymentParts[1]),
+                        Math.Min(c.AquaticFood, plan.PaymentParts[2])
+                    };
+                }
+                else
+                {
+                    parts = ComputePaymentParts(c.PlantFood, c.AnimalFood, c.AquaticFood, plan.ProvisionFood, protPlant, protAnimal);
+                }
+
+                c.PlantFood = Math.Max(0, c.PlantFood - parts[0]);
+                c.AnimalFood = Math.Max(0, c.AnimalFood - parts[1]);
+                c.AquaticFood = Math.Max(0, c.AquaticFood - parts[2]);
+                plan.PaymentParts = parts;
+                plan.ProvisionFood = parts[0] + parts[1] + parts[2];
+                plan.InitialProvisionFood = plan.ProvisionFood;
+                plan.Status = "Active";
+                c.ExpeditionRuntime = plan;
+            }
+            CanonicalizeReports(record);
+        }
+
+        // Post-harvest, pre-meal food margin guard (called in GenerationalEconomy after ResolveManagedHerds,
+        // before PlanGrowth & SustainGeneration). Guarantees meals and ProtectedClothing are never starved,
+        // while allowing warm wet zero-Pot camps to fund expeditions from healthy turn harvests.
+        internal static void VerifyFoodMargin(WorldState w, Dictionary<int, TurnNeeds> needs, TurnRecord record)
+        {
+            if (!Enabled(w)) return;
+            foreach (var c in w.Camps.OrderBy(camp => camp.Id))
+            {
+                var plan = c.ExpeditionRuntime;
+                if (plan == null || plan.Crew <= 0 || plan.Home != c.Tile) continue;
+                if (needs == null || !needs.TryGetValue(c.Id, out var need) || need == null) continue;
+
+                double protPlant = need.ProtectedClothing ? Math.Max(0, need.PlantClothingFeedstock) : 0;
+                double protAnimal = need.ProtectedClothing ? Math.Max(0, need.AnimalClothingFeedstock) : 0;
+                double protectedFood = Math.Max(0, need.ConsumptionRequired) + protPlant + protAnimal;
+                double currentEscrow = plan.PaymentParts[0] + plan.PaymentParts[1] + plan.PaymentParts[2];
+                if (!(currentEscrow > 1e-12)) continue;
+
+                double totalDeficit = Math.Max(0, protectedFood - c.Food);
+                double plantDeficit = Math.Max(0, protPlant - c.PlantFood);
+                double animalDeficit = Math.Max(0, protAnimal - c.AnimalFood);
+                if (totalDeficit <= 1e-9 && plantDeficit <= 1e-9 && animalDeficit <= 1e-9) continue;
+
+                double reqRefundFrac = 0;
+                if (totalDeficit > 1e-9) reqRefundFrac = Math.Max(reqRefundFrac, totalDeficit / currentEscrow);
+                if (plantDeficit > 1e-9 && plan.PaymentParts[0] > 1e-12)
+                    reqRefundFrac = Math.Max(reqRefundFrac, plantDeficit / plan.PaymentParts[0]);
+                if (animalDeficit > 1e-9 && plan.PaymentParts[1] > 1e-12)
+                    reqRefundFrac = Math.Max(reqRefundFrac, animalDeficit / plan.PaymentParts[1]);
+
+                double keepFrac = Math.Max(0, 1.0 - reqRefundFrac);
+                int affordCrew = Math.Min(plan.Crew, Math.Max(0, (int)Math.Floor(plan.Crew * keepFrac + 1e-9)));
+                if (affordCrew == plan.Crew) continue;
+
+                double actualKeepFrac = plan.Crew > 0 ? (double)affordCrew / plan.Crew : 0;
+                double refundFrac = Math.Max(0, 1.0 - actualKeepFrac);
+                double refP = plan.PaymentParts[0] * refundFrac;
+                double refA = plan.PaymentParts[1] * refundFrac;
+                double refQ = plan.PaymentParts[2] * refundFrac;
+                double refunded = refP + refA + refQ;
+
+                c.PlantFood += refP;
+                c.AnimalFood += refA;
+                c.AquaticFood += refQ;
+                var demo = record.Demographics.FirstOrDefault(d => d.Camp == c.Id);
+                if (demo != null) demo.TradeFood += refunded;
+
+                plan.PaymentParts[0] = Math.Max(0, plan.PaymentParts[0] - refP);
+                plan.PaymentParts[1] = Math.Max(0, plan.PaymentParts[1] - refA);
+                plan.PaymentParts[2] = Math.Max(0, plan.PaymentParts[2] - refQ);
+                plan.ProvisionFood = plan.PaymentParts[0] + plan.PaymentParts[1] + plan.PaymentParts[2];
+                plan.MarginRefundedFood += refunded;
+
+                if (affordCrew <= 0)
+                {
+                    plan.Crew = 0;
+                    plan.AwayFraction = 0;
+                    plan.RequestedGross = 0;
+                    plan.PlannedDelivered = 0;
+                    c.ExpeditionRuntime = null;
+                    record.ExpeditionReports ??= new List<ExpeditionReport>();
+                    record.ExpeditionReports.Add(ReportFromPlan(plan, 0, 0, 0, plan.MarginRefundedFood, 0,
+                        "Cancelled", "Insufficient post-meal food surplus"));
+                }
+                else
+                {
+                    plan.Crew = affordCrew;
+                    plan.RequestedGross *= actualKeepFrac;
+                    plan.PlannedDelivered *= actualKeepFrac;
+                }
+            }
+            CanonicalizeReports(record);
+        }
+
+        // Step 4b of the 3-step material barrier: resolve all active Perform Expedition plans
+        // with proportional finite-stock contention, zero entity-ID bias, Wood materialization,
+        // Camp.Inventory crediting, unused food refunds, MaterialKnowledge refresh, and canonical reports.
+        internal static Dictionary<int, (double Stone, double Clay, double Wood)> Resolve(
+            WorldState w, TurnRecord record, TurnHorizon horizon, Action<int> touch)
+        {
+            var deliveredByCamp = new Dictionary<int, (double Stone, double Clay, double Wood)>();
+            if (!Enabled(w)) return deliveredByCamp;
+
+            var active = new List<(Camp Camp, ExpeditionPlan Plan)>();
+            foreach (var c in w.Camps.OrderBy(camp => camp.Id))
+            {
+                var p = c.ExpeditionRuntime;
+                if (c.Population > 0 && p != null && p.Crew > 0 && p.Home == c.Tile && p.RequestedGross > 1e-12)
+                    active.Add((c, p));
+            }
+            if (active.Count == 0) return deliveredByCamp;
+
+            double days = record.StartDays + record.Duration;
+            var accessIndex = MaterialAccessIndex.For(w);
+            if (w.MaterialKnowledge == null) w.MaterialKnowledge = new List<MaterialKnowledge>();
+            var knowledgeByKey = new Dictionary<(int Society, string Source, int Tile), MaterialKnowledge>(w.MaterialKnowledge.Count);
+            for (int i = 0; i < w.MaterialKnowledge.Count; i++)
+            {
+                var k = w.MaterialKnowledge[i];
+                if (k == null || string.IsNullOrEmpty(k.Source)) continue;
+                var key = (k.Society, k.Source, k.Tile);
+                if (!knowledgeByKey.ContainsKey(key)) knowledgeByKey[key] = k;
+            }
+            bool knowledgeAdded = false;
+
+            // Snapshot opening remaining once per deposit body SourceId before debiting any tile group,
+            // guaranteeing exact multi-tile conservation with zero tile-order bias.
+            var openingBodyRemaining = new Dictionary<string, double>(StringComparer.Ordinal);
+            var groups = active
+                .GroupBy(x => (x.Plan.SourceId, x.Plan.Tile, x.Plan.Material))
+                .OrderBy(g => g.Key.Tile)
+                .ThenBy(g => (int)g.Key.Material)
+                .ThenBy(g => g.Key.SourceId, StringComparer.Ordinal)
+                .ToArray();
+
+            var knowledgeUpdates = new List<(string SourceId, int Tile, MaterialId Material, bool IsBody, double Share, double FallbackRemaining, int[] Societies)>(groups.Length);
+
+            for (int gi = 0; gi < groups.Length; gi++)
+            {
+                var key = groups[gi].Key;
+                string sourceId = key.SourceId;
+                int tile = key.Tile;
+                MaterialId material = key.Material;
+                var members = groups[gi].OrderBy(x => x.Camp.Id).ToArray();
+
+                bool isBody = sourceId != null && sourceId.StartsWith("body:", StringComparison.Ordinal);
+                double initial = 0, share = 1.0, groupCap = 0, stateBefore = 0;
+                MaterialSourceState state = MaterialEconomy.SourceState(w, sourceId);
+
+                if (w.Resources != null)
+                {
+                    if (!isBody)
+                    {
+                        initial = w.Resources.SurfaceAccessible(tile, material);
+                        if (initial > 0)
+                        {
+                            if (material == MaterialId.Wood)
+                            {
+                                touch?.Invoke(tile);
+                                LazyEcology.MaterializeEcology(w, tile, days);
+                                state = MaterialEconomy.SourceState(w, sourceId);
+                                double woodInitial = state != null ? state.Initial : initial;
+                                double woodCap = Math.Min(woodInitial, MaterialEconomy.WoodCapacity(woodInitial, w.Tiles[tile], new EcologyView(w.Tiles[tile]), w.Config));
+                                stateBefore = state != null ? Math.Min(Math.Max(0, state.Remaining), woodCap) : woodCap;
+                                groupCap = Math.Max(0, stateBefore);
+                            }
+                            else
+                            {
+                                stateBefore = state != null ? Math.Max(0, state.Remaining) : initial;
+                                groupCap = Math.Max(0, stateBefore);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        long bodyId = ParseBodyId(sourceId);
+                        if (bodyId >= 0)
+                        {
+                            var exposed = accessIndex.ExposedSitesAt(tile);
+                            double local = 0, total = 0;
+                            DepositBody matchedBody = null;
+                            for (int si = 0; si < exposed.Length; si++)
+                            {
+                                var body = exposed[si].Body;
+                                var site = exposed[si].Site;
+                                if (body == null || body.Id != bodyId || site.Exposure <= 0 || site.Burial == BurialDepth.Deep) continue;
+                                matchedBody = body;
+                                local += w.Resources.AccessibleAt(body, site, material);
+                            }
+                            if (matchedBody != null && local > 0)
+                            {
+                                total = accessIndex.Total(matchedBody, material);
+                                if (total > 0)
+                                {
+                                    initial = total;
+                                    share = Math.Min(1.0, local / total);
+                                    if (!openingBodyRemaining.TryGetValue(sourceId, out double bodyOpening))
+                                    {
+                                        bodyOpening = state != null ? Math.Max(0, state.Remaining) : total;
+                                        openingBodyRemaining[sourceId] = bodyOpening;
+                                    }
+                                    stateBefore = state != null ? Math.Max(0, state.Remaining) : total;
+                                    groupCap = Math.Min(stateBefore, Math.Max(0, bodyOpening * share));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Sum RequestedGross sorted ascending (independent of Camp.Id / Player order)
+                // for exact floating-point invariance under entity-ID and player-ID swaps.
+                var sortedReqs = new double[members.Length];
+                for (int i = 0; i < members.Length; i++) sortedReqs[i] = members[i].Plan.RequestedGross;
+                Array.Sort(sortedReqs);
+                double totalRequested = 0;
+                for (int i = 0; i < sortedReqs.Length; i++) totalRequested += sortedReqs[i];
+
+                bool contested = totalRequested > groupCap + 1e-9;
+                var realized = new double[members.Length];
+                if (groupCap > 1e-12 && totalRequested > 1e-12)
+                {
+                    if (totalRequested > groupCap)
+                    {
+                        for (int i = 0; i < members.Length; i++)
+                            realized[i] = groupCap * (members[i].Plan.RequestedGross / totalRequested);
+                        var sortedReal = (double[])realized.Clone();
+                        Array.Sort(sortedReal);
+                        double sumReal = 0;
+                        for (int i = 0; i < sortedReal.Length; i++) sumReal += sortedReal[i];
+                        if (sumReal > groupCap && sumReal > 1e-12)
+                        {
+                            double fix = groupCap / sumReal;
+                            for (int i = 0; i < members.Length; i++) realized[i] *= fix;
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < members.Length; i++) realized[i] = members[i].Plan.RequestedGross;
+                    }
+                }
+
+                var sortedFinal = (double[])realized.Clone();
+                Array.Sort(sortedFinal);
+                double totalDebited = 0;
+                for (int i = 0; i < sortedFinal.Length; i++) totalDebited += sortedFinal[i];
+                totalDebited = Math.Min(stateBefore, Math.Min(groupCap, totalDebited));
+
+                double runningBefore = stateBefore;
+                if (totalDebited > 1e-12)
+                {
+                    if (state == null)
+                    {
+                        state = new MaterialSourceState
+                        {
+                            Id = sourceId,
+                            Material = material,
+                            Initial = initial,
+                            Remaining = stateBefore,
+                            LastDays = days
+                        };
+                        w.MaterialSources.Add(state);
+                        MaterialEconomy.RegisterSourceState(w, state);
+                    }
+                    state.Remaining = Math.Max(0, stateBefore - totalDebited);
+                    state.LastDays = days;
+                }
+
+                var societies = new int[members.Length];
+                for (int i = 0; i < members.Length; i++) societies[i] = members[i].Camp.SocietyId;
+                knowledgeUpdates.Add((sourceId, tile, material, isBody, share, Math.Max(0, stateBefore - totalDebited), societies));
+
+                record.ExpeditionReports ??= new List<ExpeditionReport>();
+                for (int i = 0; i < members.Length; i++)
+                {
+                    var camp = members[i].Camp;
+                    var plan = members[i].Plan;
+                    double gross = realized[i];
+                    if (gross > 1e-12)
+                    {
+                        double receiptAfter = Math.Max(0, runningBefore - gross);
+                        double receiptAmount = runningBefore - receiptAfter;
+                        double rate = Math.Max(1e-9, SpecialistProductivity.ExtractionRate(w, camp, material, WorkforceRoles.Gatherer));
+                        record.MaterialTransfers.Add(new MaterialReceipt
+                        {
+                            Camp = camp.Id,
+                            Society = camp.SocietyId,
+                            Tile = tile,
+                            Source = sourceId,
+                            Material = material,
+                            Role = "Expedition",
+                            Amount = receiptAmount,
+                            Before = runningBefore,
+                            After = receiptAfter,
+                            WorkerIntervals = receiptAmount / rate,
+                            Days = days
+                        });
+                        runningBefore = receiptAfter;
+                        if (material == MaterialId.Wood)
+                            EcologicalPressure.RecordMaterialExtraction(tile, camp.Id, "Timber extraction", "Wood", plan.RequestedGross, gross, record);
+                    }
+
+                    double delivered = gross * (1.0 - plan.LossRate);
+                    double transitLoss = Math.Max(0, gross - delivered);
+                    if (delivered > 1e-12)
+                    {
+                        if (material == MaterialId.Stone) camp.Inventory.Stone += delivered;
+                        else if (material == MaterialId.Clay) camp.Inventory.Clay += delivered;
+                        else if (material == MaterialId.Wood) camp.Inventory.Wood += delivered;
+
+                        deliveredByCamp.TryGetValue(camp.Id, out var prevDeliv);
+                        if (material == MaterialId.Stone) prevDeliv.Stone += delivered;
+                        else if (material == MaterialId.Clay) prevDeliv.Clay += delivered;
+                        else if (material == MaterialId.Wood) prevDeliv.Wood += delivered;
+                        deliveredByCamp[camp.Id] = prevDeliv;
+                    }
+
+                    double fillRatio = plan.RequestedGross > 1e-12 ? Numbers.Clamp(gross / plan.RequestedGross, 0, 1) : 0;
+                    double refundFrac = Math.Max(0, 1.0 - fillRatio);
+                    double refP = plan.PaymentParts[0] * refundFrac;
+                    double refA = plan.PaymentParts[1] * refundFrac;
+                    double refQ = plan.PaymentParts[2] * refundFrac;
+                    double refunded = refP + refA + refQ;
+                    if (refunded > 1e-12)
+                    {
+                        camp.PlantFood += refP;
+                        camp.AnimalFood += refA;
+                        camp.AquaticFood += refQ;
+                        var demo = record.Demographics.FirstOrDefault(d => d.Camp == camp.Id);
+                        if (demo != null) demo.TradeFood += refunded;
+                    }
+
+                    string status = gross <= 1e-12 ? "Exhausted" : (contested ? "Contested" : "Completed");
+                    string reason = gross <= 1e-12 ? "Source exhausted on arrival" : (contested ? "Shared finite source proportionally" : "");
+                    double hazard = PhysicalDemography.Enabled(w.Config) ? AdditionalMortality(w, camp) : 0;
+                    record.ExpeditionReports.Add(ReportFromPlan(plan, gross, delivered, transitLoss,
+                        plan.MarginRefundedFood + refunded, hazard, status, reason));
+                }
+            }
+
+            // Refresh MaterialKnowledge after all Step 4b groups have finished debiting so multi-tile
+            // DepositBody tiles always record their true final end-of-Step-4b ObservedBand with zero tile-order bias.
+            for (int ui = 0; ui < knowledgeUpdates.Count; ui++)
+            {
+                var u = knowledgeUpdates[ui];
+                double postTileAvailable;
+                if (u.IsBody)
+                {
+                    var finalState = MaterialEconomy.SourceState(w, u.SourceId);
+                    double finalRemaining = finalState != null ? Math.Max(0, finalState.Remaining) : u.FallbackRemaining;
+                    postTileAvailable = Math.Max(0, finalRemaining * u.Share);
+                }
+                else
+                {
+                    postTileAvailable = u.FallbackRemaining;
+                }
+                int postBand = MaterialQuantityBand(postTileAvailable);
+                for (int si = 0; si < u.Societies.Length; si++)
+                    UpsertMaterialKnowledge(w, knowledgeByKey, u.Societies[si], u.SourceId, u.Tile, u.Material, days, postBand, ref knowledgeAdded);
+            }
+
+            if (knowledgeAdded)
+            {
+                w.MaterialKnowledge.Sort((a, b) =>
+                {
+                    int cmp = a.Society.CompareTo(b.Society);
+                    if (cmp != 0) return cmp;
+                    cmp = a.Tile.CompareTo(b.Tile);
+                    if (cmp != 0) return cmp;
+                    return string.Compare(a.Source, b.Source, StringComparison.Ordinal);
+                });
+                accessIndex.RefreshKnowledge(w);
+            }
+
+            CanonicalizeReports(record);
+            return deliveredByCamp;
+        }
+
+        internal static void CanonicalizeReports(TurnRecord record)
+        {
+            if (record?.ExpeditionReports == null) return;
+            if (record.ExpeditionReports.Count == 0) { record.ExpeditionReports = null; return; }
+            record.ExpeditionReports.Sort((a, b) =>
+            {
+                int cmp = a.Camp.CompareTo(b.Camp);
+                if (cmp != 0) return cmp;
+                cmp = a.Tile.CompareTo(b.Tile);
+                if (cmp != 0) return cmp;
+                cmp = ((int)a.Material).CompareTo((int)b.Material);
+                if (cmp != 0) return cmp;
+                return string.Compare(a.Source ?? "", b.Source ?? "", StringComparison.Ordinal);
+            });
+        }
+
+        private static long ParseBodyId(string sourceId)
+        {
+            if (string.IsNullOrEmpty(sourceId) || !sourceId.StartsWith("body:", StringComparison.Ordinal)) return -1;
+            int secondColon = sourceId.IndexOf(':', 5);
+            if (secondColon <= 5) return -1;
+            return long.TryParse(sourceId.Substring(5, secondColon - 5), NumberStyles.Integer, CultureInfo.InvariantCulture, out long id)
+                ? id : -1;
         }
 
         // Pure, owner-known Elder information need builder shared by DemandControl.Plan
@@ -1079,9 +2313,17 @@ namespace Anthropocene.Simulation
                             double surfaceQty = r.SurfaceAccessible(tile, matDef.Id);
                             if (!(surfaceQty > 0)) continue;
                             string sourceId = "surface:" + tile + ":" + (int)matDef.Id;
-                            double observedQty = surfaceQty;
-                            var state = accessIndex.State(sourceId);
-                            if (state != null) observedQty = Math.Max(0, state.Remaining);
+                            double observedQty;
+                            if (matDef.Id == MaterialId.Wood)
+                            {
+                                observedQty = ProjectSurfaceWoodAvailable(w, tile, surfaceQty, w.Days);
+                            }
+                            else
+                            {
+                                observedQty = surfaceQty;
+                                var state = accessIndex.State(sourceId);
+                                if (state != null) observedQty = Math.Max(0, state.Remaining);
+                            }
                             int band = MaterialQuantityBand(observedQty);
                             UpsertMaterialKnowledge(w, knowledgeByKey, society.Id, sourceId, tile, matDef.Id, w.Days, band, ref knowledgeAdded);
                         }

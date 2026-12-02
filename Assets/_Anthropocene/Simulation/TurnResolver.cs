@@ -164,6 +164,9 @@ namespace Anthropocene.Simulation
                 camp.Population -= order.Population;
                 w.Hunters.Add(hunter); record.Log("Tribe " + camp.Player + " dispatched " + hunter.Population + " hunters [" + hunter.Id + "].");
             }
+            if (ExpeditionEconomy.Enabled(w))
+                using (PhaseProfile.Scope("Expedition.Open"))
+                    ExpeditionEconomy.Open(w, prepared, record);
             Dictionary<int, int> hunterTilesBeforeMove = null;
             if (ExpeditionEconomy.Enabled(w))
             {
@@ -182,6 +185,7 @@ namespace Anthropocene.Simulation
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
             Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
+            ExpeditionEconomy.CanonicalizeReports(record);
             foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;c.ExpeditionRuntime=null;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Reintegrate).OrderBy(o => o.Entity))
             {
