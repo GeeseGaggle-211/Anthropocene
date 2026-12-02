@@ -10,6 +10,7 @@ namespace Anthropocene.Simulation
     // Persisted IDs: append new values; never infer identity from catalog order.
     public enum MaterialId : ushort
     {
+        None = 0,
         Stone = 1, Clay = 2, Wood = 3, Copper = 10, Tin = 11, Gold = 12, Lead = 13, Zinc = 14, Silver = 15,
         Salt = 16, Limestone = 17, Silica = 18, Gypsum = 19, Iron = 20, Sulfur = 21, Nitrate = 22,
         Coal = 30, Petroleum = 31, NaturalGas = 32, Bauxite = 33, Phosphate = 34, Potash = 35, Manganese = 36,
@@ -67,7 +68,7 @@ namespace Anthropocene.Simulation
         public static MaterialDefinition Get(MaterialId id) => ById.TryGetValue(id, out var value) ? value : throw new ArgumentOutOfRangeException(nameof(id));
         // A capability contract only: does not add research, observations, or knowledge to the opening.
         public static bool Discoverable(MaterialId id, ISet<string> technologies)
-        { var m = Get(id); return !m.Reserved && (m.DiscoveryTechnology.Length == 0 || technologies != null && technologies.Contains(m.DiscoveryTechnology)); }
+        { if (id == MaterialId.None) return false; var m = Get(id); return !m.Reserved && (m.DiscoveryTechnology.Length == 0 || technologies != null && technologies.Contains(m.DiscoveryTechnology)); }
         public static string Hash => Digest(string.Join(";", Materials.Select(m => ((int)m.Id) + ":" + m.Name + ":" + m.DiscoveryTechnology + ":" + m.BaseAccessibleFraction.ToString("R", CultureInfo.InvariantCulture) + ":" + m.Concentration.ToString("R", CultureInfo.InvariantCulture) + ":" + m.Reserved)));
         internal static string Digest(string value)
         { using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", ""); }

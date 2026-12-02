@@ -31,7 +31,7 @@ namespace Anthropocene.Simulation
                 var policy = settings.Subsistence ?? new SubsistencePolicy { Automatic = c.Player != 0 };
                 settings.Subsistence = SubsistenceClaims.ChoosePolicy(w, c, policy, index);
             }
-            if (IsDemandControl(w.Config)) return DemandController.Plan(w, c, settings, fishingAccess, out production, out allocation);
+            if (IsDemandControl(w.Config)) return DemandController.Plan(w, c, settings, fishingAccess, out production, out allocation, index);
             return EconomicPlanner.Plan(w, c, settings, EconomicPlanner.ConfiguredRule(w.Config), out _, out production);
         }
     }
@@ -217,17 +217,24 @@ namespace Anthropocene.Simulation
             // The committed Elder split and (CaptureDemandAllocations) every scored split.
             public ElderAction ElderAction;
             public List<ElderAction> KernelCandidates;
+            public InformationNeed[] InformationNeeds = Array.Empty<InformationNeed>();
         }
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, out ProductionOrder production, out Allocation allocation)
-            => Plan(w, c, settings, null, out production, out allocation);
+            => Plan(w, c, settings, null, out production, out allocation, null);
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, FishingAccessPlan fishingAccess,
-            out ProductionOrder production, out Allocation allocation)
+            out ProductionOrder production, out Allocation allocation, PlanningIndex index = null)
         {
             production = null; var alloc = new Allocation(); allocation = alloc;
             var e = settings.Copy(); e.Assignments.Clear(); e.Labor = null;
-            if (c.Population <= 0 || !CultivationEconomy.EconomyEnabled(w, c)) { e.AutomationTurns = 0; return e; }
+            if (c.Population <= 0 || !CultivationEconomy.EconomyEnabled(w, c))
+            {
+                e.AutomationTurns = 0;
+                if (c.Population > 0 && ExpeditionEconomy.Enabled(w))
+                    alloc.InformationNeeds = ExpeditionEconomy.ComputeInformationNeeds(w, c, alloc, null, index);
+                return e;
+            }
             var cfg = w.Config; var n = cfg.Neolithic;
             double years = cfg.TurnDays / cfg.DaysPerYear, intervals = cfg.GenerationIntervals, perYear = cfg.DaysPerYear / cfg.BaseDays;
             int residents = c.Population;
@@ -2153,6 +2160,9 @@ namespace Anthropocene.Simulation
             if (protectedSplit && protectedClothingUnits >= 0)
                 production.ProtectedClothingUnits = alloc.Requests.Where(q => q.Service == "clothing" && q.Class == ServiceClass.Protected).Sum(q => q.Granted);
             foreach (var request in alloc.Requests) request.GrantedBeforeProduction = request.Granted;
+            alloc.InformationNeeds = ExpeditionEconomy.Enabled(w)
+                ? ExpeditionEconomy.ComputeInformationNeeds(w, c, alloc, d, index)
+                : Array.Empty<InformationNeed>();
             return intent;
         }
 

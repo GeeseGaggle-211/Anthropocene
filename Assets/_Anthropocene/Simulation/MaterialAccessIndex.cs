@@ -18,17 +18,22 @@ namespace Anthropocene.Simulation
         private readonly WorldResourceState resources;
         private readonly WorldState world;
         private readonly Dictionary<int, SiteRef[]> sitesByTile;
+        private readonly Dictionary<int, SiteRef[]> exposedSitesByTile;
         private readonly Dictionary<(long, MaterialId), double> totals;
         private readonly Dictionary<string, MaterialSourceState> states = new Dictionary<string, MaterialSourceState>(StringComparer.Ordinal);
         private readonly HashSet<(int Society, string Source, int Tile)> knowledge = new HashSet<(int, string, int)>();
+        private volatile Dictionary<int, MaterialKnowledge[]> knownBySociety = new Dictionary<int, MaterialKnowledge[]>();
+        private List<MaterialKnowledge> knowledgeSource;
         private int stateCount;
         private int knowledgeCount;
+        private volatile bool knowledgeDirty;
 
         private MaterialAccessIndex(WorldState world)
         {
             this.world = world;
             resources = world.Resources;
             var sites = new Dictionary<int, List<SiteRef>>();
+            var exposed = new Dictionary<int, List<SiteRef>>();
             totals = new Dictionary<(long, MaterialId), double>();
             if (resources != null)
                 foreach (var body in resources.Bodies.OrderBy(b => b.Id))
@@ -42,8 +47,15 @@ namespace Anthropocene.Simulation
                         if (!sites.TryGetValue(tileGroup.Key, out var list)) sites[tileGroup.Key] = list = new List<SiteRef>();
                         list.Add(new SiteRef(body, tileGroup.First()));
                     }
+                    foreach (var site in body.Sites)
+                    {
+                        if (site.Exposure <= 0 || site.Burial == BurialDepth.Deep) continue;
+                        if (!exposed.TryGetValue(site.Tile, out var exposedList)) exposed[site.Tile] = exposedList = new List<SiteRef>();
+                        exposedList.Add(new SiteRef(body, site));
+                    }
                 }
             sitesByTile = sites.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
+            exposedSitesByTile = exposed.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
             RefreshStates(world);
             RefreshKnowledge(world);
         }
@@ -59,7 +71,10 @@ namespace Anthropocene.Simulation
                 index = world.MaterialIndex;
             }
             if (index.stateCount != (world.MaterialSources?.Count ?? 0)) index.RefreshStates(world);
-            if (index.knowledgeCount != (world.MaterialKnowledge?.Count ?? 0)) index.RefreshKnowledge(world);
+            if (index.knowledgeDirty
+                || !ReferenceEquals(index.knowledgeSource, world.MaterialKnowledge)
+                || index.knowledgeCount != (world.MaterialKnowledge?.Count ?? 0))
+                index.RefreshKnowledge(world);
             return index;
         }
 
@@ -77,19 +92,51 @@ namespace Anthropocene.Simulation
         {
             lock (states) { states[state.Id] = state; stateCount++; }
         }
-        private void RefreshKnowledge(WorldState world)
+        internal void RefreshKnowledge(WorldState world)
         {
-            knowledge.Clear();
-            if (world.MaterialKnowledge != null)
-                foreach (var entry in world.MaterialKnowledge)
-                    knowledge.Add((entry.Society, entry.Source, entry.Tile));
-            knowledgeCount = world.MaterialKnowledge?.Count ?? 0;
+            lock (knowledge)
+            {
+                knowledge.Clear();
+                var grouped = new Dictionary<int, List<MaterialKnowledge>>();
+                if (world.MaterialKnowledge != null)
+                    foreach (var entry in world.MaterialKnowledge)
+                    {
+                        if (entry == null) continue;
+                        knowledge.Add((entry.Society, entry.Source, entry.Tile));
+                        if (!grouped.TryGetValue(entry.Society, out var list)) grouped[entry.Society] = list = new List<MaterialKnowledge>();
+                        list.Add(entry);
+                    }
+                var built = new Dictionary<int, MaterialKnowledge[]>(grouped.Count);
+                foreach (var pair in grouped)
+                {
+                    pair.Value.Sort((a, b) =>
+                    {
+                        int cmp = a.Tile.CompareTo(b.Tile);
+                        if (cmp != 0) return cmp;
+                        return string.Compare(a.Source, b.Source, StringComparison.Ordinal);
+                    });
+                    built[pair.Key] = pair.Value.ToArray();
+                }
+                knownBySociety = built;
+                knowledgeSource = world.MaterialKnowledge;
+                knowledgeCount = world.MaterialKnowledge?.Count ?? 0;
+                knowledgeDirty = false;
+            }
         }
         internal bool Remember(int society, string source, int tile)
         {
-            if (!knowledge.Add((society, source, tile))) return false;
-            knowledgeCount++;
-            return true;
+            lock (knowledge)
+            {
+                if (!knowledge.Add((society, source, tile))) return false;
+                knowledgeCount++;
+                knowledgeDirty = true;
+                return true;
+            }
+        }
+        internal IReadOnlyList<MaterialKnowledge> KnownBySociety(int societyId)
+        {
+            var map = knownBySociety;
+            return map.TryGetValue(societyId, out var entries) ? entries : Array.Empty<MaterialKnowledge>();
         }
         internal MaterialSourceState State(string id)
         {
@@ -100,6 +147,7 @@ namespace Anthropocene.Simulation
             states.TryGetValue(id, out var state); return state;
         }
         internal SiteRef[] Sites(int tile) => sitesByTile.TryGetValue(tile, out var sites) ? sites : Array.Empty<SiteRef>();
+        internal SiteRef[] ExposedSitesAt(int tile) => exposedSitesByTile.TryGetValue(tile, out var sites) ? sites : Array.Empty<SiteRef>();
         internal double Total(DepositBody body, MaterialId material) => totals.TryGetValue((body.Id, material), out double total) ? total : 0;
     }
 }

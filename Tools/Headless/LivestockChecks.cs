@@ -142,7 +142,7 @@ internal static class LivestockChecks
         Check(SaveCodec.Fingerprint(w)==SaveCodec.Fingerprint(loaded),"exchange and traction save continuation is deterministic");
         string before=SaveCodec.Fingerprint(w);var o=new AgentObservationBuilder().Build(w,1);var own=o.Settlements.Single(c=>c.Id==2);
         Check(own.LivestockEnabled&&own.TractionReceipts.Length==1,"owner observes paid traction costs");
-        var dto=ObservationContract.Deserialize(ObservationContract.Serialize(o,w.Camps[1].Mandate));Check(dto.Schema==31&&dto.Settlements.Single(c=>c.Id==2).TractionReceipts.Length==1,"schema 31 carries traction receipts");
+        var dto=ObservationContract.Deserialize(ObservationContract.Serialize(o,w.Camps[1].Mandate));Check(dto.Schema==32&&dto.Settlements.Single(c=>c.Id==2).TractionReceipts.Length==1,"schema 32 carries traction receipts");
         own.LivestockPolicy.TargetAnimals=99;own.TractionReceipts[0].Feed=99;Check(SaveCodec.Fingerprint(w)==before,"observations are detached and pure");
         var e=EconomicIntent.From(w.Camps[1]);e.Livestock.MaximumSalePercent=101;Check(EconomicIntents.Validate(o,own,e)!=null,"invalid sale fraction is rejected");
         w.Camps[1].LivestockPolicy.Species="missing-species";bool rejected=false;

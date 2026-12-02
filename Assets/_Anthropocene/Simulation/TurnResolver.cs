@@ -164,6 +164,12 @@ namespace Anthropocene.Simulation
                 camp.Population -= order.Population;
                 w.Hunters.Add(hunter); record.Log("Tribe " + camp.Player + " dispatched " + hunter.Population + " hunters [" + hunter.Id + "].");
             }
+            Dictionary<int, int> hunterTilesBeforeMove = null;
+            if (ExpeditionEconomy.Enabled(w))
+            {
+                hunterTilesBeforeMove = new Dictionary<int, int>(w.Hunters.Count);
+                foreach (var h in w.Hunters) hunterTilesBeforeMove[h.Id] = h.Tile;
+            }
             using (PhaseProfile.Scope("Movement"))
             {
                 Supply.ProvisionDepartures(w, locked, record, prepared.Placement);
@@ -176,7 +182,7 @@ namespace Anthropocene.Simulation
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
             Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
-            foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
+            foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;c.ExpeditionRuntime=null;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Reintegrate).OrderBy(o => o.Entity))
             {
                 var hunter = w.Hunters.FirstOrDefault(h => h.Id == order.Entity); if (hunter == null) continue;
@@ -210,6 +216,9 @@ namespace Anthropocene.Simulation
             KilnEconomy.Close(w, record); WeirEconomy.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
             using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
+            if (ExpeditionEconomy.Enabled(w))
+                using (PhaseProfile.Scope("Prospecting"))
+                    ExpeditionEconomy.ResolveProspecting(w, locked, hunterTilesBeforeMove, record);
             // Close phase, after demography and progression: freeze the post-demography snapshot, then fission (Docs/Fission.md).
             // Immigration between known settlements precedes fission (QoLFissionTradeDesign 4, 9); its sources and arrivals sit out fission this turn.
             // The commit is after economy/demography, so its population boundary first enters economy/demography next turn.
@@ -254,6 +263,7 @@ namespace Anthropocene.Simulation
             {
                 ContactKnowledge.EndTurn(w, execution);
                 UpdateFishingGroundKnowledge(w, prepared.FishingPlans, record, resolvedFisheryOperations);
+                if (ExpeditionEconomy.Enabled(w)) ExpeditionEconomy.PruneSurveyMemory(w);
             }
             LastMetrics.KnowledgeMilliseconds = phaseTimer.Elapsed.TotalMilliseconds;
             w.History.Add(record); w.Turn++;
@@ -493,7 +503,7 @@ namespace Anthropocene.Simulation
             double practiceTime = time * w.Config.BaseDays / w.Config.PracticeDays;
             var requests = new List<Tuple<Hunter, Herd, int>>();
             var huntingIndex = new PlanningIndex(w);
-            var committedElsewhere = new HashSet<int>(orders.Where(o => o.Kind == OrderKind.Fish || o.Kind == OrderKind.Reintegrate).Select(o => o.Entity));
+            var committedElsewhere = new HashSet<int>(orders.Where(o => o.Kind == OrderKind.Fish || o.Kind == OrderKind.Reintegrate || o.Kind == OrderKind.Prospect).Select(o => o.Entity));
             foreach (var hunter in w.Hunters.Where(h => establishedHunters.Contains(h.Id) && h.Population > 0 && !committedElsewhere.Contains(h.Id)).OrderBy(h => h.Id))
             {
                 var herd = huntingIndex.VisibleHerds(new[] { hunter.Tile }).Where(h => h.DomesticCamp < 0)
@@ -605,7 +615,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
-            KilnEconomy.Validate(w); WeirEconomy.Validate(w);PastureEconomy.Validate(w);LivestockEconomy.Validate(w);
+            KilnEconomy.Validate(w); WeirEconomy.Validate(w);PastureEconomy.Validate(w);LivestockEconomy.Validate(w);ExpeditionEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

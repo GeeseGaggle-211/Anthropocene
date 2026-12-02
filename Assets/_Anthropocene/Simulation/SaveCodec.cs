@@ -46,7 +46,7 @@ namespace Anthropocene.Simulation
             using (var writer = new BinaryWriter(buffered))
             {
                 // Geography dominates the save. Fixed primitive records avoid reflection and repeated XML member names for every tile.
-                var metadata = CopyWithoutTiles(world);
+                var metadata = CopyWithoutTiles(world, true);
                 // Count then emit the same committed graph. Two linear passes
                 // avoid a metadata-sized array or temporary file, and preserve
                 // envelope-11 payloads/fingerprints below the Int32 boundary.
@@ -274,7 +274,7 @@ namespace Anthropocene.Simulation
             var config = world.Config;
             world.MaterialSources = world.MaterialSources ?? new System.Collections.Generic.List<MaterialSourceState>();
             world.MaterialKnowledge = world.MaterialKnowledge ?? new System.Collections.Generic.List<MaterialKnowledge>();
-            KilnEconomy.Validate(world); WeirEconomy.Validate(world);PastureEconomy.Validate(world);LivestockEconomy.Validate(world);
+            KilnEconomy.Validate(world); WeirEconomy.Validate(world);PastureEconomy.Validate(world);LivestockEconomy.Validate(world);ExpeditionEconomy.Validate(world);
             world.FisherySites = world.FisherySites ?? new System.Collections.Generic.List<FisherySite>();
             world.DemographicMigrations = world.DemographicMigrations ?? new System.Collections.Generic.List<DemographicMigrationRecord>();
             foreach (var camp in world.Camps)
@@ -303,6 +303,7 @@ namespace Anthropocene.Simulation
                 if (soc.CivicPrecedents == null) soc.CivicPrecedents = new System.Collections.Generic.List<string>();
                 CivicGovernance.ValidateLoadedSociety(soc);
                 soc.FishingGroundKnowledge = soc.FishingGroundKnowledge ?? new System.Collections.Generic.List<FishingGroundSnapshot>();
+                soc.SurveyMemory = soc.SurveyMemory ?? new System.Collections.Generic.List<TileSurveySnapshot>();
             }
             bool legacyGenerationalConfig = config.StartingReserveGenerations <= 0 && config.HunterCarryGenerations <= 0 && config.MinimumStorageGenerations <= 0 && config.MaximumStorageGenerations <= 0;
             if (config.StartingReserveGenerations <= 0) config.StartingReserveGenerations = 1;
@@ -347,7 +348,7 @@ namespace Anthropocene.Simulation
                 foreach (var herd in world.Herds.Where(h => h.DomesticCamp < 0 && h.Capacity == 32)) herd.Capacity = config.GetSpecies(herd.Species).MaximumHerdSize;
             }
         }
-        private static WorldState CopyWithoutTiles(WorldState w) => new WorldState { PastureAgreements=w.PastureAgreements?.OrderBy(a=>a.Id).ToList(), NextPastureAgreement=w.NextPastureAgreement, Weirs = w.Weirs?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), Kilns = w.Kilns?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), SubsistenceClaims = w.SubsistenceClaims?.OrderBy(c => c.Tile).ThenBy(c => c.Resource).ToList(), Canals = w.Canals?.OrderBy(s => s.Id).ToList(), IrrigatedFields = w.IrrigatedFields?.OrderBy(f => f.Tile).ToList(), MaterialSources = w.MaterialSources, MaterialKnowledge = w.MaterialKnowledge, FixedHousing = w.FixedHousing?.OrderBy(s => s.CampId).ThenBy(s => s.Tile).ToList(), FisherySites = w.FisherySites?.OrderBy(s => s.TileId).ToList(), DemographicMigrations = w.DemographicMigrations, Version = w.Version, Seed = w.Seed, Turn = w.Turn, NextId = w.NextId, PlayerCount = w.PlayerCount, Days = w.Days, Config = w.Config, Camps = w.Camps, Societies = w.Societies, Improvements = w.Improvements, Hunters = w.Hunters, Herds = w.Herds, Rivers = w.Rivers, History = w.History, Generation = w.Generation, Tiles = null };
+        private static WorldState CopyWithoutTiles(WorldState w, bool canonicalizeSocieties = false) => new WorldState { PastureAgreements=w.PastureAgreements?.OrderBy(a=>a.Id).ToList(), NextPastureAgreement=w.NextPastureAgreement, Weirs = w.Weirs?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), Kilns = w.Kilns?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), SubsistenceClaims = w.SubsistenceClaims?.OrderBy(c => c.Tile).ThenBy(c => c.Resource).ToList(), Canals = w.Canals?.OrderBy(s => s.Id).ToList(), IrrigatedFields = w.IrrigatedFields?.OrderBy(f => f.Tile).ToList(), MaterialSources = w.MaterialSources, MaterialKnowledge = w.MaterialKnowledge?.OrderBy(k => k == null ? int.MinValue : k.Society).ThenBy(k => k == null ? int.MinValue : k.Tile).ThenBy(k => k == null ? null : k.Source, StringComparer.Ordinal).ThenBy(k => k == null ? -1 : (int)k.Material).ThenBy(k => k == null ? double.NegativeInfinity : k.SurveyedDays).ThenBy(k => k == null ? double.NegativeInfinity : k.DiscoveredDays).ThenBy(k => k == null ? int.MinValue : k.ObservedBand).ToList(), FixedHousing = w.FixedHousing?.OrderBy(s => s.CampId).ThenBy(s => s.Tile).ToList(), FisherySites = w.FisherySites?.OrderBy(s => s.TileId).ToList(), DemographicMigrations = w.DemographicMigrations, Version = w.Version, Seed = w.Seed, Turn = w.Turn, NextId = w.NextId, PlayerCount = w.PlayerCount, Days = w.Days, Config = w.Config, Camps = w.Camps, Societies = canonicalizeSocieties ? w.Societies?.Select(s => s?.WithSortedSurveyMemory()).ToList() : w.Societies, Improvements = w.Improvements, Hunters = w.Hunters, Herds = w.Herds, Rivers = w.Rivers, History = w.History, Generation = w.Generation, Tiles = null };
         public static string ConfigurationHash(SimulationConfig config)
         {
             using (var output = new MemoryStream())

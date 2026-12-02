@@ -8,7 +8,23 @@ namespace Anthropocene.Simulation
     {
         public static bool InRange(WorldState w, Camp camp, int tile) => w.Map.Reachable(camp.Tile, tile, w.Config.SupplyRange, n => w.CanEnter(n, true, camp));
         public static bool Connected(WorldState w, Hunter h) => InRange(w, w.Camps.First(c => c.Id == h.SourceCamp), h.Tile);
-        public static double Capacity(WorldState w, Hunter h) => h.Population * Math.Max(w.Config.CarryingCapacityPerHunter, w.Config.Consumption * w.Config.GenerationIntervals * w.Config.HunterCarryGenerations);
+        private static double BaseCapacity(WorldState w, Hunter h)
+            => h.Population * Math.Max(w.Config.CarryingCapacityPerHunter,
+                w.Config.Consumption * w.Config.GenerationIntervals * w.Config.HunterCarryGenerations);
+        internal static double MaxCapacity(WorldState w, Hunter h)
+        {
+            double baseCapacity = BaseCapacity(w, h);
+            return w.Config.Expeditions == null
+                ? baseCapacity
+                : baseCapacity * (1.0 + w.Config.Expeditions.PotteryCarryBonus);
+        }
+        public static double Capacity(WorldState w, Hunter h)
+        {
+            double baseCapacity = BaseCapacity(w, h);
+            if (w.Config.Expeditions == null) return baseCapacity;
+            var camp = w.Camps.FirstOrDefault(c => c.Id == h.SourceCamp);
+            return baseCapacity * ExpeditionEconomy.EnduranceMultiplier(w, camp);
+        }
         // A shrinking calendar changes the next provisioning target, not the
         // legality of stock carried from the just-committed physical interval.
         internal static double CommittedCapacity(WorldState w, Hunter h)
@@ -19,8 +35,11 @@ namespace Anthropocene.Simulation
                 var last = w.History[w.History.Count - 1];
                 if (Math.Abs(last.StartDays + last.Duration - w.Days) < 1e-7) days = Math.Max(days, last.Duration);
             }
-            return h.Population * Math.Max(w.Config.CarryingCapacityPerHunter,
+            double baseCommitted = h.Population * Math.Max(w.Config.CarryingCapacityPerHunter,
                 w.Config.Consumption * days / w.Config.BaseDays * w.Config.HunterCarryGenerations);
+            if (w.Config.Expeditions == null) return baseCommitted;
+            // Jars loaded at departure remain in the detached party's hands even if home-camp Pots decay or are traded.
+            return baseCommitted * (1.0 + w.Config.Expeditions.PotteryCarryBonus);
         }
 
         private static LogisticsRecord Entry(TurnRecord record, Hunter h)
@@ -41,7 +60,10 @@ namespace Anthropocene.Simulation
                         placement.Destinations[camp.Id] != camp.Tile);
                 if (!moving || !Connected(w, hunter)) continue;
                 // Withdraw while the old planning-position supply path still exists, before movement commits.
-                double desired = Math.Min(Capacity(w, hunter), hunter.Population * w.Config.Consumption * w.Config.GenerationIntervals * w.Config.ExpeditionProvisionTurns);
+                double baseDesired = hunter.Population * w.Config.Consumption * w.Config.GenerationIntervals * w.Config.ExpeditionProvisionTurns;
+                double desired = w.Config.Expeditions == null
+                    ? Math.Min(Capacity(w, hunter), baseDesired)
+                    : Math.Min(Capacity(w, hunter), baseDesired * ExpeditionEconomy.EnduranceMultiplier(w, camp));
                 double reserve = camp.Population * w.Config.Consumption * w.Config.GenerationIntervals * w.Config.CampProvisionReserveTurns;
                 double loaded = Math.Min(Math.Max(0, desired - hunter.CarriedFood), Math.Max(0, camp.Food - reserve));
                 camp.Food -= loaded; hunter.CarriedFood += loaded; Entry(record, hunter).ProvisionsLoaded += loaded;
@@ -79,7 +101,10 @@ namespace Anthropocene.Simulation
             foreach (var hunter in w.Hunters.OrderBy(h => h.Id))
             {
                 var entry = Entry(record, hunter); entry.InSupply = Connected(w, hunter);
-                if (hunter.CarriedFood > Capacity(w, hunter)) { entry.InventoryLoss += hunter.CarriedFood - Capacity(w, hunter); entry.Overflow += hunter.CarriedFood - Capacity(w, hunter); hunter.CarriedFood = Capacity(w, hunter); }
+                double limit = w.Config.Expeditions == null
+                    ? Capacity(w, hunter)
+                    : MaxCapacity(w, hunter);
+                if (hunter.CarriedFood > limit) { entry.InventoryLoss += hunter.CarriedFood - limit; entry.Overflow += hunter.CarriedFood - limit; hunter.CarriedFood = limit; }
                 entry.EndingCarriedFood = hunter.CarriedFood;
             }
         }

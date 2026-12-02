@@ -106,17 +106,20 @@ namespace Anthropocene.Simulation
     }
     public sealed class UnitObservation
     {
-        public readonly int Id, Tile, Population, Player, SourceCamp, EconomicTransitionWaypoint;
-        public readonly bool InSupply, EconomicTransitionRecall;
+        public readonly int Id, Tile, Population, Player, SourceCamp, EconomicTransitionWaypoint, ScoutTargetTile;
+        public readonly bool InSupply, EconomicTransitionRecall, ScoutHomeReturn;
         public readonly int Provisions, DeficitTurns;
+        public readonly ScoutObjective ScoutObjective;
         public UnitObservation(int id, int tile, int population, int player, bool inSupply = false,
             int provisions = 0, int deficitTurns = 0, int sourceCamp = -1,
-            bool economicTransitionRecall = false, int economicTransitionWaypoint = -1)
+            bool economicTransitionRecall = false, int economicTransitionWaypoint = -1,
+            ScoutObjective scoutObjective = ScoutObjective.None, int scoutTargetTile = -1, bool scoutHomeReturn = false)
         {
             SourceCamp = sourceCamp; Id = id; Tile = tile; Population = population;
             Player = player; InSupply = inSupply; Provisions = provisions;
             DeficitTurns = deficitTurns; EconomicTransitionRecall = economicTransitionRecall;
             EconomicTransitionWaypoint = economicTransitionWaypoint;
+            ScoutObjective = scoutObjective; ScoutTargetTile = scoutTargetTile; ScoutHomeReturn = scoutHomeReturn;
         }
     }
     // A deliberately coarse, local estimate for a prospective camp site.
@@ -281,11 +284,13 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 31;
+        public const int SchemaVersion = 32;
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
+        public readonly TileSurveySnapshot[] SurveyedTiles;
         public readonly IReadOnlyDictionary<int, TileObservation> Tiles;
         // Remembered knowledge (explored static geography outside current vision, and known-settlement snapshots). Never live data.
         public readonly IReadOnlyDictionary<int, RememberedTileObservation> RememberedTiles;
@@ -332,6 +337,7 @@ namespace Anthropocene.Simulation
             FishingEnabled = w.Config.NeolithicFishingEnabled && Watercraft;
             CivicGovernanceEnabled = CivicGovernance.Enabled(w.Config);
             SanitationEnabled = CivicGovernance.SanitationEnabled(w.Config);
+            ExpeditionsEnabled = ExpeditionEconomy.Enabled(w);
             WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; MobileCampSpacing = Anthropocene.Simulation.SubsistenceClaims.MobileSpacing(w.Config); HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
             SupplyRange = w.Config.SupplyRange; SustainableHuntPopulation = w.Config.SustainableHuntPopulation;
             using (PhaseProfile.Scope("Tiles"))
@@ -344,6 +350,26 @@ namespace Anthropocene.Simulation
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
                     : index.Remembered(camp.People, Player).ToDictionary(t => t.Id));
                 KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(camp.People));
+                DiscoveredDistantSources = forValidation || !ExpeditionsEnabled || w.MaterialKnowledge == null
+                    ? Array.Empty<DiscoveredMaterialObservation>()
+                    : MaterialAccessIndex.For(w).KnownBySociety(camp.SocietyId)
+                        .Where(k => k != null && k.Society == camp.SocietyId)
+                        .Select(k => new DiscoveredMaterialObservation
+                        {
+                            Source = k.Source,
+                            Tile = k.Tile,
+                            Material = ExpeditionEconomy.ResolveMaterial(k),
+                            DiscoveredDays = k.DiscoveredDays,
+                            SurveyedDays = k.SurveyedDays,
+                            ObservedBand = k.ObservedBand
+                        })
+                        .OrderBy(k => k.Tile)
+                        .ThenBy(k => (int)k.Material)
+                        .ThenBy(k => k.Source, StringComparer.Ordinal)
+                        .ToArray();
+                SurveyedTiles = forValidation || !ExpeditionsEnabled || camp.People.SurveyMemory == null
+                    ? Array.Empty<TileSurveySnapshot>()
+                    : camp.People.SurveyMemory.Where(s => s != null).OrderBy(s => s.Tile).Select(s => s.Copy()).ToArray();
             }
             ParentSociety = camp.People.ParentSociety; KinAffinity = camp.People.KinAffinity;
             KinRelations = Array.AsReadOnly(forValidation ? Array.Empty<KinObservation>() : Kinship.Relations(camp.People, index));
@@ -351,7 +377,8 @@ namespace Anthropocene.Simulation
                 h.Tile, h.Population, h.Player, Supply.Connected(w, h),
                 Knowledge.Band(h.CarriedFood, Supply.Capacity(w, h), w.Config),
                 h.DeficitTurns, h.SourceCamp, h.EconomicTransitionRecall,
-                EconomicTransitionWaypoint(w, h, index, visible))).ToArray());
+                EconomicTransitionWaypoint(w, h, index, visible),
+                h.ScoutObjective, h.ScoutTargetTile, h.ScoutHomeReturn)).ToArray());
             Rivals = Array.AsReadOnly(index.VisibleCamps(visible).Where(c => c.Player != Player).Select(c => new UnitObservation(c.Id, c.Tile, 0, c.Player)).ToArray());
             ForeignHunters = Array.AsReadOnly(index.VisibleHunters(visible).Where(h => h.Player != Player).Select(h => new UnitObservation(h.Id, h.Tile, 0, h.Player)).ToArray());
             Herds = Array.AsReadOnly(index.VisibleHerds(visible).Select(h => new HerdObservation(h, w.Config, h.DomesticCamp < 0 ? -1 : index.Camps[h.DomesticCamp].Player, Player)).ToArray());

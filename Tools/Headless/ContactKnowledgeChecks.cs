@@ -255,17 +255,17 @@ internal static class ContactKnowledgeChecks
         // DTO round trip at the current schema.
         var dto = ObservationContract.Deserialize(ObservationContract.Serialize(o3, own.People.Mandate));
         Check(dto.Schema == AgentObservation.SchemaVersion &&
-            AgentObservation.SchemaVersion == 31 &&
+            AgentObservation.SchemaVersion == 32 &&
             dto.RememberedTiles.Length == o3.RememberedTiles.Count &&
             dto.KnownSettlements.Single().Camp == stranger.Id &&
             dto.KnownSettlements.Single().Source == ContactSource.Sighting,
             "the serialized observation carries remembered tiles and known settlements");
-        Check(json.Contains("\"Schema\":31") &&
+        Check(json.Contains("\"Schema\":32") &&
             json.Contains("RememberedTiles") &&
             json.Contains("KnownSettlements") &&
             json.Contains("FishingGrounds") &&
             json.Contains("FishingEnabled"),
-            "schema 31 names remembered contacts and filtered Fishing observation blocks");
+            "schema 32 names remembered contacts and filtered Fishing observation blocks");
         // Another Society's knowledge is never visible: the Paleolithic fixture player sees none.
         var p = World(new[] { 5, 9 }, 1); Step(p);
         Check(new AgentObservationBuilder().Build(p, 0).RememberedTiles.Count == 0, "a Society's knowledge is private to it");
@@ -289,7 +289,7 @@ internal static class ContactKnowledgeChecks
         using (var stream = new MemoryStream()) { serializer.WriteObject(stream, Soc(w, 0)); xml = Encoding.UTF8.GetString(stream.ToArray()); }
         Check(xml.Contains("<Memory>"), "a Society with memory serializes the block");
         string legacy = Regex.Replace(xml, "<Memory>.*</Memory>", "", RegexOptions.Singleline);
-        Check(legacy != xml && !legacy.Contains("Memory"), "legacy fixture omits the block");
+        Check(legacy != xml && !legacy.Contains("<Memory") && !legacy.Contains("</Memory>"), "legacy fixture omits the block");
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(legacy))) Check(((Society)serializer.ReadObject(stream)).Memory == null, "a save without the block loads with no knowledge");
         // The legacy world keeps working: the next turn starts remembering.
         var old = World(new[] { 5, 7 }, 0, 1); Check(Soc(old, 0).Memory == null, "a fresh Society has no memory"); Step(old);

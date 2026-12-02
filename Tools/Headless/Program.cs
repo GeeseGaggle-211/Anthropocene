@@ -398,6 +398,7 @@ internal static class Program
         if (args.Contains("--farm-food-phase")) { FarmFoodPhaseChecks.Run(); return 0; }
         if (args.Contains("--topography-only")) { TopographyChecks.Run(); return 0; }
         if (args.Contains("--topography-benchmark")) { TopographyChecks.Benchmark(); return 0; }
+        if (args.Contains("--expeditions-only")) { ExpeditionChecks.Run(); return 0; }
         try
         {
             var scaleOnly = args.FirstOrDefault(a => a.StartsWith("--scale-only=", StringComparison.Ordinal));
@@ -415,6 +416,7 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "KilnChecks", Run = () => KilnChecks.Run() },
                 new ParallelChecks.Entry { Name = "LivestockChecks", Run = () => LivestockChecks.Run() },
                 new ParallelChecks.Entry { Name = "PastureChecks", Run = () => PastureChecks.Run() },
+                new ParallelChecks.Entry { Name = "ExpeditionChecks", Run = () => ExpeditionChecks.Run() },
                 new ParallelChecks.Entry { Name = "SharedRelocationFoodChecks", Run = () => SharedRelocationFoodChecks.Run() },
                 new ParallelChecks.Entry { Name = "WeirChecks", Run = () => WeirChecks.Run() },
                 new ParallelChecks.Entry { Name = "SubsistenceChecks", Run = () => SubsistenceChecks.Run() },

@@ -55,9 +55,23 @@ namespace Anthropocene.Simulation
         // Owner-only visited Fishing-ground economics, stored sparsely by tile.
         // Absent in old saves: an empty memory list is installed by save migration.
         [System.Runtime.Serialization.OptionalField] public List<FishingGroundSnapshot> FishingGroundKnowledge = new List<FishingGroundSnapshot>();
+        // Dated ecological and site snapshots recorded by scouting/prospecting hunters (Issue #11). Empty when unused.
+#pragma warning disable SYSLIB0050
+        [System.Runtime.Serialization.OptionalField] public List<TileSurveySnapshot> SurveyMemory = new List<TileSurveySnapshot>();
+#pragma warning restore SYSLIB0050
         // Lineage (WP10a): the parent Society (0 = none) and the affinity fixed by the parent camp's fission policy at fission. Inert afterwards.
         [System.Runtime.Serialization.OptionalField] public int ParentSociety;
         [System.Runtime.Serialization.OptionalField] public double KinAffinity;
+        internal Society WithSortedSurveyMemory()
+        {
+            if (SurveyMemory == null || SurveyMemory.Count <= 1) return this;
+            var copy = (Society)MemberwiseClone();
+            copy.SurveyMemory = SurveyMemory
+                .OrderBy(s => s == null ? int.MinValue : s.Tile)
+                .ThenBy(s => s == null ? double.NegativeInfinity : s.SurveyedDays)
+                .ToList();
+            return copy;
+        }
         public double NeolithicPractice(Domain domain) => NeolithicExperience == null ? 0 : NeolithicExperience[(int)domain];
         public bool HasTech(string tech) => NeolithicTechnologies != null && NeolithicTechnologies.Contains(tech);
         public bool HasCivicPrecedent(string precedent) => CivicPrecedents != null && CivicPrecedents.Contains(precedent);
@@ -164,7 +178,7 @@ namespace Anthropocene.Simulation
             foreach (var hunter in world.Hunters)
             {
                 if (hunter.Population <= 0 || !sourceCamps.Contains(hunter.SourceCamp) ||
-                    hunter.EconomicTransitionRecall) continue;
+                    hunter.EconomicTransitionRecall || hunter.ScoutObjective != ScoutObjective.None) continue;
                 hunter.EconomicTransitionRecall = true;
                 hunter.EconomicTransitionRoute = new List<int> { hunter.Tile };
                 hunter.EconomicTransitionVisited = new HashSet<int> { hunter.Tile };

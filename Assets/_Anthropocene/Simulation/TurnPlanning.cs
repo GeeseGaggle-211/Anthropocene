@@ -247,7 +247,7 @@ namespace Anthropocene.Simulation
             SmoothCalendar.RequireCurrentBoundary(world);
             using var profile = PhaseProfile.Scope("Prepare");
             TurnDiagnostics.For(world);
-            if (world.Resources != null) MaterialAccessIndex.For(world);
+            if (world.Resources != null || ExpeditionEconomy.Enabled(world)) MaterialAccessIndex.For(world);
             var prepared = new PreparedTurn(world);
             if (traces != null) prepared.Traces.AddRange(traces.OrderBy(t => t.Player));
             var index = new PlanningIndex(world);
@@ -391,6 +391,10 @@ namespace Anthropocene.Simulation
             if (overrideSettings == null && CultivationEconomy.HusbandryEnabled(camp) &&
                 HerdingTooling.DomesticAnimals(world, camp) > 0)
                 settings.ManagedBreedingIntensity = ManagedBreedingPolicy.Recommend(world, camp, effectiveTile, index);
+            bool expeditionEnabled = ExpeditionEconomy.Enabled(world);
+            int maxExpeditionCrewPercent = ExpeditionEconomy.MaxCrewPercent(world);
+            var expeditionSites = expeditionEnabled ? ExpeditionEconomy.LegalSites(world, planningCamp, index) : Array.Empty<ExpeditionSite>();
+            settings.Expedition = ExpeditionEconomy.SanitizePolicy(settings.Expedition, expeditionEnabled, maxExpeditionCrewPercent, expeditionSites);
             // Relocating a village abandons field work for this turn. The
             // automated intent can use the prior cohort as gatherers;
             // manual assignments remain the player's responsibility.
@@ -407,6 +411,9 @@ namespace Anthropocene.Simulation
             }
             var constraints = new EconomicConstraints
             {
+                ExpeditionEnabled = expeditionEnabled,
+                MaxExpeditionCrewPercent = maxExpeditionCrewPercent,
+                ExpeditionSites = expeditionSites,
                 LivestockEnabled=LivestockEconomy.Enabled(world),LivestockSpecies=world.Config.Species.Select(s=>s.Id).ToArray(),
                 PastureEnabled=PastureEconomy.Enabled(world),
                 PastureTiles=PastureEconomy.Enabled(world)?PastureEconomy.Reachable(world,camp,index.VisibleCached(camp.Player)).Keys.Where(t=>t!=camp.Tile).ToArray():Array.Empty<int>(),
@@ -417,6 +424,7 @@ namespace Anthropocene.Simulation
                 Population = camp.Population, Technologies = camp.People.NeolithicTechnologies.ToArray(),
                 FocusTiles = CultivationEconomy.Footprint(world, planningCamp).ToArray()
             };
+            intent.Expedition = ExpeditionEconomy.SanitizePolicy(intent.Expedition, constraints.ExpeditionEnabled, constraints.MaxExpeditionCrewPercent, constraints.ExpeditionSites);
             string error = EconomicIntents.Validate(constraints, intent);
             if (error != null) throw new InvalidOperationException("Invalid automatic economic plan: " + error);
             return new AutomaticPlan { Order = new Order(OrderKind.Economy, camp.Id) { Economy = intent },
@@ -461,7 +469,7 @@ namespace Anthropocene.Simulation
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
             TurnDiagnostics.For(world);
-            if (world.Resources != null) MaterialAccessIndex.For(world);
+            if (world.Resources != null || ExpeditionEconomy.Enabled(world)) MaterialAccessIndex.For(world);
             var map = world.Map;
             foreach (var camp in world.Camps) { var people = camp.People; var gatherers = camp.GathererPopulation; }
         }

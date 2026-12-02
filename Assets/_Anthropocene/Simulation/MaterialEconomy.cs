@@ -16,6 +16,13 @@ namespace Anthropocene.Simulation
     {
         public int Society, Tile;
         public string Source;
+#pragma warning disable SYSLIB0050
+        [System.Runtime.Serialization.OptionalField] public MaterialId Material;
+        [System.Runtime.Serialization.OptionalField] public double DiscoveredDays;
+        [System.Runtime.Serialization.OptionalField] public double SurveyedDays;
+        [System.Runtime.Serialization.OptionalField] public int ObservedBand;
+#pragma warning restore SYSLIB0050
+        public MaterialId ResolvedMaterial => ExpeditionEconomy.ResolveMaterial(this);
     }
     [Serializable]
     public sealed class MaterialReceipt
