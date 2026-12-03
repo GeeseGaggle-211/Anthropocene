@@ -1,0 +1,270 @@
+{
+  "input": "TestResults/HunterExpeditions/expeditions-47/seed-47-full-final.anthro",
+  "createdUtc": "2026-12-03T06:42:30.9304132Z",
+  "repeats": [
+    {
+      "enabled": false,
+      "repeat": 0,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 2.5207579,
+      "resolveSeconds": 3.557883,
+      "totalSeconds": 6.0786409,
+      "allocatedBytes": 820964936,
+      "managedHeapBytes": 860427840,
+      "rejectedOrders": 0,
+      "expeditionPlans": 0,
+      "expeditionReports": 0,
+      "expeditionCompleted": 0,
+      "expeditionDelivered": 0,
+      "materialKnowledge": 8561,
+      "surveyMemory": 237
+    },
+    {
+      "enabled": false,
+      "repeat": 1,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 1.0664177,
+      "resolveSeconds": 2.0553958000000003,
+      "totalSeconds": 3.1218135,
+      "allocatedBytes": 820721936,
+      "managedHeapBytes": 862187224,
+      "rejectedOrders": 0,
+      "expeditionPlans": 0,
+      "expeditionReports": 0,
+      "expeditionCompleted": 0,
+      "expeditionDelivered": 0,
+      "materialKnowledge": 8561,
+      "surveyMemory": 237
+    },
+    {
+      "enabled": false,
+      "repeat": 2,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 0.9765331,
+      "resolveSeconds": 1.9097703,
+      "totalSeconds": 2.8863034,
+      "allocatedBytes": 820717640,
+      "managedHeapBytes": 862187344,
+      "rejectedOrders": 0,
+      "expeditionPlans": 0,
+      "expeditionReports": 0,
+      "expeditionCompleted": 0,
+      "expeditionDelivered": 0,
+      "materialKnowledge": 8561,
+      "surveyMemory": 237
+    },
+    {
+      "enabled": false,
+      "repeat": 3,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 0.9367099,
+      "resolveSeconds": 1.9290321000000001,
+      "totalSeconds": 2.865742,
+      "allocatedBytes": 820716032,
+      "managedHeapBytes": 862187464,
+      "rejectedOrders": 0,
+      "expeditionPlans": 0,
+      "expeditionReports": 0,
+      "expeditionCompleted": 0,
+      "expeditionDelivered": 0,
+      "materialKnowledge": 8561,
+      "surveyMemory": 237
+    },
+    {
+      "enabled": true,
+      "repeat": 0,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 1.1848853,
+      "resolveSeconds": 1.9579145000000002,
+      "totalSeconds": 3.1427998,
+      "allocatedBytes": 842570896,
+      "managedHeapBytes": 1563453624,
+      "rejectedOrders": 0,
+      "expeditionPlans": 12,
+      "expeditionReports": 12,
+      "expeditionCompleted": 12,
+      "expeditionDelivered": 2413.1255775586865,
+      "materialKnowledge": 8562,
+      "surveyMemory": 219
+    },
+    {
+      "enabled": true,
+      "repeat": 1,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 1.0275366,
+      "resolveSeconds": 1.9260481999999999,
+      "totalSeconds": 2.9535848,
+      "allocatedBytes": 842565280,
+      "managedHeapBytes": 1563457920,
+      "rejectedOrders": 0,
+      "expeditionPlans": 12,
+      "expeditionReports": 12,
+      "expeditionCompleted": 12,
+      "expeditionDelivered": 2413.1255775586865,
+      "materialKnowledge": 8562,
+      "surveyMemory": 219
+    },
+    {
+      "enabled": true,
+      "repeat": 2,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 1.042934,
+      "resolveSeconds": 1.8704919,
+      "totalSeconds": 2.9134259,
+      "allocatedBytes": 842565280,
+      "managedHeapBytes": 1563458040,
+      "rejectedOrders": 0,
+      "expeditionPlans": 12,
+      "expeditionReports": 12,
+      "expeditionCompleted": 12,
+      "expeditionDelivered": 2413.1255775586865,
+      "materialKnowledge": 8562,
+      "surveyMemory": 219
+    },
+    {
+      "enabled": true,
+      "repeat": 3,
+      "seed": 47,
+      "turn": 174,
+      "camps": 166,
+      "hunters": 11,
+      "activeScouts": 5,
+      "prepareSeconds": 1.0101905,
+      "resolveSeconds": 1.9626292,
+      "totalSeconds": 2.9728197,
+      "allocatedBytes": 842565544,
+      "managedHeapBytes": 1563458424,
+      "rejectedOrders": 0,
+      "expeditionPlans": 12,
+      "expeditionReports": 12,
+      "expeditionCompleted": 12,
+      "expeditionDelivered": 2413.1255775586865,
+      "materialKnowledge": 8562,
+      "surveyMemory": 219
+    }
+  ],
+  "phaseProfile": {
+    "disabled": {
+      "scalarPhaseRows": [
+        {
+          "path": "Prepare",
+          "inclusiveMs": 873.92239,
+          "exclusiveMs": 101.53820499999999,
+          "calls": 1
+        },
+        {
+          "path": "Resolve",
+          "inclusiveMs": 2194.484147,
+          "exclusiveMs": 11.308814,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/ContactKnowledge",
+          "inclusiveMs": 4.599126,
+          "exclusiveMs": 4.599126,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/Economy",
+          "inclusiveMs": 576.0172239999999,
+          "exclusiveMs": 575.444427,
+          "calls": 1
+        }
+      ],
+      "totalScalarRows": 52
+    },
+    "enabled": {
+      "scalarPhaseRows": [
+        {
+          "path": "Decide/Observation/Settlements/InformationNeeds",
+          "inclusiveMs": 11.798089,
+          "exclusiveMs": 11.798089,
+          "calls": 166
+        },
+        {
+          "path": "Prepare",
+          "inclusiveMs": 920.009369,
+          "exclusiveMs": 125.84981099999999,
+          "calls": 1
+        },
+        {
+          "path": "Prepare/Expedition.Prepare",
+          "inclusiveMs": 0.096215,
+          "exclusiveMs": 0.096215,
+          "calls": 1
+        },
+        {
+          "path": "Prepare/Intents/Intent/Allocator/InformationNeeds",
+          "inclusiveMs": 4.787936999999999,
+          "exclusiveMs": 4.787936999999999,
+          "calls": 166
+        },
+        {
+          "path": "Resolve",
+          "inclusiveMs": 2223.109591,
+          "exclusiveMs": 9.37364,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/ContactKnowledge",
+          "inclusiveMs": 23.774715,
+          "exclusiveMs": 23.774715,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/Economy",
+          "inclusiveMs": 506.37424,
+          "exclusiveMs": 503.86669,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/Economy/Expedition.Resolve",
+          "inclusiveMs": 1.919373,
+          "exclusiveMs": 1.919373,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/Expedition.Open",
+          "inclusiveMs": 0.096734,
+          "exclusiveMs": 0.096734,
+          "calls": 1
+        },
+        {
+          "path": "Resolve/Prospecting",
+          "inclusiveMs": 9.253779999999999,
+          "exclusiveMs": 9.253779999999999,
+          "calls": 1
+        }
+      ],
+      "totalScalarRows": 58
+    }
+  }
+}

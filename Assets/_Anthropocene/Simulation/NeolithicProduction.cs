@@ -1262,6 +1262,129 @@ namespace Anthropocene.Simulation
             c.TradeExports = null; c.TradeOwed = null;
             if (resolveNeeds) ResolveNeeds(w, c, years, residents);
         }
+
+        internal sealed class CampNeolithicStage
+        {
+            internal Camp Camp;
+            internal int Residents;
+            internal bool EconomyEnabled;
+            internal CraftRecipe[] Recipes;
+            internal double Equipment;
+            internal ToolCoverageBudget Coverage;
+            internal HousingMaterialPlan Housing;
+            internal TurnNeeds Needs;
+        }
+
+        // Step 4a of the 3-step material barrier (Docs/TurnResolutionPasses.md): run depreciation and
+        // local radius-1 MaterialEconomy.Gather before Step 4b distant Perform Expedition extraction.
+        internal static CampNeolithicStage BeginCampNeolithic(WorldState w, Camp c, TurnHorizon horizon, TurnRecord record,
+            double gatheringWorkerIntervals = 0, TurnNeeds needs = null)
+        {
+            if (c.Population <= 0) return null;
+            double intervals = horizon.ReferenceIntervals, years = horizon.Years;
+            int residents = needs?.Residents ?? c.Population;
+            c.TradeExports = (double[])needs?.Exports?.Clone(); c.TradeOwed = (double[])c.TradeExports?.Clone();
+            DepreciateHousing(w, c, years, residents);
+            DepreciatePots(w, c, years);
+            c.KilnServiceUsed = 0;
+            var stage = new CampNeolithicStage
+            {
+                Camp = c,
+                Residents = residents,
+                EconomyEnabled = CultivationEconomy.EconomyEnabled(w, c),
+                Needs = needs
+            };
+            if (stage.EconomyEnabled)
+            {
+                stage.Recipes = Recipes(w.Config);
+                double equipment = (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) * intervals / w.Config.Neolithic.ToolCoveragePerWorker;
+                stage.Coverage = new ToolCoverageBudget(w, c, intervals);
+                stage.Housing = MaterialEconomy.Gather(w, c, stage.Recipes, intervals, years, gatheringWorkerIntervals, ref equipment, record, true, true, needs);
+                stage.Equipment = equipment;
+            }
+            return stage;
+        }
+
+        // Step 4c of the 3-step material barrier: refresh HousingMaterialPlan if Clay or Wood was delivered
+        // by Step 4b Perform Expedition, then run crafting, capital commits, and ResolveNeeds.
+        internal static void FinishCampNeolithic(WorldState w, CampNeolithicStage stage, TurnHorizon horizon, TurnRecord record,
+            bool resolveNeeds, bool refreshHousing)
+        {
+            if (stage == null || stage.Camp == null || stage.Camp.Population <= 0) return;
+            var c = stage.Camp;
+            double intervals = horizon.ReferenceIntervals, years = horizon.Years;
+            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0;
+            if (stage.EconomyEnabled)
+            {
+                var recipes = stage.Recipes;
+                double equipment = stage.Equipment;
+                var coverage = stage.Coverage;
+                var needs = stage.Needs;
+                var order = needs?.Order;
+                var housing = stage.Housing;
+                if (refreshHousing)
+                {
+                    double endDays = record.StartDays + record.Duration;
+                    var plannedForHousing = needs?.Production
+                        ?? MaterialEconomy.Forecast(w, c, recipes, intervals, years, equipment, false, -1, true, true, order: order);
+                    housing = MaterialEconomy.PlanHousingMaterials(w, c, recipes, plannedForHousing, years, endDays, Array.Empty<KnownMaterialSource>(), order);
+                }
+                var produced = new Dictionary<CraftGood, double>();
+                var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
+                var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
+                var orderedRecipes = ProductionOrder.Sort(recipes, good => Priority(c, good), order);
+                var steps = ProductionOrder.Steps(orderedRecipes, order != null).ToArray();
+                for (int balanceLayer = 0; balanceLayer < 2; balanceLayer++)
+                {
+                    if (c.TradeOwed != null)
+                        foreach (var recipe in recipes)
+                        {
+                            bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                            if (toolGood != (balanceLayer == 0)) continue;
+                            if (!RecipeAvailable(w, c, recipe)) continue;
+                            foreach (var role in ExportRoles(c, recipe))
+                            {
+                                double owed = Math.Max(0, c.TradeOwed[(int)recipe.Good]);
+                                if (!(owed > 1e-12)) break;
+                                int before = record.Production.Count;
+                                laborByRole[role] -= Produce(w, c, recipe, role, laborByRole[role], intervals, owed, ref equipment, record, coverage, null, order);
+                                if (record.Production.Count <= before) continue;
+                                double output = record.Production[record.Production.Count - 1].Output;
+                                housing?.CompleteDirect(recipe, output);
+                                produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + output;
+                            }
+                        }
+                    foreach (var (role, recipe) in steps)
+                    {
+                        bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                        if (toolInput != (balanceLayer == 0)) continue;
+                        if (!RecipeAvailable(w, c, recipe)) continue;
+                        if (Priority(c, recipe.Good) <= 0) continue;
+                        double labor = laborByRole[role];
+                        double target = needs?.Production != null
+                            ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))
+                            : Demand(w, c, recipe.Good, years, -1, true, true, null, order);
+                        int before = record.Production.Count;
+                        labor -= Produce(w, c, recipe, role, labor, intervals, target, ref equipment, record, coverage, housing, order);
+                        laborByRole[role] = labor;
+                        housing?.Settle(recipe, role);
+                        if (record.Production.Count > before)
+                            produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + record.Production[record.Production.Count - 1].Output;
+                    }
+                }
+                produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
+                produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
+                produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
+                produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
+                produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
+                produced.TryGetValue(CraftGood.SanitationConstruction, out sanitBuilt);
+            }
+            CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
+            KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
+            WeirEconomy.Commit(w, c, stage.Needs?.Order, weirBuilt, record.StartDays + record.Duration);
+            c.TradeExports = null; c.TradeOwed = null;
+            if (resolveNeeds) ResolveNeeds(w, c, years, stage.Residents);
+        }
         // Derived social-cohesion scale (Docs/SocialCohesion.md): N_s = N_band (1 + k H) * civicMultiplier.
         public static double CohesionScale(NeolithicConfig n, double housingShare, double civicMultiplier = 1)
         {

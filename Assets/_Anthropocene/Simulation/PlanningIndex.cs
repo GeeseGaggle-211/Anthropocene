@@ -23,6 +23,7 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int,LivestockReceipt[]> livestockReceipts;
         private readonly Dictionary<int,TractionReceipt[]> tractionReceipts;
         private readonly Dictionary<int,LivestockSavingsReceipt[]> livestockSavings;
+        private readonly Dictionary<int, ExpeditionReport[]> expeditionReports;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
         internal readonly Dictionary<int, Camp> Camps;
@@ -33,6 +34,7 @@ namespace Anthropocene.Simulation
             livestockReceipts=(w.History.LastOrDefault()?.Livestock??new List<LivestockReceipt>()).SelectMany(r=>new[]{(Camp:r.Seller,Report:r),(Camp:r.Buyer,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
             livestockSavings=(w.History.LastOrDefault()?.LivestockSavings??new List<LivestockSavingsReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
             tractionReceipts=(w.History.LastOrDefault()?.Traction??new List<TractionReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
+            expeditionReports = (w.History.LastOrDefault()?.ExpeditionReports ?? new List<ExpeditionReport>()).GroupBy(r => r.Camp).ToDictionary(g => g.Key, g => g.ToArray());
             world = w; Camps = w.Camps.ToDictionary(c => c.Id);
             pastureAgreements=(w.PastureAgreements??new List<PastureAgreement>()).SelectMany(a=>new[]{(Camp:a.Host,Agreement:a),(Camp:a.Visitor,Agreement:a)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Agreement).ToArray());
             pastureReports=(w.History.LastOrDefault()?.Pastures??new List<PastureReport>()).SelectMany(r=>new[]{(Camp:r.Host,Report:r),(Camp:r.Camp,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
@@ -64,6 +66,7 @@ namespace Anthropocene.Simulation
         internal LivestockSavingsReceipt[] LivestockSavings(int camp)=>At(livestockSavings,camp);
         internal TractionReceipt[] TractionReceipts(int camp)=>At(tractionReceipts,camp);
         internal PastureReport[] PastureReports(int camp)=>At(pastureReports,camp);
+        internal ExpeditionReport[] ExpeditionReports(int camp) => At(expeditionReports, camp);
         internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
         internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
         internal Camp[] OwnCamps(int player) => At(campsByPlayer, player);
@@ -133,6 +136,14 @@ namespace Anthropocene.Simulation
         public readonly PasturePolicy PasturePolicy;
         public readonly PastureAgreement[] PastureAgreements;
         public readonly PastureReport[] PastureReports;
+        public readonly bool ExpeditionEnabled;
+        public readonly int MaxExpeditionCrewPercent;
+        public readonly ExpeditionPolicy ExpeditionPolicy;
+        public readonly ExpeditionSite[] ExpeditionSites;
+        public readonly InformationNeed[] InformationNeeds;
+        public readonly ExpeditionReport[] ExpeditionReports;
+        internal readonly double CampFoodReserveTurns, ProvisionSurplusFood;
+        internal readonly int EffectiveExpeditionRange, CampDeficitTurns;
         public readonly SubsistenceGrievance[] SubsistenceGrievances;
         public readonly double AnimalFabric, LightHousing, HerdingTools, FixedHousing, HousingMaterial;
         // Owner-only physical demography and welfare diagnostics from the last committed turn.
@@ -172,6 +183,17 @@ namespace Anthropocene.Simulation
             PasturePolicy=PastureEconomy.Policy(c).Copy();
             PastureAgreements=index.PastureAgreements(c.Id).Select(a=>a.Copy()).ToArray();
             PastureReports=index.PastureReports(c.Id).Select(r=>{var copy=r.Copy();if(copy.Camp!=c.Id){copy.TravelWorkerYears=copy.AwayHerderYears=copy.CrewWaterRequested=copy.AwayYears=copy.RefundedFood=0;copy.Forage=copy.ContractedForage;copy.Distance=0;}return copy;}).ToArray();
+            ExpeditionEnabled = ExpeditionEconomy.Enabled(index.World);
+            MaxExpeditionCrewPercent = ExpeditionEconomy.MaxCrewPercent(index.World);
+            ExpeditionPolicy = ExpeditionEconomy.Policy(index.World, c).Copy();
+            ExpeditionSites = ExpeditionEnabled ? ExpeditionEconomy.LegalSites(index.World, c, index) : Array.Empty<ExpeditionSite>();
+            InformationNeeds = !forValidation && ExpeditionEnabled ? ExpeditionEconomy.ObserveInformationNeeds(index.World, c, index) : Array.Empty<InformationNeed>();
+            ExpeditionReports = !forValidation && ExpeditionEnabled ? index.ExpeditionReports(c.Id).Select(r => r.Copy()).ToArray() : Array.Empty<ExpeditionReport>();
+            double campTurnNeed = Math.Max(1e-9, c.Population * index.World.Config.Consumption * index.World.Config.GenerationIntervals);
+            CampFoodReserveTurns = c.Population > 0 ? Math.Max(0, c.Food) / campTurnNeed : 0;
+            ProvisionSurplusFood = c.Population > 0 ? Math.Max(0, c.Food - campTurnNeed * index.World.Config.CampProvisionReserveTurns) : 0;
+            EffectiveExpeditionRange = ExpeditionEnabled ? ExpeditionEconomy.EffectiveRange(index.World, c) : 0;
+            CampDeficitTurns = c.DeficitTurns;
             SubsistenceGrievances = (c.SubsistenceGrievances ?? new List<SubsistenceGrievance>()).Select(g => g.Copy()).ToArray();
             AnimalFabric = c.Inventory.AnimalFabric; LightHousing = c.Inventory.LightHousingUnits; HerdingTools = c.Inventory.HerdingTools; HousingMaterial = c.Inventory.HousingMaterial;
             FixedHousing = forValidation ? 0 : NeolithicProduction.FixedHousingAt(index.World, c, index.World.Days);

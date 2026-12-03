@@ -15,9 +15,9 @@ internal static class SubsistencePlaythrough
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static void Add(Dictionary<string, double> values, string key, double value)
         => values[key] = values.TryGetValue(key, out double prior) ? prior + value : value;
-    internal static PreparedTurn Prepare(WorldState w, string arm)
+    internal static PreparedTurn Prepare(WorldState w, string arm, PhaseExecution execution = null)
     {
-        var ai = AiPlanning.Decide(w);
+        var ai = AiPlanning.Decide(w, execution);
         var orders = ai.Orders.ToDictionary(p => p.Key, p => p.Value.ToList());
         if (arm == "open" || arm == "closed" || arm == "reserved" || arm == "overuse" || arm == "closed-overuse")
             foreach (var c in w.Camps.Where(c => c.Population > 0 && (CultivationEconomy.Enabled(c) || CultivationEconomy.HusbandryEnabled(c) || FishingEconomy.FeatureEnabled(w, c))))
@@ -39,9 +39,39 @@ internal static class SubsistencePlaythrough
                 playerOrders.RemoveAll(o => o.Entity == c.Id && !TurnPlanner.IsPolicyOrder(o.Kind));
                 playerOrders.Add(new Order(OrderKind.Economy, c.Id) { Economy = intent });
             }
-        var prepared = TurnPlanner.Prepare(w, orders, ai.Traces);
+        var prepared = TurnPlanner.Prepare(w, orders, ai.Traces, execution);
         if (prepared.Rejections.Count > 0) throw new InvalidOperationException(string.Join("; ", prepared.Rejections));
         return prepared;
+    }
+    private static int CountDistantMaterialKnowledge(WorldState w)
+    {
+        if (w.MaterialKnowledge == null || w.MaterialKnowledge.Count == 0) return 0;
+        var campTilesBySoc = w.Camps.Where(c => c.Population > 0)
+            .GroupBy(c => c.SocietyId).ToDictionary(g => g.Key, g => g.Select(c => c.Tile).ToArray());
+        int count = 0;
+        for (int i = 0; i < w.MaterialKnowledge.Count; i++)
+        {
+            var k = w.MaterialKnowledge[i];
+            if (k == null) continue;
+            if (!campTilesBySoc.TryGetValue(k.Society, out var tiles) || tiles.All(t => w.Map.Distance(t, k.Tile) >= 2))
+                count++;
+        }
+        return count;
+    }
+    private static int CountSocietiesWithDistantKnowledge(WorldState w)
+    {
+        if (w.MaterialKnowledge == null || w.MaterialKnowledge.Count == 0) return 0;
+        var campTilesBySoc = w.Camps.Where(c => c.Population > 0)
+            .GroupBy(c => c.SocietyId).ToDictionary(g => g.Key, g => g.Select(c => c.Tile).ToArray());
+        var societies = new HashSet<int>();
+        for (int i = 0; i < w.MaterialKnowledge.Count; i++)
+        {
+            var k = w.MaterialKnowledge[i];
+            if (k == null) continue;
+            if (!campTilesBySoc.TryGetValue(k.Society, out var tiles) || tiles.All(t => w.Map.Distance(t, k.Tile) >= 2))
+                societies.Add(k.Society);
+        }
+        return societies.Count;
     }
     private static object Census(WorldState w, double start, HashSet<int> original)
     {
@@ -53,6 +83,13 @@ internal static class SubsistencePlaythrough
             years = (w.Days-start)/w.Config.DaysPerYear,
             population = w.Camps.Sum(c => (long)c.Population) + w.Hunters.Sum(h => (long)h.Population),
             villages = w.Camps.Count(c => c.IsVillage && c.Population > 0),
+            activeScouts = w.Hunters.Count(h => h.Population > 0 && h.ScoutObjective != ScoutObjective.None),
+            materialKnowledgeEntries = w.MaterialKnowledge?.Count ?? 0,
+            distantMaterialKnowledgeEntries = CountDistantMaterialKnowledge(w),
+            surveyMemoryEntries = w.Societies.Sum(s => s.SurveyMemory?.Count ?? 0),
+            maxSurveyMemoryPerSociety = w.Societies.Count == 0 ? 0 : w.Societies.Max(s => s.SurveyMemory?.Count ?? 0),
+            societiesWithSurveyMemory = w.Societies.Count(s => (s.SurveyMemory?.Count ?? 0) > 0),
+            societiesWithDistantMaterialKnowledge = CountSocietiesWithDistantKnowledge(w),
             eligibleWeirGrounds=w.FisherySites.Count(s=>WeirEconomy.Suitable(w,s.TileId)),
             aquaticStock = w.Tiles.Where(t => t.Aquatic).Sum(t => LazyEcology.ProjectEcology(w, t.Id, w.Days).Food),
             landBiomass = w.Tiles.Where(t => t.TraversableLand).Sum(t => LazyEcology.ProjectEcology(w, t.Id, w.Days).PotentialFood),
@@ -94,7 +131,7 @@ internal static class SubsistencePlaythrough
         var config=JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText("Assets/_Anthropocene/Resources/CivicGovernanceOpeningConfig.json"),J);
         config.Width=1024;config.Height=512;config.Players=tribes;config.Shape=WorldShape.Continents;config.StartSeparation=12;
         config.Subsistence.GrowthAwareCampMobility=config.Subsistence.RelaxMobileCampSpacing=config.Subsistence.IdentifyVisibleFishingCrews=config.Subsistence.EfficientNetCrafting=false;
-        config.Kilns=null;config.Weirs=null;config.Pastures=null;config.Livestock=null;config.SharedRelocationFoodEnabled=false;
+        config.Kilns=null;config.Weirs=null;config.Pastures=null;config.Livestock=null;config.Expeditions=null;config.SharedRelocationFoodEnabled=false;
         config.Validate();
         Console.WriteLine($"Generating Standard Continents seed={seed} founders={tribes}");
         var timer=Stopwatch.StartNew();var w=new WorldGenerator().Generate(seed,config);
@@ -116,6 +153,7 @@ internal static class SubsistencePlaythrough
         if(freshTribes<0 || progressEvery<1 || freshTribes>0 && startFile!=null) throw new ArgumentException("Invalid native-start/progress options");
         if(startFile!=null && seeds.Length!=1) throw new ArgumentException("A saved encounter requires exactly one seed");
         bool policyTechniques=args.Contains("--policy-techniques");
+        bool expeditions = Arg("--expeditions", "0") == "1" || args.Contains("--expeditions");
         string revision=Arg("--revision","original");
         if(!new[]{"original","spacing","detection","nets","revised"}.Contains(revision)) throw new ArgumentException("Unknown revision");
         string[] arms=Arg("--arms","prior,fishing,claims,net,dairy,full").Split(',');
@@ -124,7 +162,7 @@ internal static class SubsistencePlaythrough
         if(arms.Any(a=>!new[]{"prior","fishing","claims","net","dairy","full","open","closed","reserved","overuse","closed-overuse"}.Contains(a))) throw new ArgumentException("Unknown arm");
         string manifest=Path.Combine(output,"manifest.json");
         if(File.Exists(manifest)) throw new IOException("Use a fresh output directory");
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),weirs=Arg("--weirs","0"),sharedFood=Arg("--shared-food","0"),pastures=Arg("--pastures","0"),livestock=Arg("--livestock","0"),growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
+        File.WriteAllText(manifest,JsonSerializer.Serialize(new { seeds,arms,years,revision,startFile,freshTribes,policyTechniques,kilns=Arg("--kilns","0"),weirs=Arg("--weirs","0"),sharedFood=Arg("--shared-food","0"),pastures=Arg("--pastures","0"),livestock=Arg("--livestock","0"),expeditions=expeditions?"1":"0",growthAwareMobility=args.Contains("--growth-aware-mobility"),createdUtc=DateTime.UtcNow,binarySha256=Hash(File.ReadAllBytes(typeof(SubsistencePlaythrough).Assembly.Location)),
             method=freshTribes>0 ? $"Native turn-one Standard 1024x512 Continents with {freshTribes} independent tribes; identical generated save bytes per seed. Full AI/Prepare/Resolve, no technology, workforce or resource grants. Annual food and full PR53 civic cooperation/feedback enabled." : (startFile!=null ? "Native saved-encounter continuation; no grants. " : "")+"Recreated 96x48 four-founder organic opening plus 600 years, with historical Plough/Irrigation grant at checkpoint. Annual food plus full PR53 civics enabled for all continuations. No new technology/workforce/stock grants. prior keeps resident fishing off; all other arms enable its two prerequisites. Policy arms submit ordinary economic orders each turn."},J));
         foreach(int seed in seeds)
         {
@@ -139,6 +177,7 @@ internal static class SubsistencePlaythrough
                 w.Config.SharedRelocationFoodEnabled=Arg("--shared-food","0")=="1";
                 w.Config.Pastures=Arg("--pastures","0")=="1"?profile.Pastures??new PastureSettings():null;
                 w.Config.Livestock=Arg("--livestock","0")=="1"?profile.Livestock??new LivestockSettings():null;
+                w.Config.Expeditions = expeditions ? (profile.Expeditions ?? new ExpeditionSettings()) : null;
                 w.Config.Civic=profile.Civic; w.Config.Civic.StratificationFeedbackStrength=.2; w.Config.Civic.CooperativeInstitutionsEnabled=true;
                 w.Config.AnnualLandFoodEnabled=true;
                 w.Config.NeolithicFishingEnabled=w.Config.CorrectedAquaticSeasonalPressureEnabled=arm!="prior";
@@ -175,6 +214,9 @@ internal static class SubsistencePlaythrough
                     var openingWeirs=prepared.FishingPlans.Values.SelectMany(p=>p.Grounds.Where(g=>WeirEconomy.Multiplier(w,campById[p.CampId],g.TileId,prepared.Horizon.Years)>1).Select(g=>(p.CampId,g.TileId))).ToHashSet();
                     double weirYears=prepared.FishingPlans.Values.Sum(p=>p.Grounds.Where(g=>openingWeirs.Contains((p.CampId,g.TileId))).Sum(g=>g.AssignedFisherYears));
                     var openingMobile = w.Camps.Where(c=>!c.IsVillage).ToDictionary(c=>c.Id,c=>c.Tile);
+                    int scoutsDispatched = prepared.Orders.Count(o => o.Kind == OrderKind.Dispatch && o.HasScoutMetadata && o.ScoutObjective != ScoutObjective.None);
+                    int prospectOrders = prepared.Orders.Count(o => o.Kind == OrderKind.Prospect);
+                    int plannedExpeditions = prepared.ExpeditionPlans?.Count ?? 0;
                     phase.Restart();var r=new TurnResolver().Resolve(w,prepared);resolveSeconds+=phase.Elapsed.TotalSeconds; turns++;
                     if(w.Config.Subsistence?.RelaxMobileCampSpacing == true)
                     {
@@ -183,6 +225,25 @@ internal static class SubsistencePlaythrough
                             throw new Exception("Camp occupancy or village spacing violated");
                     }
                     var flows=r.SubsistenceReceipts ?? new List<SubsistenceReceipt>();
+                    var expReports = r.ExpeditionReports ?? new List<ExpeditionReport>();
+                    int activeScoutsTurn = w.Hunters.Count(h => h.Population > 0 && h.ScoutObjective != ScoutObjective.None);
+                    int tilesSurveyedTurn = ExpeditionEconomy.Enabled(w)
+                        ? w.Societies.Sum(s => s.SurveyMemory?.Count(sn => sn != null && Math.Abs(sn.SurveyedDays - w.Days) <= 1e-6) ?? 0)
+                        : 0;
+                    int materialDiscoveriesTurn = 0, distantDiscoveriesTurn = 0;
+                    if (ExpeditionEconomy.Enabled(w) && w.MaterialKnowledge != null && w.MaterialKnowledge.Count > 0)
+                    {
+                        Dictionary<int, int[]> campTilesBySoc = null;
+                        for (int ki = 0; ki < w.MaterialKnowledge.Count; ki++)
+                        {
+                            var mk = w.MaterialKnowledge[ki];
+                            if (mk == null || !(mk.DiscoveredDays > 0) || Math.Abs(mk.DiscoveredDays - w.Days) > 1e-6) continue;
+                            materialDiscoveriesTurn++;
+                            campTilesBySoc ??= w.Camps.Where(c => c.Population > 0).GroupBy(c => c.SocietyId).ToDictionary(g => g.Key, g => g.Select(c => c.Tile).ToArray());
+                            if (!campTilesBySoc.TryGetValue(mk.Society, out var tiles) || tiles.All(t => w.Map.Distance(t, mk.Tile) >= 2))
+                                distantDiscoveriesTurn++;
+                        }
+                    }
                     var stats=new Dictionary<string,double> {
                         ["livestockOffers"]=(r.Livestock??new List<LivestockReceipt>()).Count,
                         ["livestockDelivered"]=(r.Livestock??new List<LivestockReceipt>()).Sum(x=>x.Delivered),
@@ -241,23 +302,48 @@ internal static class SubsistencePlaythrough
                         ["excess"]=flows.Sum(x=>x.Excess),["observedExcess"]=flows.Where(x=>x.Detected).Sum(x=>x.Excess),
                         ["personYears"]=r.Demographics.Sum(d=>d.PersonYears),["starvationDeaths"]=r.Demographics.Sum(d=>d.StarvationDeaths),
                         ["fissions"]=r.Fissions?.Count??0,["migrants"]=r.Migrations?.Sum(m=>m.Migrants)??0,
-                        ["rejectedOrders"]=prepared.Rejections.Count
+                        ["rejectedOrders"]=prepared.Rejections.Count,
+                        ["scoutsDispatched"]=scoutsDispatched,
+                        ["activeScouts"]=activeScoutsTurn,
+                        ["prospectOrders"]=prospectOrders,
+                        ["tilesSurveyed"]=tilesSurveyedTurn,
+                        ["materialDiscoveries"]=materialDiscoveriesTurn,
+                        ["distantDiscoveries"]=distantDiscoveriesTurn,
+                        ["expeditionPlans"]=plannedExpeditions,
+                        ["expeditionCompleted"]=expReports.Count(e=>e.Status=="Completed"||e.Status=="Contested"),
+                        ["expeditionContested"]=expReports.Count(e=>e.Status=="Contested"),
+                        ["expeditionExhausted"]=expReports.Count(e=>e.Status=="Exhausted"),
+                        ["expeditionCancelled"]=expReports.Count(e=>e.Status=="Cancelled"),
+                        ["expeditionCrewYears"]=expReports.Where(e=>e.Status=="Completed"||e.Status=="Contested").Sum(e=>e.Crew)*prepared.Horizon.Years,
+                        ["expeditionRequestedGross"]=expReports.Sum(e=>e.RequestedGross),
+                        ["expeditionRealizedGross"]=expReports.Sum(e=>e.RealizedGross),
+                        ["expeditionDelivered"]=expReports.Sum(e=>e.Delivered),
+                        ["expeditionStoneDelivered"]=expReports.Where(e=>e.Material==MaterialId.Stone).Sum(e=>e.Delivered),
+                        ["expeditionClayDelivered"]=expReports.Where(e=>e.Material==MaterialId.Clay).Sum(e=>e.Delivered),
+                        ["expeditionWoodDelivered"]=expReports.Where(e=>e.Material==MaterialId.Wood).Sum(e=>e.Delivered),
+                        ["expeditionTransitLoss"]=expReports.Sum(e=>e.TransitLoss),
+                        ["expeditionProvisionFood"]=expReports.Sum(e=>e.ProvisionFood),
+                        ["expeditionRefundedFood"]=expReports.Sum(e=>e.RefundedFood),
+                        ["expeditionNetFoodPaid"]=expReports.Sum(e=>Math.Max(0,e.ProvisionFood-e.RefundedFood))
                     };
                     foreach(var pair in stats)Add(totals,pair.Key,pair.Value);
                     double elapsed=(w.Days-start)/w.Config.DaysPerYear;
                     foreach(string tech in new[]{SubsistenceTechnology.Netmaking,SubsistenceTechnology.Dairying,NeolithicTech.KilnFiring,WeirEconomy.Technology})
                         if(!first.ContainsKey(tech)&&w.Societies.Any(s=>s.HasTech(tech)))first[tech]=elapsed;
+                    if (!first.ContainsKey("ScoutDispatched") && scoutsDispatched > 0) first["ScoutDispatched"] = elapsed;
+                    if (!first.ContainsKey("DistantDiscovery") && distantDiscoveriesTurn > 0) first["DistantDiscovery"] = elapsed;
+                    if (!first.ContainsKey("ExpeditionCompleted") && expReports.Any(e => e.Status == "Completed" || e.Status == "Contested")) first["ExpeditionCompleted"] = elapsed;
                     receipts.WriteLine(JsonSerializer.Serialize(new {turn=w.Turn,years=elapsed,stats,
                         discoveries=w.Camps.Where(c=>(c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id)) ||
                             (c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id))).Select(c=>new {c.Id,c.SocietyId,
                                 net=c.People.HasTech(SubsistenceTechnology.Netmaking)&&!openingNet.Contains(c.Id),
                                 dairy=c.People.HasTech(SubsistenceTechnology.Dairying)&&!openingDairy.Contains(c.Id)}),
                         craftLimits=r.ProductionLimits.Where(p=>p.Good==CraftGood.FishingTools).Select(p=>new {p.Camp,p.Role,p.Requested,p.LaborToolLimit,p.MaterialLimit,p.FoodLimit,p.DependencyLimit,p.StorageLimit,p.OpeningStone,p.OpeningWood,p.OpeningPlantFood}),
-                        livestock=r.Livestock,traction=r.Traction,livestockSavings=r.LivestockSavings,pastures=r.Pastures,managed=r.ManagedHerds,flows,gear=r.Production.Where(p=>p.Good==CraftGood.FishingTools),
+                        livestock=r.Livestock,traction=r.Traction,livestockSavings=r.LivestockSavings,pastures=r.Pastures,expeditions=r.ExpeditionReports,managed=r.ManagedHerds,flows,gear=r.Production.Where(p=>p.Good==CraftGood.FishingTools),
                         fish=prepared.FishingPlans.Values.Select(p=>new {p.CampId,p.FisherCount,net=openingNet.Contains(p.CampId),
                             realized=r.Transfers.Where(t=>t.Entity==p.CampId&&t.Kind=="FisheryHarvest").Sum(t=>t.Food),
                             work=p.Grounds.Sum(g=>g.AssignedFisherYears),covered=p.Grounds.Sum(g=>g.ToolCoveredHarvestWorkerYears)})},J));
-                    if(turns%progressEvery==0){receipts.Flush();Console.WriteLine($"seed={seed} arm={arm} years={elapsed:F0} pop={w.Camps.Sum(c=>c.Population)} fish={totals["residentFish"]:F0} dairy={totals["dairyFood"]:F0}");}
+                    if(turns%progressEvery==0){receipts.Flush();Console.WriteLine($"seed={seed} arm={arm} years={elapsed:F0} pop={w.Camps.Sum(c=>c.Population)} fish={totals["residentFish"]:F0} dairy={totals["dairyFood"]:F0}" + (expeditions ? $" scouts={totals["scoutsDispatched"]:F0} exp={totals["expeditionCompleted"]:F0}" : ""));}
                 }
                 int foundersSurviving=w.Camps.Where(c=>c.Population>0).Select(c=>c.SocietyId).Concat(w.Hunters.Where(h=>h.Population>0).Select(h=>h.SocietyId)).Distinct().Count(founders.Contains);
                 string before=SaveCodec.Fingerprint(w);var endpoint=Census(w,start,original);Prepare(w,arm);
@@ -271,7 +357,7 @@ internal static class SubsistencePlaythrough
                 void Evidence(string suffix,bool verified) => File.WriteAllText(Path.Combine(output,$"seed-{seed}-{arm}-{suffix}.json"),
                     JsonSerializer.Serialize(new {seed,arm,revision,turns,freshTribes,initialCamps,foundersSurviving,width,height,
                         prepareSeconds,resolveSeconds,censusSeconds,peakWorkingSetBytes=Process.GetCurrentProcess().PeakWorkingSet64,
-                        checkpointSha256,finalSha256,first,totals,endpoint,censusPure=true,saveContinuation=verified,
+                        checkpointSha256,finalSha256,first,totals,endpoint,censusPure=true,saveContinuation=verified,workerContinuation=verified,
                         liveNextFingerprint,seconds=timer.Elapsed.TotalSeconds},J));
                 // Persist measurements and the live comparator even if a very large reload fails.
                 Evidence("pending",false);
@@ -283,6 +369,12 @@ internal static class SubsistencePlaythrough
                 var loaded=SaveCodec.Load(File.ReadAllBytes(finalPath));GC.Collect();
                 new TurnResolver().Resolve(loaded,Prepare(loaded,arm));
                 if(liveNextFingerprint!=SaveCodec.Fingerprint(loaded))throw new Exception("Save continuation diverged");
+                loaded = null; GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                var loadedParallel = SaveCodec.Load(File.ReadAllBytes(finalPath)); GC.Collect();
+                var parallelExec = new PhaseExecution(workers: 4, partitionSize: 16, reversePartitions: true, parallelThreshold: 1);
+                new TurnResolver(parallelExec).Resolve(loadedParallel, Prepare(loadedParallel, arm, parallelExec));
+                if (liveNextFingerprint != SaveCodec.Fingerprint(loadedParallel)) throw new Exception("Worker continuation diverged");
+                loadedParallel = null;
                 Evidence("result",true);
                 Console.WriteLine($"PASS seed={seed} arm={arm} turns={turns} seconds={timer.Elapsed.TotalSeconds:F1}");
             }

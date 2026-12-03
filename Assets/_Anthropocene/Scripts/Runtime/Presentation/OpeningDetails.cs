@@ -77,6 +77,13 @@ namespace Anthropocene.Presentation
                     value += "\nPastoral stores: Animal Fabric " + inv.AnimalFabric.ToString("F2") + " (shared clothing need) · Light Housing " + inv.LightHousingUnits.ToString("F2") + " portable · Herding Tools " + inv.HerdingTools.ToString("F2") +
                              "\nShelter at camp: " + fixedHousing.ToString("F2") + " fixed + " + inv.LightHousingUnits.ToString("F2") + " portable · " + shelter.Total.ToString("F1") + " people capacity (houses " + world.Config.Neolithic.HousingPeoplePerUnit.ToString("F0") + " each, tents " + world.Config.Neolithic.LightHousingPeoplePerUnit.ToString("F0") + " each)";
                 }
+                if (ExpeditionEconomy.Enabled(world))
+                {
+                    var ownExp = observation.Settlements.FirstOrDefault(s => s.Id == camp.Id);
+                    var expPol = ownExp?.ExpeditionPolicy;
+                    string expMode = expPol == null ? "Off" : expPol.Mode == ExpeditionMode.Target ? "Target " + expPol.TargetMaterial + " @ tile " + expPol.TargetTile : expPol.Mode.ToString();
+                    value += "\nExpeditions: " + expMode + " (max crew " + (expPol?.MaxCrewPercent ?? 0) + "%, distant sites " + (ownExp?.ExpeditionSites?.Length ?? 0) + ", needs " + (ownExp?.InformationNeeds?.Length ?? 0) + ")";
+                }
             }
             float height = text.CalcHeight(new GUIContent(value), width) + 12;
             GUI.Label(new Rect(14, y, width, height), value, text); y += height;
@@ -89,7 +96,8 @@ namespace Anthropocene.Presentation
             string context = center + ":" + pan.x + ":" + pan.y + ":" + radius + ":" + mode + ":" + world.Turn + ":" + tilesetIndex + ":" + mapLayerState.Layer + ":" + mapLayerState.Density + ":" + mapLayerState.RuggednessContours;
             var config = world.Config;
             hoverTiming.Observe(tile, pointer.x, pointer.y, Time.unscaledTimeAsDouble, context, config.HoverDelay, config.HoverFadeIn, config.HoverFadeOut, config.HoverMotionPixels);
-            if (hoverTiming.Displayed < 0 || hoverTiming.Alpha <= 0 || !observation.Tiles.ContainsKey(hoverTiming.Displayed)) return;
+            if (hoverTiming.Displayed < 0 || hoverTiming.Alpha <= 0
+                || (!observation.Tiles.ContainsKey(hoverTiming.Displayed) && !TileDetails.IsRemembered(observation, hoverTiming.Displayed))) return;
             if (hoverTiming.Displayed == tile) { detailAnchor = hoveredBounds; hoverText = TileDetails.Describe(observation, tile, AllPlannedOrders()); }
             if (hoverStyle == null) hoverStyle = new GUIStyle(text) { fontSize = 15, richText = false, padding = new RectOffset(0, 0, 0, 0) };
             float width = Mathf.Min(480, Screen.width - 24), availableHeight = Screen.height - 34;

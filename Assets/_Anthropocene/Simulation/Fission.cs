@@ -1063,6 +1063,7 @@ namespace Anthropocene.Simulation
                 CivicExperience = ps.CivicExperience == null ? new Dictionary<string, double>() : new Dictionary<string, double>(ps.CivicExperience),
                 CivicPrecedents = ps.CivicPrecedents == null ? new List<string>() : new List<string>(ps.CivicPrecedents),
                 FishingGroundKnowledge = (ps.FishingGroundKnowledge ?? new List<FishingGroundSnapshot>()).OrderBy(s => s.TileId).Select(s => s.Copy()).ToList(),
+                SurveyMemory = (ps.SurveyMemory ?? new List<TileSurveySnapshot>()).Where(s => s != null).OrderBy(s => s.Tile).Select(s => s.Copy()).ToList(),
                 ParentSociety = ps.Id, KinAffinity = Kinship.PolicyAffinity(parent.FissionPolicy)
             };
             w.Societies.Add(society);
@@ -1143,7 +1144,20 @@ namespace Anthropocene.Simulation
             }
             // Material discovery is knowledge; the daughter knows what the parent knew at fission.
             if (knowledge.TryGetValue(ps.Id, out var known))
-                foreach (var k in known.ToArray()) { var copy = new MaterialKnowledge { Society = society.Id, Tile = k.Tile, Source = k.Source }; w.MaterialKnowledge.Add(copy); }
+                foreach (var k in known.ToArray())
+                {
+                    var copy = new MaterialKnowledge
+                    {
+                        Society = society.Id,
+                        Tile = k.Tile,
+                        Source = k.Source,
+                        Material = k.Material,
+                        DiscoveredDays = k.DiscoveredDays,
+                        SurveyedDays = k.SurveyedDays,
+                        ObservedBand = k.ObservedBand
+                    };
+                    w.MaterialKnowledge.Add(copy);
+                }
             ContactKnowledge.RecordKin(w, ps, society, parent, camp);
             if (demographics.TryGetValue(parent.Id, out var report)) report.SplitOff += n;
             var parentRates = PhysicalDemography.Enabled(w.Config)

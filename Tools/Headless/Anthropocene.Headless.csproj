@@ -16,6 +16,7 @@
     <Compile Include="SharedRelocationFoodChecks.cs" />
     <Compile Include="PastureChecks.cs" />
     <Compile Include="LivestockChecks.cs" />
+    <Compile Include="ExpeditionChecks.cs" />
     <Compile Include="AnnualLandFoodChecks.cs" />
     <Compile Include="SaveCodecChecks.cs" />
     <Compile Include="ParallelChecks.cs" />

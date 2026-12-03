@@ -465,10 +465,14 @@ namespace Anthropocene.Simulation
             foreach (var c in w.Camps.Where(c => c.Population > 0).OrderBy(c => c.Id))
             {
                 double away=(c.PastureRuntime?.AwayFraction??0)*c.Workforce.Assignments.Where(a=>a.Role==WorkforceRoles.Herder).Sum(a=>a.Population);
+                double expeditionAway = Math.Min(Math.Max(0, c.Population - away), ExpeditionEconomy.AwayCrew(c));
                 yield return new Demand { Tile = FreshwaterAccess.Source(w, c.Tile), Entity = c.Id, Kind = "Drinking",
-                    Freshwater = (c.Population-away) * w.Config.Agriculture.AnnualDrinkingPerPerson * years };
+                    Freshwater = (c.Population - away - expeditionAway) * w.Config.Agriculture.AnnualDrinkingPerPerson * years };
                 if(away>0)yield return new Demand{Tile=FreshwaterAccess.Source(w,c.PastureRuntime.Tile),Entity=c.Id,Kind="Drinking",
                     Freshwater=away*w.Config.Agriculture.AnnualDrinkingPerPerson*years,SeasonalPasture=true};
+                if (expeditionAway > 0)
+                    yield return new Demand { Tile = FreshwaterAccess.Source(w, c.ExpeditionRuntime.Tile), Entity = c.Id, Kind = "Drinking",
+                        Freshwater = expeditionAway * w.Config.Agriculture.AnnualDrinkingPerPerson * years };
             }
             foreach (var h in w.Hunters.Where(h => h.Population > 0).OrderBy(h => h.Id))
                 yield return new Demand { Tile = FreshwaterAccess.Source(w, h.Tile), Entity = h.Id, Kind = "Drinking",

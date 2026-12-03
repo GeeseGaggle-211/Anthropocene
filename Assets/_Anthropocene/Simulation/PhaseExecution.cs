@@ -66,7 +66,7 @@ namespace Anthropocene.Simulation
             using var profile = PhaseProfile.Scope("Decide");
             var timer = Stopwatch.StartNew(); var result = new PlanningResult();
             TurnDiagnostics.For(world);
-            if (world.Resources != null) MaterialAccessIndex.For(world);
+            if (world.Resources != null || ExpeditionEconomy.Enabled(world)) MaterialAccessIndex.For(world);
             var index = new PlanningIndex(world); var camps = world.Camps.Where(c => c.Player != excludedPlayer).GroupBy(c => c.Player).OrderBy(g => g.Key).Select(g => g.OrderBy(c => c.Id).First()).ToArray();
             // AI chooses movement from the filtered view. Economic automation
             // runs once in TurnPlanner after effective camp destinations are

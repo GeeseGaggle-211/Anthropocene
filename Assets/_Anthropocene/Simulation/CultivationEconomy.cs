@@ -292,7 +292,7 @@ namespace Anthropocene.Simulation
             {
                 var idle = new AgriculturalLabor
                 {
-                    Gatherers = camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer),
+                    Gatherers = Math.Max(0, camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(camp)),
                     Footprint = cachedFootprint ?? Footprint(w, camp)
                 };
                 idle.FoodGatherers = Math.Max(0, idle.Gatherers - (camp.EconomicLabor?.MaterialGatherers ?? 0));
@@ -325,7 +325,7 @@ namespace Anthropocene.Simulation
         }
         internal static AgriculturalLabor CalculateLabor(WorldState w, Camp camp, int[] footprint, FarmToolWorkBudget toolBudget = null, double segmentYears = 0)
         {
-            var plan = new AgriculturalLabor { Gatherers = camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer) };
+            var plan = new AgriculturalLabor { Gatherers = Math.Max(0, camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(camp)) };
             plan.FoodGatherers = Math.Max(0, plan.Gatherers - (camp.EconomicLabor?.MaterialGatherers ?? 0));
             if (!Enabled(camp) || camp.Population <= 0) return plan;
             plan.Footprint = footprint;

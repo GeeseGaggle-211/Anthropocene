@@ -639,6 +639,7 @@
   },
   "AnnualLandFoodEnabled": true,
   "SharedRelocationFoodEnabled": true,
+  "Expeditions": { "ProspectRadius": 1, "SurveyMemoryYears": 100, "MaxSurveyEntriesPerSociety": 256, "BaseExpeditionRange": 4, "PotteryRangeBonus": 2, "HardMaxRange": 8, "TravelDaysPerHex": 4, "RuggednessTravelScale": 0.5, "TripCycleDays": 91.25, "BaseHaulPerWorkerYear": 8.0, "LossPerExtraHex": 0.08, "MaxTransitLoss": 0.60, "PotteryCarryBonus": 0.50, "PotsPerResident": 0.10, "ExtraProvisionFoodPerWorkerYear": 0.15, "MaxExpeditionCrewFraction": 0.25, "ExpeditionHazardRatePerYear": 0.0, "ScoutUrgencyThreshold": 0.25 },
   "Livestock": { "SuitableFraction": 0.5, "AnimalsPerFarmer": 0.5, "MaintenanceMultiplier": 2, "HarvestMultiplier": 2, "WorkFeedSurcharge": 0.25, "FoodBudgetFraction": 0.1, "TradePaybackYears": 40 },
   "Pastures": { "MaximumDistance": 4, "TravelDaysPerHex": 4, "AgreementYears": 40, "FoodPerForage": 0.01 },
   "Weirs": { "TendingMultiplier": 2, "BuilderYears": 5, "Wood": 10, "HalfLifeYears": 20, "PaybackYears": 40 },

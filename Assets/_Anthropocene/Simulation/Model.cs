@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }
@@ -33,6 +33,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public WeirSettings Weirs;
         [System.Runtime.Serialization.OptionalField] public PastureSettings Pastures;
         [System.Runtime.Serialization.OptionalField] public LivestockSettings Livestock;
+        [System.Runtime.Serialization.OptionalField] public ExpeditionSettings Expeditions;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
@@ -49,6 +50,7 @@ namespace Anthropocene.Simulation
             var defaults = new SimulationConfig(); Neolithic = defaults.Neolithic;
             SmoothCalendar = null;
             Civic = null;
+            Expeditions = null;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -321,7 +323,7 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
-            Subsistence?.Validate();Pastures?.Validate();Livestock?.Validate();
+            Subsistence?.Validate();Pastures?.Validate();Livestock?.Validate();Expeditions?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
@@ -591,9 +593,11 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public SubsistencePolicy SubsistencePolicy;
         [System.Runtime.Serialization.OptionalField] public PasturePolicy PasturePolicy;
         [System.Runtime.Serialization.OptionalField] public LivestockPolicy LivestockPolicy;
+        [System.Runtime.Serialization.OptionalField] public ExpeditionPolicy ExpeditionPolicy;
         [NonSerialized] internal DraftPlan DraftRuntime;
         [NonSerialized] internal double LivestockSavingsTarget;
         [NonSerialized] internal PasturePlan PastureRuntime;
+        [NonSerialized] internal ExpeditionPlan ExpeditionRuntime;
         [System.Runtime.Serialization.OptionalField] public List<SubsistenceGrievance> SubsistenceGrievances;
         [System.Runtime.Serialization.OptionalField] public double SanitationWaterRatio;
         [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalComplexity;
@@ -612,7 +616,7 @@ namespace Anthropocene.Simulation
             var view = (Camp)MemberwiseClone();
             view.Inventory = Inventory.Copy();
             view.SubsistencePolicy = SubsistencePolicy?.Copy();
-            view.PasturePolicy = PasturePolicy?.Copy();view.LivestockPolicy=LivestockPolicy?.Copy();view.DraftRuntime=DraftRuntime;
+            view.PasturePolicy = PasturePolicy?.Copy();view.LivestockPolicy=LivestockPolicy?.Copy();view.ExpeditionPolicy=ExpeditionPolicy?.Copy();view.DraftRuntime=DraftRuntime;view.ExpeditionRuntime=ExpeditionRuntime;
             view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
@@ -679,6 +683,15 @@ namespace Anthropocene.Simulation
         // Tiles already explored by the visible-only return search. Constant-
         // time membership keeps each decision bounded by the local degree.
         [System.Runtime.Serialization.OptionalField] public HashSet<int> EconomicTransitionVisited;
+        [System.Runtime.Serialization.OptionalField] public ScoutObjective ScoutObjective;
+        [System.Runtime.Serialization.OptionalField] public int ScoutTargetTile = -1;
+        [System.Runtime.Serialization.OptionalField] public bool ScoutHomeReturn;
+        [System.Runtime.Serialization.OptionalField] public int ScoutExcursionTurns;
+        [System.Runtime.Serialization.OnDeserializing]
+        private void InitializeScout(System.Runtime.Serialization.StreamingContext context)
+        {
+            ScoutTargetTile = -1;
+        }
     }
     [Serializable]
     public sealed class Herd
@@ -719,13 +732,26 @@ namespace Anthropocene.Simulation
         // the prepared turn turns this request into one validated economic
         // intent after movement conflicts have been resolved.
         [NonSerialized] internal bool RequestAutomaticEconomy;
+        // Interturn AI scout-lifecycle metadata only. Excluded from serialization,
+        // Order.ToString(), action masks, and Observation Schema 32.
+        [NonSerialized] internal bool HasScoutMetadata;
+        [NonSerialized] internal ScoutObjective ScoutObjective;
+        [NonSerialized] internal int ScoutTargetTile = -1;
+        [NonSerialized] internal bool ScoutHomeReturn;
         public OrderKind Kind;
         public int Entity, Target = -1, Destination = -1, Population;
         public Order() { }
         public Order(OrderKind kind, int entity, int target = -1, int destination = -1, int population = 0)
         { Kind = kind; Entity = entity; Target = target; Destination = destination; Population = population; }
         public Order Copy() => new Order(Kind, Entity, Target, Destination, Population)
-            { Economy = Economy?.Copy(), RequestAutomaticEconomy = RequestAutomaticEconomy };
+        {
+            Economy = Economy?.Copy(),
+            RequestAutomaticEconomy = RequestAutomaticEconomy,
+            HasScoutMetadata = HasScoutMetadata,
+            ScoutObjective = ScoutObjective,
+            ScoutTargetTile = ScoutTargetTile,
+            ScoutHomeReturn = ScoutHomeReturn
+        };
         public override string ToString() => Kind + ":" + Entity + ":" + Target + ":" + Destination + ":" + Population + (Economy == null ? "" : ":" + Economy.Stamp);
     }
     [Serializable]
@@ -782,6 +808,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<LivestockReceipt> Livestock;
         [System.Runtime.Serialization.OptionalField] public List<TractionReceipt> Traction;
         [System.Runtime.Serialization.OptionalField] public List<LivestockSavingsReceipt> LivestockSavings;
+        [System.Runtime.Serialization.OptionalField] public List<ExpeditionReport> ExpeditionReports;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]

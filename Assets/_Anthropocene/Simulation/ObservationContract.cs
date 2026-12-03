@@ -43,6 +43,12 @@ public sealed class ObservedSettlementDto
     public PasturePolicy PasturePolicy;
     public PastureAgreement[] PastureAgreements;
     public PastureReport[] PastureReports;
+    public bool ExpeditionEnabled;
+    public int MaxExpeditionCrewPercent;
+    public ExpeditionPolicy ExpeditionPolicy;
+    public ExpeditionSite[] ExpeditionSites;
+    public InformationNeed[] InformationNeeds;
+    public ExpeditionReport[] ExpeditionReports;
     public double DairyFood, MilkingWorkerYears, KilnCapacity;
     public SubsistenceGrievance[] SubsistenceGrievances;
     public int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
@@ -61,15 +67,19 @@ public sealed class ObservedSettlementDto
     [Serializable]
     public sealed class ObservedUnitDto
     {
-        public int Id, Tile, Population, Player, SourceCamp, Provisions, DeficitTurns, EconomicTransitionWaypoint;
-        public bool InSupply, EconomicTransitionRecall;
+        public int Id, Tile, Population, Player, SourceCamp, Provisions, DeficitTurns, EconomicTransitionWaypoint, ScoutTargetTile;
+        public bool InSupply, EconomicTransitionRecall, ScoutHomeReturn;
+        public ScoutObjective ScoutObjective;
         internal static ObservedUnitDto From(UnitObservation u) => new ObservedUnitDto
         {
             Id = u.Id, Tile = u.Tile, Population = u.Population, Player = u.Player,
             SourceCamp = u.SourceCamp, Provisions = u.Provisions,
             DeficitTurns = u.DeficitTurns, InSupply = u.InSupply,
             EconomicTransitionRecall = u.EconomicTransitionRecall,
-            EconomicTransitionWaypoint = u.EconomicTransitionWaypoint
+            EconomicTransitionWaypoint = u.EconomicTransitionWaypoint,
+            ScoutObjective = u.ScoutObjective,
+            ScoutTargetTile = u.ScoutTargetTile,
+            ScoutHomeReturn = u.ScoutHomeReturn
         };
     }
     [Serializable]
@@ -120,7 +130,9 @@ public sealed class ObservedFishingGroundDto
         public int Schema = AgentObservation.SchemaVersion, Player, Turn, PolicySeed, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns;
         public int Width, Height, MinimumCamp, MinimumCampSpacing, MobileCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
         public double Days, Inertia, HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination;
-        public bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled;
+        public bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        public DiscoveredMaterialObservation[] DiscoveredDistantSources;
+        public TileSurveySnapshot[] SurveyedTiles;
         public double[] Experience;
         public ObservedTechnologyStatusDto[] TechnologyStatuses;
         public Mandate Mandate;
@@ -146,10 +158,10 @@ public sealed class ObservedFishingGroundDto
         public static ObservationDto From(AgentObservation o, Mandate mandate) => new ObservationDto
         {
             Player = o.Player, Turn = o.Turn, PolicySeed = o.PolicySeed, CampId = o.CampId, CampTile = o.CampTile, CampPopulation = o.CampPopulation, GathererPopulation = o.GathererPopulation, LinkedPopulation = o.LinkedPopulation, FoodCondition = o.FoodCondition, DeficitTurns = o.DeficitTurns, Width = o.Map.Width, Height = o.Map.Height, MinimumCamp = o.MinimumCamp, MinimumCampSpacing = o.MinimumCampSpacing, MobileCampSpacing = o.MobileCampSpacing, HunterMovement = o.HunterMovement, CampMovement = o.CampMovement, WaterMovementCost = o.WaterMovementCost, SupplyRange = o.SupplyRange, SustainableHuntPopulation = o.SustainableHuntPopulation,
-            Days = o.Days, Inertia = o.Inertia, HuntingFieldcraft = o.HuntingFieldcraft, HuntingInclination = o.HuntingInclination, GatheringInclination = o.GatheringInclination, FishingInclination = o.FishingInclination, Watercraft = o.Watercraft, FishingEnabled = o.FishingEnabled, CivicGovernanceEnabled = o.CivicGovernanceEnabled, SanitationEnabled = o.SanitationEnabled, Experience = o.Experience.ToArray(),
+            Days = o.Days, Inertia = o.Inertia, HuntingFieldcraft = o.HuntingFieldcraft, HuntingInclination = o.HuntingInclination, GatheringInclination = o.GatheringInclination, FishingInclination = o.FishingInclination, Watercraft = o.Watercraft, FishingEnabled = o.FishingEnabled, CivicGovernanceEnabled = o.CivicGovernanceEnabled, SanitationEnabled = o.SanitationEnabled, ExpeditionsEnabled = o.ExpeditionsEnabled, DiscoveredDistantSources = o.DiscoveredDistantSources.Select(s => s.Copy()).ToArray(), SurveyedTiles = o.SurveyedTiles.Select(s => s.Copy()).ToArray(), Experience = o.Experience.ToArray(),
             TechnologyStatuses = o.TechnologyStatuses.Select(s => new ObservedTechnologyStatusDto { Domain = s.Domain, Technology = s.Technology, Experience = s.Experience, Progress = s.Progress, Threshold = s.Threshold, Acquired = s.Acquired, Eligible = s.Eligible, BlockedReason = s.BlockedReason }).ToArray(),
             Mandate = new Mandate { Risk = mandate.Risk, Mobility = mandate.Mobility, Exploration = mandate.Exploration, Reserve = mandate.Reserve, Hunting = mandate.Hunting, Gathering = mandate.Gathering, Fishing = mandate.Fishing, Persistence = mandate.Persistence },
-            Settlements = o.Settlements.Select(c => new ObservedSettlementDto { LivestockEnabled=c.LivestockEnabled,LivestockSpecies=c.LivestockSpecies.ToArray(),LivestockPolicy=c.LivestockPolicy.Copy(),LivestockReceipts=c.LivestockReceipts.Select(r=>r.Copy()).ToArray(),TractionReceipts=c.TractionReceipts.Select(r=>r.Copy()).ToArray(),LivestockSavings=c.LivestockSavings.Select(r=>r.Copy()).ToArray(), PastureEnabled=c.PastureEnabled, PastureMaximumDistance=c.PastureMaximumDistance, PasturePolicy=c.PasturePolicy.Copy(), PastureAgreements=c.PastureAgreements.Select(a=>a.Copy()).ToArray(), PastureReports=c.PastureReports.Select(r=>r.Copy()).ToArray(), KilnCapacity = c.KilnCapacity, DairyFood = c.DairyFood, MilkingWorkerYears = c.MilkingWorkerYears, SubsistenceEnabled = c.SubsistenceEnabled, SubsistenceGrievances = c.SubsistenceGrievances.Select(g => g.Copy()).ToArray(), Id = c.Id, Tile = c.Tile, Population = c.Population, Gatherers = c.Gatherers, LinkedPopulation = c.LinkedPopulation, FisherPopulation = c.FisherPopulation, FishingVillageMaturity = c.FishingVillageMaturity, FishingVillageMealSupport = c.FishingVillageMealSupport, StewardPopulation = c.StewardPopulation, AnimalFabric = c.AnimalFabric, LightHousing = c.LightHousing, HerdingTools = c.HerdingTools, FishingTools = c.FishingTools, FixedHousing = c.FixedHousing, HousingMaterial = c.HousingMaterial, QoL = c.QoL, Nutrition = c.Nutrition, ClothingCoverage = c.ClothingCoverage, HousingCoverage = c.HousingCoverage, FoodDeficitYears = c.FoodDeficitYears, EffectiveFertilityRate = c.EffectiveFertilityRate, EffectiveMortalityRate = c.EffectiveMortalityRate, ExposureMortalityRate = c.ExposureMortalityRate, CrowdingMortalityRate = c.CrowdingMortalityRate, DiseaseMortalityRate = c.DiseaseMortalityRate, StarvationMortalityRate = c.StarvationMortalityRate, Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, IsVillage = c.IsVillage, RecentlyMoved = c.RecentlyMoved, FissionPolicy = c.FissionPolicy, FissionDestination = c.FissionDestination, CivicComplexity = c.CivicComplexity, CivicStratification = c.CivicStratification, LastEnvironmentalComplexity = c.LastEnvironmentalComplexity, LastEnvironmentalStratification = c.LastEnvironmentalStratification, CivicCapital = c.CivicCapital, CivicCoverage = c.CivicCoverage, SanitationCapital = c.SanitationCapital, SanitationCoverage = c.SanitationCoverage, SanitationWaterRatio = c.SanitationWaterRatio, ImmigrationPolicy = c.ImmigrationPolicy, CivicFocus = c.CivicFocus, CivicPolicyOptions = c.CivicPolicyOptions.ToArray(), CivicPrecedents = (c.CivicPrecedents ?? Array.Empty<string>()).ToArray(), Economy = c.Economy.Copy(), MaterialSources = c.MaterialSources }).ToArray(),
+            Settlements = o.Settlements.Select(c => new ObservedSettlementDto { ExpeditionEnabled = c.ExpeditionEnabled, MaxExpeditionCrewPercent = c.MaxExpeditionCrewPercent, ExpeditionPolicy = c.ExpeditionPolicy.Copy(), ExpeditionSites = c.ExpeditionSites.Select(s => s.Copy()).ToArray(), InformationNeeds = c.InformationNeeds.Select(n => n.Copy()).ToArray(), ExpeditionReports = c.ExpeditionReports.Select(r => r.Copy()).ToArray(), LivestockEnabled=c.LivestockEnabled,LivestockSpecies=c.LivestockSpecies.ToArray(),LivestockPolicy=c.LivestockPolicy.Copy(),LivestockReceipts=c.LivestockReceipts.Select(r=>r.Copy()).ToArray(),TractionReceipts=c.TractionReceipts.Select(r=>r.Copy()).ToArray(),LivestockSavings=c.LivestockSavings.Select(r=>r.Copy()).ToArray(), PastureEnabled=c.PastureEnabled, PastureMaximumDistance=c.PastureMaximumDistance, PasturePolicy=c.PasturePolicy.Copy(), PastureAgreements=c.PastureAgreements.Select(a=>a.Copy()).ToArray(), PastureReports=c.PastureReports.Select(r=>r.Copy()).ToArray(), KilnCapacity = c.KilnCapacity, DairyFood = c.DairyFood, MilkingWorkerYears = c.MilkingWorkerYears, SubsistenceEnabled = c.SubsistenceEnabled, SubsistenceGrievances = c.SubsistenceGrievances.Select(g => g.Copy()).ToArray(), Id = c.Id, Tile = c.Tile, Population = c.Population, Gatherers = c.Gatherers, LinkedPopulation = c.LinkedPopulation, FisherPopulation = c.FisherPopulation, FishingVillageMaturity = c.FishingVillageMaturity, FishingVillageMealSupport = c.FishingVillageMealSupport, StewardPopulation = c.StewardPopulation, AnimalFabric = c.AnimalFabric, LightHousing = c.LightHousing, HerdingTools = c.HerdingTools, FishingTools = c.FishingTools, FixedHousing = c.FixedHousing, HousingMaterial = c.HousingMaterial, QoL = c.QoL, Nutrition = c.Nutrition, ClothingCoverage = c.ClothingCoverage, HousingCoverage = c.HousingCoverage, FoodDeficitYears = c.FoodDeficitYears, EffectiveFertilityRate = c.EffectiveFertilityRate, EffectiveMortalityRate = c.EffectiveMortalityRate, ExposureMortalityRate = c.ExposureMortalityRate, CrowdingMortalityRate = c.CrowdingMortalityRate, DiseaseMortalityRate = c.DiseaseMortalityRate, StarvationMortalityRate = c.StarvationMortalityRate, Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, IsVillage = c.IsVillage, RecentlyMoved = c.RecentlyMoved, FissionPolicy = c.FissionPolicy, FissionDestination = c.FissionDestination, CivicComplexity = c.CivicComplexity, CivicStratification = c.CivicStratification, LastEnvironmentalComplexity = c.LastEnvironmentalComplexity, LastEnvironmentalStratification = c.LastEnvironmentalStratification, CivicCapital = c.CivicCapital, CivicCoverage = c.CivicCoverage, SanitationCapital = c.SanitationCapital, SanitationCoverage = c.SanitationCoverage, SanitationWaterRatio = c.SanitationWaterRatio, ImmigrationPolicy = c.ImmigrationPolicy, CivicFocus = c.CivicFocus, CivicPolicyOptions = c.CivicPolicyOptions.ToArray(), CivicPrecedents = (c.CivicPrecedents ?? Array.Empty<string>()).ToArray(), Economy = c.Economy.Copy(), MaterialSources = c.MaterialSources }).ToArray(),
             Tiles = o.Tiles.OrderBy(p => p.Key).Select(p => ObservedTileDto.From(p.Value)).ToArray(), Hunters = o.Hunters.Select(ObservedUnitDto.From).ToArray(), Rivals = o.Rivals.Select(ObservedUnitDto.From).ToArray(), ForeignHunters = o.ForeignHunters.Select(ObservedUnitDto.From).ToArray(),
             RememberedTiles = o.RememberedTiles.OrderBy(p => p.Key).Select(p => ObservedRememberedTileDto.From(p.Value)).ToArray(),
             KnownSettlements = o.KnownSettlements.Select(c => new ObservedContactDto { Camp = c.Camp, Owner = c.Owner, Tile = c.Tile, Turn = c.Turn, Source = c.Source, Moved = c.Moved }).ToArray(),

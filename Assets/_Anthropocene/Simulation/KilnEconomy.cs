@@ -37,12 +37,12 @@ namespace Anthropocene.Simulation
             double k = Math.Log(2) / w.Config.Kilns.HalfLifeYears;
             return Capacity(w, c, w.Days) * (1 - Math.Exp(-k * years)) / k;
         }
-        internal static double FiringDemand(WorldState w, Camp c, double years, double total, KnownMaterialSource[] sources = null, bool planStaffing = false)
+        internal static double FiringDemand(WorldState w, Camp c, double years, double total, KnownMaterialSource[] sources = null, bool planStaffing = false, double extraWood = 0)
         {
             if (!planStaffing && CultivationEconomy.Workers(c, WorkforceRoles.Potter) <= 0) return 0;
             double limit = Math.Min(total, Service(w, c, years));
             if (!(limit > 0)) return 0;
-            double fuel = Math.Max(0, c.Inventory.Wood);
+            double fuel = Math.Max(0, c.Inventory.Wood) + Math.Max(0, extraWood);
             if (c.WoodPriority > 0)
                 fuel += (sources ?? MaterialEconomy.KnownSources(w, c, w.Days)).Where(s => s.Material == MaterialId.Wood).Sum(s => s.Available);
             return Math.Min(limit, fuel / w.Config.Kilns.FuelPerPot);

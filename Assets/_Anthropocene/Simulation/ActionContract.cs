@@ -49,6 +49,11 @@ namespace Anthropocene.Simulation
                 int final = order.Destination >= 0 ? order.Destination : tile;
                 return !o.Tiles.TryGetValue(order.Target, out var target) || !target.Aquatic || o.Map.Distance(final, order.Target) > 1 ? "Fishing requires an accessible adjacent freshwater or shallow tile." : null;
             }
+            if (order.Kind == OrderKind.Prospect)
+            {
+                if (!o.ExpeditionsEnabled) return "Prospecting requires expeditions to be enabled.";
+                return order.Target < 0 ? null : "Prospecting cannot specify a target entity or tile.";
+            }
             return "Unknown order.";
         }
         // A camp may always stay put. Any other destination must keep the minimum spacing from every camp
@@ -103,6 +108,7 @@ namespace Anthropocene.Simulation
                     {
                         foreach (var herd in o.Herds.Where(h => !h.Domestic)) Add(new Order(OrderKind.Hunt, entity, herd.Id, destination));
                         foreach (int fish in o.Map.Radius(destination < 0 ? origin : destination, 1)) Add(new Order(OrderKind.Fish, entity, fish, destination));
+                        if (o.ExpeditionsEnabled) Add(new Order(OrderKind.Prospect, entity, destination: destination));
                     }
                 }
                 mask.Actions = mask.Actions.OrderBy(a => a.ToString(), StringComparer.Ordinal).ToList(); result.Add(mask);
