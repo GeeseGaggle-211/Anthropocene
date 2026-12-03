@@ -110,16 +110,21 @@ namespace Anthropocene.Simulation
         public readonly bool InSupply, EconomicTransitionRecall, ScoutHomeReturn;
         public readonly int Provisions, DeficitTurns;
         public readonly ScoutObjective ScoutObjective;
+        internal readonly double CarriedFoodTurns;
+        internal readonly int ScoutExcursionTurns;
         public UnitObservation(int id, int tile, int population, int player, bool inSupply = false,
             int provisions = 0, int deficitTurns = 0, int sourceCamp = -1,
             bool economicTransitionRecall = false, int economicTransitionWaypoint = -1,
-            ScoutObjective scoutObjective = ScoutObjective.None, int scoutTargetTile = -1, bool scoutHomeReturn = false)
+            ScoutObjective scoutObjective = ScoutObjective.None, int scoutTargetTile = -1, bool scoutHomeReturn = false,
+            double carriedFoodTurns = 0, int scoutExcursionTurns = 0)
         {
             SourceCamp = sourceCamp; Id = id; Tile = tile; Population = population;
             Player = player; InSupply = inSupply; Provisions = provisions;
             DeficitTurns = deficitTurns; EconomicTransitionRecall = economicTransitionRecall;
             EconomicTransitionWaypoint = economicTransitionWaypoint;
             ScoutObjective = scoutObjective; ScoutTargetTile = scoutTargetTile; ScoutHomeReturn = scoutHomeReturn;
+            CarriedFoodTurns = carriedFoodTurns;
+            ScoutExcursionTurns = scoutExcursionTurns;
         }
     }
     // A deliberately coarse, local estimate for a prospective camp site.
@@ -289,6 +294,8 @@ namespace Anthropocene.Simulation
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
         public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn;
+        internal readonly int ProspectRadius;
         public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
         public readonly TileSurveySnapshot[] SurveyedTiles;
         public readonly IReadOnlyDictionary<int, TileObservation> Tiles;
@@ -338,6 +345,12 @@ namespace Anthropocene.Simulation
             CivicGovernanceEnabled = CivicGovernance.Enabled(w.Config);
             SanitationEnabled = CivicGovernance.SanitationEnabled(w.Config);
             ExpeditionsEnabled = ExpeditionEconomy.Enabled(w);
+            ScoutUrgencyThreshold = ExpeditionsEnabled ? w.Config.Expeditions.ScoutUrgencyThreshold : 0.25;
+            ProspectRadius = ExpeditionsEnabled ? w.Config.Expeditions.ProspectRadius : 1;
+            SurveyMemoryYears = ExpeditionsEnabled ? w.Config.Expeditions.SurveyMemoryYears : 100.0;
+            DaysPerYear = w.Config.DaysPerYear;
+            CampProvisionReserveTurns = w.Config.CampProvisionReserveTurns;
+            ConsumptionPerTurn = w.Config.Consumption * w.Config.GenerationIntervals;
             WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; MobileCampSpacing = Anthropocene.Simulation.SubsistenceClaims.MobileSpacing(w.Config); HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
             SupplyRange = w.Config.SupplyRange; SustainableHuntPopulation = w.Config.SustainableHuntPopulation;
             using (PhaseProfile.Scope("Tiles"))
@@ -378,7 +391,9 @@ namespace Anthropocene.Simulation
                 Knowledge.Band(h.CarriedFood, Supply.Capacity(w, h), w.Config),
                 h.DeficitTurns, h.SourceCamp, h.EconomicTransitionRecall,
                 EconomicTransitionWaypoint(w, h, index, visible),
-                h.ScoutObjective, h.ScoutTargetTile, h.ScoutHomeReturn)).ToArray());
+                h.ScoutObjective, h.ScoutTargetTile, h.ScoutHomeReturn,
+                h.Population > 0 ? Math.Max(0, h.CarriedFood) / Math.Max(1e-9, h.Population * ConsumptionPerTurn) : 0,
+                h.ScoutExcursionTurns)).ToArray());
             Rivals = Array.AsReadOnly(index.VisibleCamps(visible).Where(c => c.Player != Player).Select(c => new UnitObservation(c.Id, c.Tile, 0, c.Player)).ToArray());
             ForeignHunters = Array.AsReadOnly(index.VisibleHunters(visible).Where(h => h.Player != Player).Select(h => new UnitObservation(h.Id, h.Tile, 0, h.Player)).ToArray());
             Herds = Array.AsReadOnly(index.VisibleHerds(visible).Select(h => new HerdObservation(h, w.Config, h.DomesticCamp < 0 ? -1 : index.Camps[h.DomesticCamp].Player, Player)).ToArray());
@@ -836,11 +851,47 @@ namespace Anthropocene.Simulation
                 allocation >= 4 && opportunity && o.DeficitTurns == 0 &&
                 o.FoodCondition >= 1)
             { campChoice = new Order(OrderKind.Dispatch, o.CampId, population: allocation); result.Trace.Candidates.Add(new CandidateTrace { Plan = campChoice.ToString(), Components = "Growing population and visible subsistence opportunity; hunter share expands while preserving the camp reserve", Score = 1, Selected = true }); }
+            if (o.ExpeditionsEnabled && campChoice.Kind == OrderKind.NoOp && !recallPending)
+            {
+                var primary = o.Settlements.FirstOrDefault(s => s.Id == o.CampId);
+                var scoutDispatch = TryBuildScoutDispatch(o, primary);
+                if (scoutDispatch != null)
+                {
+                    campChoice = scoutDispatch;
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = campChoice.ToString(),
+                        Components = "ExpeditionScouting: dispatch bounded scout for acute " + campChoice.ScoutObjective,
+                        Score = 1,
+                        Selected = true
+                    });
+                }
+            }
             // AI economic preparation is a distinct pass, even when its camp
             // movement is the submitted action. The persisted automation-Off
             // setting remains authoritative for player-issued movement.
             if (economicCamp != null) campChoice.RequestAutomaticEconomy = true;
             result.Orders.Add(campChoice);
+            if (o.ExpeditionsEnabled && o.Settlements.Count > 1)
+            {
+                foreach (var secondary in o.Settlements.Where(s => s.Id != o.CampId && s.Population > 0).OrderBy(s => s.Id))
+                {
+                    bool secRecall = o.Hunters.Any(h => h.SourceCamp == secondary.Id && h.EconomicTransitionRecall);
+                    if (secRecall) continue;
+                    var secDispatch = TryBuildScoutDispatch(o, secondary);
+                    if (secDispatch == null) continue;
+                    if (secondary.Agriculture || secondary.Husbandry || secondary.FishingEnabled)
+                        secDispatch.RequestAutomaticEconomy = true;
+                    result.Orders.Add(secDispatch);
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = secDispatch.ToString(),
+                        Components = "ExpeditionScouting: dispatch bounded scout for acute " + secDispatch.ScoutObjective,
+                        Score = 1,
+                        Selected = true
+                    });
+                }
+            }
             if (o.CivicGovernanceEnabled)
             {
                 foreach (var settlement in o.Settlements.OrderBy(s => s.Id))
@@ -901,6 +952,12 @@ namespace Anthropocene.Simulation
                         Components = "EconomicTransitionRecall: return the pre-transition detachment to its source camp",
                         Score = 1, Selected = true });
                     result.Orders.Add(recall);
+                    continue;
+                }
+                if (o.ExpeditionsEnabled && hunter.ScoutObjective != ScoutObjective.None)
+                {
+                    var scoutOrder = DecideScoutOrder(o, hunter, plannedCamp, result.Trace);
+                    result.Orders.Add(scoutOrder);
                     continue;
                 }
                 int distributedHerd = wildHerds.Length == 0 ? -1 : wildHerds[hunterIndex++ % wildHerds.Length].Id;
@@ -969,6 +1026,779 @@ namespace Anthropocene.Simulation
             var best = candidates.OrderByDescending(c => c.Score).ThenBy(c => Numbers.Hash(o.PolicySeed, 91, c.Order.Entity ^ c.Order.Target ^ c.Order.Destination, o.Turn)).ThenBy(c => c.Order.ToString(), StringComparer.Ordinal).First();
             foreach (var c in candidates) trace.Candidates.Add(new CandidateTrace { Plan = c.Order.ToString(), Score = c.Score, Components = c.Components, Selected = c == best });
             return best.Order;
+        }
+
+        private const int MaxActiveScoutsPerCamp = 1;
+        private const int ScoutCampSafetyMargin = 4;
+        private const int MinimumScoutPopulation = 2;
+        private const int MaximumScoutPopulation = 4;
+
+        private readonly struct KnownStaticTile
+        {
+            public readonly int Id, ElevationLevel, RidgeMask;
+            public readonly EnvironmentKind Environment;
+            public readonly Relief Relief;
+            public readonly WaterKind WaterBody;
+            public readonly bool Land, Aquatic, River;
+            public readonly TileObservation Visible;
+
+            public KnownStaticTile(TileObservation t)
+            {
+                Id = t.Id; ElevationLevel = t.ElevationLevel; RidgeMask = t.RidgeMask;
+                Environment = t.Environment; Relief = t.Relief; WaterBody = t.WaterBody;
+                Land = t.Land; Aquatic = t.Aquatic; River = t.River; Visible = t;
+            }
+
+            public KnownStaticTile(RememberedTileObservation t)
+            {
+                Id = t.Id; ElevationLevel = t.ElevationLevel; RidgeMask = t.RidgeMask;
+                Environment = t.Environment; Relief = t.Relief; WaterBody = t.WaterBody;
+                Land = t.Land; Aquatic = t.Aquatic; River = t.River; Visible = null;
+            }
+        }
+
+        private static bool TryGetKnownTile(AgentObservation o, int tile, out KnownStaticTile known)
+        {
+            if (o.Tiles.TryGetValue(tile, out var live)) { known = new KnownStaticTile(live); return true; }
+            if (o.RememberedTiles != null && o.RememberedTiles.TryGetValue(tile, out var rem)) { known = new KnownStaticTile(rem); return true; }
+            known = default;
+            return false;
+        }
+
+        private static bool CanTraverseKnown(AgentObservation o, KnownStaticTile k)
+            => k.ElevationLevel < 10 && (k.Land || (o.Watercraft && k.Environment == EnvironmentKind.Shallows));
+
+        private static ScoutObjective MapScoutObjective(InformationNeedKind kind)
+        {
+            switch (kind)
+            {
+                case InformationNeedKind.MaterialSearch: return ScoutObjective.MaterialSearch;
+                case InformationNeedKind.PastureSearch: return ScoutObjective.PastureSearch;
+                case InformationNeedKind.WaterSearch: return ScoutObjective.WaterSearch;
+                case InformationNeedKind.SettlementSiteSearch: return ScoutObjective.SettlementSiteSearch;
+                default: return ScoutObjective.None;
+            }
+        }
+
+        private static bool IsNeedSatisfied(SettlementObservation s, InformationNeed need)
+        {
+            if (s == null || need == null) return true;
+            switch (need.Kind)
+            {
+                case InformationNeedKind.MaterialSearch:
+                    return s.ExpeditionSites != null && s.ExpeditionSites.Any(site => site != null && site.Material == need.Material && site.ObservedBand > 0);
+                case InformationNeedKind.SettlementSiteSearch:
+                    return s.FissionDestination >= 0 || need.TargetHintTile >= 0;
+                case InformationNeedKind.PastureSearch:
+                    return false;
+                case InformationNeedKind.WaterSearch:
+                    return need.TargetHintTile >= 0;
+                default:
+                    return true;
+            }
+        }
+
+        private static InformationNeed TopActionableNeed(AgentObservation o, SettlementObservation s, ScoutObjective? filterObjective = null)
+        {
+            if (s?.InformationNeeds == null || s.InformationNeeds.Length == 0) return null;
+            InformationNeed best = null;
+            for (int i = 0; i < s.InformationNeeds.Length; i++)
+            {
+                var n = s.InformationNeeds[i];
+                if (n == null || n.Kind == InformationNeedKind.ContactRouteSearch) continue;
+                var obj = MapScoutObjective(n.Kind);
+                if (obj == ScoutObjective.None) continue;
+                if (filterObjective.HasValue && obj != filterObjective.Value) continue;
+                if (n.Urgency < o.ScoutUrgencyThreshold - 1e-12) continue;
+                if (IsNeedSatisfied(s, n)) continue;
+                if (best == null
+                    || n.Urgency > best.Urgency + 1e-12
+                    || (Math.Abs(n.Urgency - best.Urgency) <= 1e-12
+                        && ((int)n.Kind < (int)best.Kind
+                            || ((int)n.Kind == (int)best.Kind && (int)n.Material < (int)best.Material))))
+                {
+                    best = n;
+                }
+            }
+            return best;
+        }
+
+        private static int ScoutMaxRange(AgentObservation o, SettlementObservation s, ScoutObjective objective)
+        {
+            switch (objective)
+            {
+                case ScoutObjective.MaterialSearch:
+                    return Math.Max(2, Math.Min(8, s.EffectiveExpeditionRange > 0 ? s.EffectiveExpeditionRange : 4));
+                case ScoutObjective.PastureSearch:
+                    return Math.Max(4, Math.Min(6, s.PastureMaximumDistance > 0 ? s.PastureMaximumDistance : 4));
+                case ScoutObjective.WaterSearch:
+                    return Math.Max(4, Math.Min(6, o.SupplyRange + 2));
+                case ScoutObjective.SettlementSiteSearch:
+                    return Math.Min(6, Math.Max(o.MinimumCampSpacing + 2, 5));
+                default:
+                    return 4;
+            }
+        }
+
+        private static HashSet<int> RecentSurveyedSet(AgentObservation o)
+        {
+            var result = new HashSet<int>();
+            if (o.SurveyedTiles == null || o.SurveyedTiles.Length == 0) return result;
+            double maxAgeDays = o.SurveyMemoryYears * o.DaysPerYear + 1e-8;
+            for (int i = 0; i < o.SurveyedTiles.Length; i++)
+            {
+                var s = o.SurveyedTiles[i];
+                if (s != null && o.Days - s.SurveyedDays <= maxAgeDays)
+                    result.Add(s.Tile);
+            }
+            return result;
+        }
+
+        private static Dictionary<int, int> BuildKnownHomeCosts(AgentObservation o, int homeTile, int maxCost, int stopAtTile = -1)
+        {
+            var costs = new Dictionary<int, int> { { homeTile, 0 } };
+            var heap = new List<(int Tile, int Cost)> { (homeTile, 0) };
+            bool Less((int Tile, int Cost) a, (int Tile, int Cost) b)
+                => a.Cost < b.Cost || (a.Cost == b.Cost && a.Tile < b.Tile);
+            void Push((int Tile, int Cost) item)
+            {
+                heap.Add(item);
+                int i = heap.Count - 1;
+                while (i > 0)
+                {
+                    int parent = (i - 1) >> 1;
+                    if (!Less(heap[i], heap[parent])) break;
+                    var tmp = heap[parent];
+                    heap[parent] = heap[i];
+                    heap[i] = tmp;
+                    i = parent;
+                }
+            }
+            (int Tile, int Cost) Pop()
+            {
+                var top = heap[0];
+                int last = heap.Count - 1;
+                heap[0] = heap[last];
+                heap.RemoveAt(last);
+                int i = 0;
+                int count = heap.Count;
+                while (true)
+                {
+                    int left = (i << 1) + 1;
+                    if (left >= count) break;
+                    int right = left + 1;
+                    int smallest = (right < count && Less(heap[right], heap[left])) ? right : left;
+                    if (!Less(heap[smallest], heap[i])) break;
+                    var tmp = heap[i];
+                    heap[i] = heap[smallest];
+                    heap[smallest] = tmp;
+                    i = smallest;
+                }
+                return top;
+            }
+
+            while (heap.Count > 0)
+            {
+                var cur = Pop();
+                if (costs.TryGetValue(cur.Tile, out int known) && cur.Cost > known) continue;
+                if (stopAtTile >= 0 && cur.Tile == stopAtTile) break;
+                if (cur.Cost >= maxCost) continue;
+                foreach (int nb in o.Map.Neighbors(cur.Tile).OrderBy(n => n))
+                {
+                    if (!TryGetKnownTile(o, nb, out var k) || !CanTraverseKnown(o, k)) continue;
+                    int step = k.Aquatic ? o.WaterMovementCost : 1;
+                    int nextCost = cur.Cost + step;
+                    if (nextCost > maxCost) continue;
+                    if (!costs.TryGetValue(nb, out int prev) || nextCost < prev)
+                    {
+                        costs[nb] = nextCost;
+                        Push((nb, nextCost));
+                    }
+                }
+            }
+            return costs;
+        }
+
+        private static int KnownCostOrHex(Dictionary<int, int> homeCosts, HexMap map, int tile, int homeTile)
+            => homeCosts.TryGetValue(tile, out int c) ? c : map.Distance(tile, homeTile);
+
+        private static double StaticClueScore(AgentObservation o, KnownStaticTile k, ScoutObjective objective, MaterialId targetMaterial, int homeTile)
+        {
+            double score = 0;
+            bool HasAdjacentKnownFreshwaterOrRiver()
+            {
+                foreach (int nb in o.Map.Neighbors(k.Id))
+                    if (TryGetKnownTile(o, nb, out var nk) && (nk.WaterBody == WaterKind.Freshwater || nk.River))
+                        return true;
+                return false;
+            }
+
+            switch (objective)
+            {
+                case ScoutObjective.MaterialSearch:
+                    if (targetMaterial == MaterialId.Stone)
+                    {
+                        if (k.Relief == Relief.Highland || k.Relief == Relief.Mountain) score += 1.4;
+                        else if (k.Relief == Relief.Hills) score += 1.0;
+                        if (k.RidgeMask > 0) score += 0.5;
+                        if (k.ElevationLevel >= 5 && k.ElevationLevel < 10) score += 0.3;
+                        if (k.Environment == EnvironmentKind.Desert || k.Environment == EnvironmentKind.Grassland) score += 0.2;
+                    }
+                    else if (targetMaterial == MaterialId.Clay)
+                    {
+                        if (k.River) score += 1.5;
+                        if (HasAdjacentKnownFreshwaterOrRiver()) score += 0.8;
+                        if (k.Relief == Relief.Lowland) score += 0.7;
+                        if (k.Environment == EnvironmentKind.Temperate || k.Environment == EnvironmentKind.Tropical) score += 0.4;
+                    }
+                    else if (targetMaterial == MaterialId.Wood)
+                    {
+                        if (k.Environment == EnvironmentKind.Temperate || k.Environment == EnvironmentKind.Tropical) score += 1.2;
+                        else if (k.Environment == EnvironmentKind.Cold) score += 0.6;
+                        if (k.Visible != null)
+                        {
+                            if (k.Visible.CurrentVegetation == VegetationTier.High) score += 1.0;
+                            else if (k.Visible.CurrentVegetation == VegetationTier.Medium) score += 0.5;
+                        }
+                        if (k.River) score += 0.3;
+                        if (k.Environment == EnvironmentKind.Ice || k.Environment == EnvironmentKind.Desert) score -= 0.6;
+                    }
+                    break;
+                case ScoutObjective.PastureSearch:
+                    if (k.Environment == EnvironmentKind.Grassland) score += 1.4;
+                    else if (k.Environment == EnvironmentKind.Temperate) score += 0.9;
+                    if (k.Relief == Relief.Lowland || k.Relief == Relief.Hills) score += 0.6;
+                    if (k.River) score += 0.5;
+                    if (k.Environment == EnvironmentKind.Ice || k.Environment == EnvironmentKind.Desert) score -= 0.7;
+                    if (k.Visible != null) score += 0.25 * k.Visible.PotentialFood;
+                    break;
+                case ScoutObjective.WaterSearch:
+                    if (k.River) score += 1.8;
+                    if (k.WaterBody == WaterKind.Freshwater || HasAdjacentKnownFreshwaterOrRiver()) score += 1.4;
+                    if (k.Relief == Relief.Lowland) score += 0.6;
+                    if (k.Environment == EnvironmentKind.Temperate || k.Environment == EnvironmentKind.Tropical) score += 0.5;
+                    if (k.Environment == EnvironmentKind.Desert && !k.River) score -= 0.3;
+                    if (k.Visible != null) score += (k.Visible.Oasis ? 2.0 : 0.0) + 0.4 * k.Visible.Freshwater;
+                    break;
+                case ScoutObjective.SettlementSiteSearch:
+                    if (o.Map.Distance(k.Id, homeTile) < o.MinimumCampSpacing) score -= 2.0;
+                    if (k.Relief == Relief.Lowland) score += 1.0;
+                    else if (k.Relief == Relief.Hills) score += 0.5;
+                    if (k.Environment == EnvironmentKind.Temperate || k.Environment == EnvironmentKind.Grassland) score += 1.2;
+                    else if (k.Environment == EnvironmentKind.Tropical) score += 0.8;
+                    if (k.River || HasAdjacentKnownFreshwaterOrRiver()) score += 1.2;
+                    if (k.Environment == EnvironmentKind.Ice || k.Environment == EnvironmentKind.Desert) score -= 1.0;
+                    if (k.Visible != null) score += 0.25 * k.Visible.Food + 0.25 * k.Visible.Freshwater;
+                    break;
+            }
+            return score;
+        }
+
+        private static bool TryPickInitialScoutTarget(AgentObservation o, SettlementObservation s, ScoutObjective objective, MaterialId targetMaterial, int scoutPop, out int targetTile)
+        {
+            targetTile = -1;
+            int maxRange = ScoutMaxRange(o, s, objective);
+            int minDist = objective == ScoutObjective.WaterSearch ? 1 : 2;
+            bool canLeaveSupply = s.ProvisionSurplusFood >= scoutPop * o.ConsumptionPerTurn * 1.0;
+            int maxReachCost = canLeaveSupply ? maxRange : Math.Min(maxRange, o.SupplyRange);
+            if (maxReachCost <= 0) return false;
+
+            var homeKnownCost = BuildKnownHomeCosts(o, s.Tile, maxReachCost);
+            var surveyed = RecentSurveyedSet(o);
+            var legalFirstSteps = new List<int>();
+            bool anyImmediateFirstStep = false;
+            foreach (int step in o.Map.Radius(s.Tile, o.HunterMovement).OrderBy(n => n))
+            {
+                if (step == s.Tile) continue;
+                if (!Reach(o, s.Tile, step, true)) continue;
+                if (!homeKnownCost.TryGetValue(step, out int stepCost) || stepCost <= 0 || stepCost > maxReachCost) continue;
+                legalFirstSteps.Add(step);
+                if (!anyImmediateFirstStep)
+                {
+                    foreach (int u in o.Map.Radius(step, o.ProspectRadius))
+                    {
+                        int du = o.Map.Distance(s.Tile, u);
+                        if (du < minDist || du > maxRange || surveyed.Contains(u)) continue;
+                        if (TryGetKnownTile(o, u, out var uk) && !CanTraverseKnown(o, uk)) continue;
+                        anyImmediateFirstStep = true;
+                        break;
+                    }
+                }
+                if (!anyImmediateFirstStep)
+                {
+                    foreach (int u in o.Map.Radius(step, 2))
+                    {
+                        if (o.Map.Distance(s.Tile, u) > maxRange + 1) continue;
+                        if (!o.Tiles.ContainsKey(u) && (o.RememberedTiles == null || !o.RememberedTiles.ContainsKey(u)))
+                        {
+                            anyImmediateFirstStep = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (legalFirstSteps.Count == 0) return false;
+
+            bool HasReachableOutwardAccess(int tile, int accessRadius)
+            {
+                if (homeKnownCost.TryGetValue(tile, out int tCost) && tCost > 0 && tCost <= maxReachCost)
+                    return true;
+                if (accessRadius <= 0) return false;
+                foreach (int nb in o.Map.Radius(tile, accessRadius))
+                {
+                    if (nb == s.Tile) continue;
+                    if (homeKnownCost.TryGetValue(nb, out int dCost) && dCost > 0 && dCost <= maxReachCost)
+                        return true;
+                }
+                return false;
+            }
+
+            bool HasTurn1ProgressStep(int candTarget)
+            {
+                if (anyImmediateFirstStep) return true;
+                Dictionary<int, int> tkc = null;
+                bool useKnown = false;
+                int curD = o.Map.Distance(s.Tile, candTarget);
+                if (TryGetKnownTile(o, candTarget, out var ck) && CanTraverseKnown(o, ck))
+                {
+                    tkc = BuildKnownHomeCosts(o, candTarget, maxRange * 2 + 4, stopAtTile: s.Tile);
+                    if (tkc.TryGetValue(s.Tile, out int knownCur))
+                    {
+                        useKnown = true;
+                        curD = knownCur;
+                    }
+                }
+                for (int i = 0; i < legalFirstSteps.Count; i++)
+                {
+                    int step = legalFirstSteps[i];
+                    int stepD = useKnown
+                        ? (tkc.TryGetValue(step, out int kd) ? kd : int.MaxValue)
+                        : o.Map.Distance(step, candTarget);
+                    if (stepD < curD) return true;
+                }
+                return false;
+            }
+
+            int fogAccessRadius = Math.Max(o.ProspectRadius, 2);
+            double bestScore = double.NegativeInfinity;
+            int bestDist = int.MaxValue;
+            foreach (int t in o.Map.Radius(s.Tile, maxRange).OrderBy(n => n))
+            {
+                int dist = o.Map.Distance(s.Tile, t);
+                if (dist < minDist || dist > maxRange) continue;
+                if (surveyed.Contains(t)) continue;
+                double score;
+                if (TryGetKnownTile(o, t, out var k))
+                {
+                    if (!CanTraverseKnown(o, k)) continue;
+                    if (!HasReachableOutwardAccess(t, o.ProspectRadius)) continue;
+                    if (!HasTurn1ProgressStep(t)) continue;
+                    score = 1.0 + StaticClueScore(o, k, objective, targetMaterial, s.Tile) - 0.1 * dist;
+                }
+                else
+                {
+                    if (!HasReachableOutwardAccess(t, fogAccessRadius)) continue;
+                    if (!HasTurn1ProgressStep(t)) continue;
+                    // Fog tile inside bounded search disk reachable from an outward tile: valid frontier target.
+                    score = 1.5 - 0.1 * dist;
+                }
+                if (targetTile < 0
+                    || score > bestScore + 1e-9
+                    || (Math.Abs(score - bestScore) <= 1e-9 && (dist < bestDist || (dist == bestDist && t < targetTile))))
+                {
+                    bestScore = score;
+                    bestDist = dist;
+                    targetTile = t;
+                }
+            }
+            return targetTile >= 0;
+        }
+
+        private static Order TryBuildScoutDispatch(AgentObservation o, SettlementObservation s)
+        {
+            if (!o.ExpeditionsEnabled || s == null || !s.ExpeditionEnabled || s.ExpeditionPolicy == null || !s.ExpeditionPolicy.AllowScouting)
+                return null;
+            int activeScouts = o.Hunters.Count(h => h.SourceCamp == s.Id && h.ScoutObjective != ScoutObjective.None);
+            if (activeScouts >= MaxActiveScoutsPerCamp) return null;
+            int dispatchable = Math.Min(s.Gatherers, s.Population - o.MinimumCamp - ScoutCampSafetyMargin);
+            if (dispatchable < MinimumScoutPopulation) return null;
+            int scoutPop = Math.Min(MaximumScoutPopulation, Math.Max(MinimumScoutPopulation, Math.Min(dispatchable, Math.Max(MinimumScoutPopulation, s.Population / 8))));
+            if (o.DeficitTurns > 0 || s.CampDeficitTurns > 0) return null;
+            if (s.CampFoodReserveTurns <= o.CampProvisionReserveTurns + 1e-9) return null;
+            if (s.ProvisionSurplusFood < scoutPop * o.ConsumptionPerTurn * 0.5) return null;
+
+            var topNeed = TopActionableNeed(o, s);
+            if (topNeed == null) return null;
+            var objective = MapScoutObjective(topNeed.Kind);
+            if (objective == ScoutObjective.None) return null;
+            if (!TryPickInitialScoutTarget(o, s, objective, topNeed.Material, scoutPop, out int initialTarget))
+                return null;
+
+            var dispatch = new Order(OrderKind.Dispatch, s.Id, population: scoutPop)
+            {
+                HasScoutMetadata = true,
+                ScoutObjective = objective,
+                ScoutTargetTile = initialTarget,
+                ScoutHomeReturn = false
+            };
+            return OrderRules.Validate(o, dispatch) == null ? dispatch : null;
+        }
+
+        private static Order DecideScoutOrder(AgentObservation o, UnitObservation hunter, int plannedCamp, DecisionTrace trace)
+        {
+            var source = o.Settlements.FirstOrDefault(s => s.Id == hunter.SourceCamp);
+            if (source == null)
+            {
+                var fallback = new Order(OrderKind.NoOp, hunter.Id);
+                trace.Candidates.Add(new CandidateTrace { Plan = fallback.ToString(), Components = "ExpeditionScout: source camp unavailable", Score = 0, Selected = true });
+                return fallback;
+            }
+
+            int homeTile = source.Id == o.CampId ? plannedCamp : source.Tile;
+            var matchingNeed = TopActionableNeed(o, source, hunter.ScoutObjective);
+            bool objectiveSatisfied = matchingNeed == null;
+            MaterialId targetMaterial = matchingNeed != null ? matchingNeed.Material : MaterialId.None;
+            int scoutMaxRange = ScoutMaxRange(o, source, hunter.ScoutObjective);
+            var homeKnownCost = BuildKnownHomeCosts(o, homeTile, scoutMaxRange + 4);
+            int curDistHome = KnownCostOrHex(homeKnownCost, o.Map, hunter.Tile, homeTile);
+            int turnsOutsideSupply = (int)Math.Ceiling((double)Math.Max(0, curDistHome - o.SupplyRange) / Math.Max(1, o.HunterMovement));
+
+            int maxOutwardTurns = Math.Max(4, Math.Min(6, scoutMaxRange + 1));
+            bool returnHome = hunter.ScoutHomeReturn
+                || hunter.ScoutExcursionTurns >= maxOutwardTurns
+                || objectiveSatisfied
+                || source.CampDeficitTurns > 0
+                || (!hunter.InSupply
+                    && (hunter.DeficitTurns > 0
+                        || hunter.CarriedFoodTurns <= turnsOutsideSupply + 0.5
+                        || hunter.CarriedFoodTurns <= 1.0
+                        || hunter.Provisions <= 1));
+
+            if (!returnHome)
+            {
+                var surveyed = RecentSurveyedSet(o);
+                int minDist = hunter.ScoutObjective == ScoutObjective.WaterSearch ? 1 : 2;
+                int activeTarget = hunter.ScoutTargetTile;
+                bool activeTargetValid = activeTarget >= 0
+                    && !surveyed.Contains(activeTarget)
+                    && o.Map.Distance(activeTarget, source.Tile) >= minDist
+                    && o.Map.Distance(activeTarget, source.Tile) <= scoutMaxRange
+                    && (!TryGetKnownTile(o, activeTarget, out var existingAk) || CanTraverseKnown(o, existingAk));
+                if (!activeTargetValid)
+                {
+                    if (!TryPickInitialScoutTarget(o, source, hunter.ScoutObjective, targetMaterial, hunter.Population, out activeTarget))
+                        activeTarget = -1;
+                }
+
+                Dictionary<int, int> targetKnownCosts = null;
+                bool useKnownTargetDist = false;
+                int curTargetDist = int.MaxValue;
+                if (activeTarget >= 0)
+                {
+                    if (TryGetKnownTile(o, activeTarget, out var ak) && CanTraverseKnown(o, ak))
+                    {
+                        targetKnownCosts = BuildKnownHomeCosts(o, activeTarget, scoutMaxRange * 2 + 4, stopAtTile: hunter.Tile);
+                        if (targetKnownCosts.TryGetValue(hunter.Tile, out int curKnownT))
+                        {
+                            useKnownTargetDist = true;
+                            curTargetDist = curKnownT;
+                        }
+                    }
+                    if (!useKnownTargetDist)
+                        curTargetDist = o.Map.Distance(hunter.Tile, activeTarget);
+                }
+
+                double bestScore = double.NegativeInfinity;
+                int bestDest = -1;
+                int bestUnsurveyed = 0;
+                int bestTargetTile = activeTarget >= 0 ? activeTarget : hunter.ScoutTargetTile;
+                bool bestIsTransit = false;
+
+                foreach (int dest in o.Map.Radius(hunter.Tile, o.HunterMovement).OrderBy(n => n))
+                {
+                    if (dest != hunter.Tile && !Reach(o, hunter.Tile, dest, true)) continue;
+                    if (!homeKnownCost.TryGetValue(dest, out int distHome) || distHome > scoutMaxRange) continue;
+
+                    // Leaving-supply safety guard (InSupply hunters start with CarriedFood == 0;
+                    // DepositReturns clears carried food within SupplyRange and ProvisionDepartures
+                    // loads real food above reserve on the turn the scout steps beyond SupplyRange).
+                    if (hunter.InSupply && distHome > o.SupplyRange)
+                    {
+                        if (source.ProvisionSurplusFood < hunter.Population * o.ConsumptionPerTurn * 1.0)
+                            continue;
+                    }
+                    else if (!hunter.InSupply && distHome > o.SupplyRange)
+                    {
+                        int destTurnsOut = (int)Math.Ceiling((double)Math.Max(0, distHome - o.SupplyRange) / Math.Max(1, o.HunterMovement));
+                        if (hunter.CarriedFoodTurns <= destTurnsOut + 1.0)
+                            continue;
+                    }
+
+                    int unsurveyedInProspect = 0;
+                    double clueSum = 0;
+                    double clueMax = 0;
+                    int clueCount = 0;
+                    int localTarget = -1;
+                    double localTargetScore = double.NegativeInfinity;
+
+                    foreach (int t in o.Map.Radius(dest, o.ProspectRadius).OrderBy(n => n))
+                    {
+                        int dFromSource = o.Map.Distance(t, source.Tile);
+                        if (dFromSource < minDist || dFromSource > scoutMaxRange) continue;
+                        if (surveyed.Contains(t)) continue;
+                        double tClue = 0;
+                        if (TryGetKnownTile(o, t, out var tk))
+                        {
+                            if (!CanTraverseKnown(o, tk)) continue;
+                            tClue = StaticClueScore(o, tk, hunter.ScoutObjective, targetMaterial, source.Tile);
+                            clueSum += tClue;
+                            if (clueCount == 0 || tClue > clueMax) clueMax = tClue;
+                            clueCount++;
+                        }
+                        unsurveyedInProspect++;
+                        if (localTarget < 0 || tClue > localTargetScore + 1e-9)
+                        {
+                            localTargetScore = tClue;
+                            localTarget = t;
+                        }
+                    }
+
+                    int fogFrontier = 0;
+                    foreach (int t in o.Map.Radius(dest, 2))
+                    {
+                        if (o.Map.Distance(t, source.Tile) > scoutMaxRange + 1) continue;
+                        if (!o.Tiles.ContainsKey(t) && (o.RememberedTiles == null || !o.RememberedTiles.ContainsKey(t)))
+                            fogFrontier++;
+                    }
+
+                    int destTargetDist = activeTarget >= 0
+                        ? (useKnownTargetDist
+                            ? (targetKnownCosts.TryGetValue(dest, out int dkt) ? dkt : int.MaxValue)
+                            : o.Map.Distance(dest, activeTarget))
+                        : int.MaxValue;
+                    bool advancesTowardTarget = activeTarget >= 0 && dest != hunter.Tile && destTargetDist < curTargetDist;
+
+                    if (unsurveyedInProspect == 0 && fogFrontier == 0 && !advancesTowardTarget) continue;
+
+                    double clueScore = clueCount > 0 ? 0.6 * clueMax + 0.4 * (clueSum / clueCount) : 0;
+                    if (TryGetKnownTile(o, dest, out var dk))
+                        clueScore += 0.5 * StaticClueScore(o, dk, hunter.ScoutObjective, targetMaterial, source.Tile);
+
+                    bool isTransit = unsurveyedInProspect == 0 && fogFrontier == 0;
+                    double score;
+                    int candTarget;
+                    if (isTransit)
+                    {
+                        score = 0.8 * (curTargetDist - destTargetDist) + 0.25 * clueScore;
+                        candTarget = activeTarget;
+                    }
+                    else
+                    {
+                        double continuity = 0;
+                        if (activeTarget >= 0)
+                            continuity = 0.8 * (o.Map.Distance(hunter.Tile, activeTarget) - o.Map.Distance(dest, activeTarget));
+
+                        double stepOffCampBonus = hunter.Tile == source.Tile && dest != hunter.Tile ? 0.3 * distHome : 0;
+                        double idlePenalty = dest == hunter.Tile && unsurveyedInProspect == 0 ? 10.0 : 0;
+                        score = 2.2 * unsurveyedInProspect + 0.9 * fogFrontier + 1.4 * clueScore + continuity + stepOffCampBonus - idlePenalty;
+                        candTarget = localTarget >= 0 ? localTarget : (activeTarget >= 0 ? activeTarget : dest);
+                    }
+
+                    bool better = bestDest < 0
+                        || (!isTransit && bestIsTransit)
+                        || (isTransit == bestIsTransit && (score > bestScore + 1e-9
+                            || (Math.Abs(score - bestScore) <= 1e-9 && dest < bestDest)));
+                    if (better)
+                    {
+                        bestScore = score;
+                        bestDest = dest;
+                        bestUnsurveyed = unsurveyedInProspect;
+                        bestTargetTile = candTarget;
+                        bestIsTransit = isTransit;
+                    }
+                }
+
+                if (bestDest >= 0)
+                {
+                    Order outward = bestUnsurveyed > 0
+                        ? new Order(OrderKind.Prospect, hunter.Id, destination: bestDest == hunter.Tile ? -1 : bestDest)
+                        : new Order(OrderKind.Move, hunter.Id, destination: bestDest);
+                    outward.HasScoutMetadata = true;
+                    outward.ScoutObjective = hunter.ScoutObjective;
+                    outward.ScoutTargetTile = bestTargetTile;
+                    outward.ScoutHomeReturn = false;
+                    if (OrderRules.Validate(o, outward) == null)
+                    {
+                        trace.Candidates.Add(new CandidateTrace
+                        {
+                            Plan = outward.ToString(),
+                            Components = "ExpeditionScout: outward " + hunter.ScoutObjective + " (unsurveyed=" + bestUnsurveyed + ")",
+                            Score = bestScore,
+                            Selected = true
+                        });
+                        return outward;
+                    }
+                }
+            }
+
+            // Return-home branch
+            if (hunter.Tile == source.Tile)
+            {
+                if (homeTile == source.Tile)
+                {
+                    var reintegrate = new Order(OrderKind.Reintegrate, hunter.Id, source.Id)
+                    {
+                        HasScoutMetadata = true,
+                        ScoutObjective = hunter.ScoutObjective,
+                        ScoutTargetTile = source.Tile,
+                        ScoutHomeReturn = true
+                    };
+                    if (OrderRules.Validate(o, reintegrate) == null)
+                    {
+                        trace.Candidates.Add(new CandidateTrace
+                        {
+                            Plan = reintegrate.ToString(),
+                            Components = "ExpeditionScout: reintegrate at home camp",
+                            Score = 1,
+                            Selected = true
+                        });
+                        return reintegrate;
+                    }
+                }
+                else if (Reach(o, hunter.Tile, homeTile, true))
+                {
+                    var followCamp = new Order(OrderKind.Move, hunter.Id, destination: homeTile)
+                    {
+                        HasScoutMetadata = true,
+                        ScoutObjective = hunter.ScoutObjective,
+                        ScoutTargetTile = homeTile,
+                        ScoutHomeReturn = true
+                    };
+                    if (OrderRules.Validate(o, followCamp) == null)
+                    {
+                        trace.Candidates.Add(new CandidateTrace
+                        {
+                            Plan = followCamp.ToString(),
+                            Components = "ExpeditionScout: follow relocating home camp to reintegrate",
+                            Score = 1,
+                            Selected = true
+                        });
+                        return followCamp;
+                    }
+                }
+            }
+
+            if (hunter.Tile == homeTile)
+            {
+                var waitAtHome = new Order(OrderKind.NoOp, hunter.Id)
+                {
+                    HasScoutMetadata = true,
+                    ScoutObjective = hunter.ScoutObjective,
+                    ScoutTargetTile = homeTile,
+                    ScoutHomeReturn = true
+                };
+                if (OrderRules.Validate(o, waitAtHome) == null)
+                {
+                    trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = waitAtHome.ToString(),
+                        Components = "ExpeditionScout: waiting at relocating home camp destination to reintegrate",
+                        Score = 1,
+                        Selected = true
+                    });
+                    return waitAtHome;
+                }
+            }
+
+            if (hunter.Tile != homeTile && Reach(o, hunter.Tile, homeTile, true))
+            {
+                var stepHome = new Order(OrderKind.Move, hunter.Id, destination: homeTile)
+                {
+                    HasScoutMetadata = true,
+                    ScoutObjective = hunter.ScoutObjective,
+                    ScoutTargetTile = homeTile,
+                    ScoutHomeReturn = true
+                };
+                if (OrderRules.Validate(o, stepHome) == null)
+                {
+                    trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = stepHome.ToString(),
+                        Components = "ExpeditionScout: direct return to home camp",
+                        Score = 1,
+                        Selected = true
+                    });
+                    return stepHome;
+                }
+            }
+
+            if (!homeKnownCost.ContainsKey(hunter.Tile))
+            {
+                int knownTileCount = o.Tiles.Count + (o.RememberedTiles != null ? o.RememberedTiles.Count : 0);
+                int expandedBudget = Math.Max(64, knownTileCount * Math.Max(1, o.WaterMovementCost));
+                homeKnownCost = BuildKnownHomeCosts(o, homeTile, expandedBudget, stopAtTile: hunter.Tile);
+            }
+
+            int bestReturn = -1;
+            int bestKnownCost = int.MaxValue;
+            int bestHexDist = int.MaxValue;
+            int bestSupplyPref = int.MaxValue;
+            foreach (int dest in o.Map.Radius(hunter.Tile, o.HunterMovement).OrderBy(n => n))
+            {
+                if (dest == hunter.Tile || !Reach(o, hunter.Tile, dest, true)) continue;
+                int kCost = homeKnownCost.TryGetValue(dest, out int c) ? c : int.MaxValue;
+                int hDist = o.Map.Distance(dest, homeTile);
+                int sPref = hDist <= o.SupplyRange ? 0 : 1;
+                if (bestReturn < 0
+                    || kCost < bestKnownCost
+                    || (kCost == bestKnownCost && (hDist < bestHexDist
+                        || (hDist == bestHexDist && (sPref < bestSupplyPref
+                            || (sPref == bestSupplyPref && dest < bestReturn))))))
+                {
+                    bestReturn = dest;
+                    bestKnownCost = kCost;
+                    bestHexDist = hDist;
+                    bestSupplyPref = sPref;
+                }
+            }
+
+            if (bestReturn >= 0)
+            {
+                var retMove = new Order(OrderKind.Move, hunter.Id, destination: bestReturn)
+                {
+                    HasScoutMetadata = true,
+                    ScoutObjective = hunter.ScoutObjective,
+                    ScoutTargetTile = homeTile,
+                    ScoutHomeReturn = true
+                };
+                if (OrderRules.Validate(o, retMove) == null)
+                {
+                    trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = retMove.ToString(),
+                        Components = "ExpeditionScout: return step toward home camp",
+                        Score = 1,
+                        Selected = true
+                    });
+                    return retMove;
+                }
+            }
+
+            var wait = new Order(OrderKind.NoOp, hunter.Id)
+            {
+                HasScoutMetadata = true,
+                ScoutObjective = hunter.ScoutObjective,
+                ScoutTargetTile = homeTile,
+                ScoutHomeReturn = true
+            };
+            trace.Candidates.Add(new CandidateTrace
+            {
+                Plan = wait.ToString(),
+                Components = "ExpeditionScout: boxed in, waiting to return",
+                Score = 0,
+                Selected = true
+            });
+            return wait;
         }
     }
 }

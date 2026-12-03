@@ -686,6 +686,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public ScoutObjective ScoutObjective;
         [System.Runtime.Serialization.OptionalField] public int ScoutTargetTile = -1;
         [System.Runtime.Serialization.OptionalField] public bool ScoutHomeReturn;
+        [System.Runtime.Serialization.OptionalField] public int ScoutExcursionTurns;
         [System.Runtime.Serialization.OnDeserializing]
         private void InitializeScout(System.Runtime.Serialization.StreamingContext context)
         {
@@ -731,13 +732,26 @@ namespace Anthropocene.Simulation
         // the prepared turn turns this request into one validated economic
         // intent after movement conflicts have been resolved.
         [NonSerialized] internal bool RequestAutomaticEconomy;
+        // Interturn AI scout-lifecycle metadata only. Excluded from serialization,
+        // Order.ToString(), action masks, and Observation Schema 32.
+        [NonSerialized] internal bool HasScoutMetadata;
+        [NonSerialized] internal ScoutObjective ScoutObjective;
+        [NonSerialized] internal int ScoutTargetTile = -1;
+        [NonSerialized] internal bool ScoutHomeReturn;
         public OrderKind Kind;
         public int Entity, Target = -1, Destination = -1, Population;
         public Order() { }
         public Order(OrderKind kind, int entity, int target = -1, int destination = -1, int population = 0)
         { Kind = kind; Entity = entity; Target = target; Destination = destination; Population = population; }
         public Order Copy() => new Order(Kind, Entity, Target, Destination, Population)
-            { Economy = Economy?.Copy(), RequestAutomaticEconomy = RequestAutomaticEconomy };
+        {
+            Economy = Economy?.Copy(),
+            RequestAutomaticEconomy = RequestAutomaticEconomy,
+            HasScoutMetadata = HasScoutMetadata,
+            ScoutObjective = ScoutObjective,
+            ScoutTargetTile = ScoutTargetTile,
+            ScoutHomeReturn = ScoutHomeReturn
+        };
         public override string ToString() => Kind + ":" + Entity + ":" + Target + ":" + Destination + ":" + Population + (Economy == null ? "" : ":" + Economy.Stamp);
     }
     [Serializable]

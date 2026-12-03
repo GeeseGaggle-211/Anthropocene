@@ -173,7 +173,7 @@ namespace Anthropocene.Simulation
 
     internal sealed class DraftIntent
     {
-        public int Camp, Tile;
+        public int Camp, Tile, Departing;
         public bool Abandoning;
         public FissionPolicy FissionPolicy;
         public ImmigrationPolicy ImmigrationPolicy;
@@ -314,10 +314,12 @@ namespace Anthropocene.Simulation
             {
                 int effectiveTile = prepared.Placement.Destinations[camp.Id];
                 bool abandoning = prepared.AbandoningVillages.Contains(camp.Id);
+                int departing = acceptedActions.TryGetValue(camp.Id, out var campAct) && campAct.Kind == OrderKind.Dispatch ? campAct.Population : 0;
                 var policies = effectivePolicies[camp.Id];
                 bool hasSubmitted = submittedAutomated.TryGetValue(camp.Id, out var submittedOrder);
                 if (!hasSubmitted && useDraft && draft.Intents.TryGetValue(camp.Id, out var cached) &&
                     cached.Tile == effectiveTile && cached.Abandoning == abandoning &&
+                    cached.Departing == departing &&
                     cached.FissionPolicy == policies.Fission &&
                     cached.ImmigrationPolicy == policies.Immigration &&
                     cached.CivicFocus == policies.CivicFocus)
@@ -333,7 +335,7 @@ namespace Anthropocene.Simulation
                 }
                 if (useDraft) Interlocked.Increment(ref diagnostics.DraftIntentsRecomputed);
                 fishingAccess.TryGetValue(camp.Id, out var access);
-                return AutomaticIntent(world, camp, effectiveTile, abandoning, index, trade, access, policies, hasSubmitted ? submittedOrder.Economy : null);
+                return AutomaticIntent(world, camp, effectiveTile, abandoning, index, trade, access, policies, hasSubmitted ? submittedOrder.Economy : null, departing);
             });
             intentsScope.Dispose();
             Dictionary<int, ExpeditionPlan> automatedExpeditions = null;
@@ -415,10 +417,21 @@ namespace Anthropocene.Simulation
         // Dispatch does not suppress automation. Shared by Prepare and Draft
         // so both run literally the same code. Pure over the committed world.
         private static AutomaticPlan AutomaticIntent(WorldState world, Camp camp, int effectiveTile, bool abandoning,
-            PlanningIndex index, TradePlan trade, FishingAccessPlan fishingAccess, CampPolicies policies, EconomicIntent overrideSettings = null)
+            PlanningIndex index, TradePlan trade, FishingAccessPlan fishingAccess, CampPolicies policies, EconomicIntent overrideSettings = null, int departing = 0)
         {
             using var profile = PhaseProfile.Scope("Intent");
             var planningCamp = PlanningCampAt(camp, effectiveTile, trade, policies);
+            if (departing > 0)
+            {
+                if (ReferenceEquals(planningCamp, camp)) planningCamp = camp.WithPrivateInventory();
+                planningCamp.Population = Math.Max(0, camp.Population - departing);
+                planningCamp.Workforce = new PopulationLedger
+                {
+                    Assignments = camp.Workforce.Assignments
+                        .Select(a => new PopulationAssignment { Role = a.Role, Population = a.Population }).ToList()
+                };
+                planningCamp.Workforce.Normalize(planningCamp.Population);
+            }
             var settings = overrideSettings != null ? overrideSettings.Copy() : EconomicIntent.From(camp);
             if (overrideSettings == null && CultivationEconomy.HusbandryEnabled(camp) &&
                 HerdingTooling.DomesticAnimals(world, camp) > 0)
@@ -454,7 +467,7 @@ namespace Anthropocene.Simulation
                 Agriculture = CultivationEconomy.Enabled(camp), Husbandry = CultivationEconomy.HusbandryEnabled(camp),
                 FishingEnabled = FishingEconomy.FeatureEnabled(world, camp),
                 StewardEnabled = CivicGovernance.StewardAvailable(world, camp),
-                Population = camp.Population, Technologies = camp.People.NeolithicTechnologies.ToArray(),
+                Population = planningCamp.Population, Technologies = camp.People.NeolithicTechnologies.ToArray(),
                 FocusTiles = CultivationEconomy.Footprint(world, planningCamp).ToArray()
             };
             intent.Expedition = ExpeditionEconomy.SanitizePolicy(intent.Expedition, constraints.ExpeditionEnabled, constraints.MaxExpeditionCrewPercent, constraints.ExpeditionSites);
@@ -533,13 +546,18 @@ namespace Anthropocene.Simulation
             var trade = Trade.Plan(world, execution);
             var fishingAccess = BuildFishingAccessPlans(world, world.Camps, placement, TurnHorizon.Next(world));
             var intentsScope = PhaseProfile.Scope("Intents");
+            var departingByCamp = new Dictionary<int, int>();
+            foreach (var o in orders)
+                if (o.Kind == OrderKind.Dispatch && o.Population > 0)
+                    departingByCamp[o.Entity] = o.Population;
             var results = (execution ?? new PhaseExecution()).Map(automated, camp =>
             {
                 int tile = placement.Destinations[camp.Id]; bool abandon = abandoning.Contains(camp.Id);
+                int departing = departingByCamp.TryGetValue(camp.Id, out int dep) ? dep : 0;
                 var policies = effectivePolicies[camp.Id];
                 fishingAccess.TryGetValue(camp.Id, out var access);
-                var plan = AutomaticIntent(world, camp, tile, abandon, index, trade, access, policies);
-                return new DraftIntent { Camp = camp.Id, Tile = tile, Abandoning = abandon,
+                var plan = AutomaticIntent(world, camp, tile, abandon, index, trade, access, policies, null, departing);
+                return new DraftIntent { Camp = camp.Id, Tile = tile, Departing = departing, Abandoning = abandon,
                     FissionPolicy = policies.Fission, ImmigrationPolicy = policies.Immigration, CivicFocus = policies.CivicFocus,
                     Order = plan.Order, Production = plan.Production, FishingAccess = plan.FishingAccess, DemandAllocation = plan.DemandAllocation,
                     ExpeditionPlan = plan.ExpeditionPlan };

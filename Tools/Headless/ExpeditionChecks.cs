@@ -4212,6 +4212,2807 @@ internal static class ExpeditionChecks
         TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(wBuildExp)));
     }
 
+    private static void MakeSustainableVillageFood(WorldState w, Camp camp, bool cultivate = true)
+    {
+        foreach (int t in w.Map.Radius(camp.Tile, 1))
+        {
+            w.Tiles[t].Environment = EnvironmentKind.Temperate;
+            w.Tiles[t].Food = 320;
+            w.Tiles[t].PotentialFood = 960;
+            w.Tiles[t].Freshwater = 240;
+            for (int si = 0; si < 4; si++)
+            {
+                w.Tiles[t].Seasons[si].MaxFood = 320;
+                w.Tiles[t].Seasons[si].MaxPotentialFood = 960;
+                w.Tiles[t].Seasons[si].MaxFreshwater = 240;
+                w.Tiles[t].Seasons[si].AccessibleFreshwater = 240;
+                w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.06f;
+                w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.06f;
+                w.Tiles[t].Seasons[si].Habitat = 1.0f;
+            }
+            if (cultivate)
+            {
+                w.Tiles[t].CultivationCapital = 0.25;
+                w.Tiles[t].CultivationOperator = camp.Id;
+            }
+        }
+    }
+
+    private static void ControlledScarcityWitnessEndToEnd()
+    {
+        var w = SmallFixture(true);
+        w.Config.TurnDays = 365.0 * 5.0;
+        w.Config.DemographicModel = DemographicModel.PhysicalMortalityV1;
+        w.Config.FissionEnabled = false;
+        w.Config.TradeEnabled = false;
+        w.Config.ImmigrationEnabled = false;
+
+        var s0 = w.Societies[0];
+        var c0 = w.Camps[0];
+        c0.Tile = w.Map.At(4, 8);
+        c0.Population = 36;
+        c0.IsVillage = true;
+        c0.EconomyAutomationTurns = -1;
+        c0.PlantFood = 2400;
+        c0.AnimalFood = 400;
+        c0.AquaticFood = 200;
+        c0.Inventory.Stone = 0;
+        c0.Inventory.Clay = 0;
+        c0.Inventory.Wood = 80;
+        c0.Inventory.HandTools = 0;
+        c0.Inventory.Tools = 0;
+        c0.Inventory.Pots = 0;
+        c0.Inventory.Cloth = 200;
+        c0.Inventory.HousingUnits = 0;
+        s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Carpentry);
+        c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+        s0.Memory = new ContactMemory(w.Config.Width);
+        w.MaterialKnowledge.Clear();
+        MakeSustainableVillageFood(w, c0, cultivate: true);
+
+        // Keep rival camp far away and well-supplied so it does not interfere.
+        var c1 = w.Camps[1];
+        c1.Tile = w.Map.At(18, 12);
+        c1.Population = 40;
+        c1.PlantFood = 8000;
+        c1.AnimalFood = 1000;
+        c1.AquaticFood = 500;
+        c1.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, AllowScouting = false };
+        MakeSustainableVillageFood(w, c1, cultivate: true);
+
+        // Zero local Stone or Clay anywhere within radius 2 of c0 (local Wood available); place distant Stone & Clay outcrops strictly in fog at d = 3.
+        w.Resources = CreateTestResources(w);
+        int unit = Math.Max(1, w.Resources.SurfaceUnit);
+        ushort rawQty = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+        w.Resources.Wood[c0.Tile] = rawQty;
+        var visible0 = Knowledge.Visible(w, 0);
+        int ringOutcrops = 0;
+        foreach (int t in w.Map.Radius(c0.Tile, 3))
+        {
+            if (w.Map.Distance(c0.Tile, t) != 3) continue;
+            w.Tiles[t].Relief = Relief.Hills;
+            w.Tiles[t].ElevationLevel = 5;
+            w.Resources.Stone[t] = rawQty;
+            w.Resources.Clay[t] = rawQty;
+            ringOutcrops++;
+        }
+        w.MaterialIndex = null;
+        MaterialAccessIndex.For(w).RefreshKnowledge(w);
+
+        Check(ringOutcrops > 0, "WP4 scarcity witness placed distant d=3 Stone/Clay outcrops");
+        Check(!visible0.Any(t => w.Resources.SurfaceAccessible(t, MaterialId.Stone) > 0 || w.Resources.SurfaceAccessible(t, MaterialId.Clay) > 0),
+            "WP4 scarcity witness Turn 0 has zero visible Stone or Clay (hidden in fog)");
+        Check(w.MaterialKnowledge.Count == 0, "WP4 scarcity witness starts with zero MaterialKnowledge (no grants)");
+        Check(s0.Memory.Explored.Count == 0, "WP4 scarcity witness starts with zero pre-explored target tiles");
+
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+        bool sawScoutDispatched = false;
+        bool sawProspectOrder = false;
+        bool sawStoneDiscovery = false;
+        bool sawClayDiscovery = false;
+        bool sawScoutReturnedAndReintegrated = false;
+        bool sawPaidStoneExpedition = false;
+        bool sawPaidClayExpedition = false;
+        bool sawCraftedTools = false;
+        bool sawCraftedPots = false;
+        int maxConcurrentScouts = 0;
+        int rejectedOrders = 0;
+
+        for (int turn = 0; turn < 16; turn++)
+        {
+            var ai = AiPlanning.Decide(w, exec);
+            var rec = resolver.Resolve(w, ai.Orders, ai.Traces);
+
+            if (rec.Events != null)
+                rejectedOrders += rec.Events.Count(ev => ev != null && ev.StartsWith("Rejected ", StringComparison.Ordinal));
+            if (rec.Orders != null)
+            {
+                if (rec.Orders.Any(r => r != null && r.StartsWith("0:Prospect:", StringComparison.Ordinal) && r.EndsWith(":accepted", StringComparison.Ordinal)))
+                    sawProspectOrder = true;
+                if (rec.Orders.Any(r => r != null && r.StartsWith("0:Reintegrate:", StringComparison.Ordinal) && r.EndsWith(":accepted", StringComparison.Ordinal)))
+                    sawScoutReturnedAndReintegrated = true;
+            }
+
+            var activeScouts = w.Hunters.Where(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None).ToList();
+            if (activeScouts.Count > maxConcurrentScouts) maxConcurrentScouts = activeScouts.Count;
+            if (activeScouts.Count > 0)
+            {
+                sawScoutDispatched = true;
+                Check(activeScouts.All(h => h.ScoutObjective == ScoutObjective.MaterialSearch && !h.EconomicTransitionRecall),
+                    "WP4 scarcity witness scout has MaterialSearch objective and never EconomicTransitionRecall");
+            }
+
+            if (w.MaterialKnowledge.Any(k => k.Society == s0.Id && ExpeditionEconomy.ResolveMaterial(k) == MaterialId.Stone && w.Map.Distance(c0.Tile, k.Tile) >= 2 && k.DiscoveredDays > 0))
+                sawStoneDiscovery = true;
+            if (w.MaterialKnowledge.Any(k => k.Society == s0.Id && ExpeditionEconomy.ResolveMaterial(k) == MaterialId.Clay && w.Map.Distance(c0.Tile, k.Tile) >= 2 && k.DiscoveredDays > 0))
+                sawClayDiscovery = true;
+
+            if (rec.ExpeditionReports != null)
+            {
+                foreach (var rep in rec.ExpeditionReports.Where(r => r.Camp == c0.Id && r.Status == "Completed"))
+                {
+                    Check(c0.ExpeditionPolicy.Mode == ExpeditionMode.Automatic, "WP4 scarcity witness runs strictly in ExpeditionMode.Automatic");
+                    Check(rep.Distance >= 2 && rep.Crew > 0 && rep.ProvisionFood > 0 && rep.TransitLoss > 0 && rep.Delivered > 0,
+                        "WP4 scarcity witness paid expedition has distance>=2, crew>0, provisionFood>0, transitLoss>0, delivered>0");
+                    if (rep.Material == MaterialId.Stone) sawPaidStoneExpedition = true;
+                    if (rep.Material == MaterialId.Clay) sawPaidClayExpedition = true;
+                }
+            }
+
+            if (rec.Production != null)
+            {
+                if (rec.Production.Any(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools) && p.Output > 0))
+                    sawCraftedTools = true;
+                if (rec.Production.Any(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots) && p.Output > 0))
+                    sawCraftedPots = true;
+            }
+
+            if (sawScoutDispatched && sawProspectOrder && sawStoneDiscovery && sawClayDiscovery
+                && sawScoutReturnedAndReintegrated && sawPaidStoneExpedition && sawPaidClayExpedition
+                && sawCraftedTools && sawCraftedPots && activeScouts.Count == 0)
+                break;
+        }
+
+        Check(rejectedOrders == 0, "WP4 scarcity witness emitted zero illegal/rejected orders (rejected=" + rejectedOrders + ")");
+        Check(sawScoutDispatched, "WP4 scarcity witness: Native AI dispatched bounded MaterialSearch scout");
+        Check(maxConcurrentScouts <= 1, "WP4 scarcity witness: at most 1 concurrent scout per camp (max=" + maxConcurrentScouts + ")");
+        Check(sawProspectOrder, "WP4 scarcity witness: scout issued accepted OrderKind.Prospect");
+        Check(sawStoneDiscovery && sawClayDiscovery, "WP4 scarcity witness: scout discovered fog-hidden distant Stone and Clay into MaterialKnowledge");
+        Check(sawScoutReturnedAndReintegrated, "WP4 scarcity witness: scout safely returned and Reintegrated into home camp");
+        Check(sawPaidStoneExpedition, "WP4 scarcity witness: Automatic Perform Expedition fetched distant Stone with paid crew/food/loss");
+        Check(sawPaidClayExpedition, "WP4 scarcity witness: Automatic Perform Expedition fetched distant Clay with paid crew/food/loss");
+        Check(sawCraftedTools, "WP4 scarcity witness: camp crafted Stone Tools/HandTools from expedition delivery with zero grants");
+        Check(sawCraftedPots, "WP4 scarcity witness: camp crafted Clay Pots from expedition delivery with zero grants");
+        TurnResolver.Invariants(w);
+    }
+
+    private static void ScoutDispatchCapAndSafetyGuards()
+    {
+        WorldState MakeScarceCampWorld(bool enableExpeditions = true)
+        {
+            var w = SmallFixture(enableExpeditions);
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(4, 8);
+            c0.Population = 48;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 80;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            c0.ExpeditionPolicy = enableExpeditions ? new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 } : null;
+            w.Resources = CreateTestResources(w);
+            w.MaterialIndex = null;
+            return w;
+        }
+
+        // Baseline: verify this scarce setup actually dispatches a scout when guards pass.
+        {
+            var w = MakeScarceCampWorld(true);
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            var disp = dec.Orders.FirstOrDefault(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch);
+            Check(disp != null && disp.HasScoutMetadata && disp.ScoutObjective == ScoutObjective.MaterialSearch,
+                "WP4 guard baseline: scarce camp dispatches MaterialSearch scout");
+            Check(OrderRules.Validate(obs, disp) == null, "WP4 guard baseline: scout dispatch is valid under OrderRules");
+        }
+
+        // 1. MaxActiveScoutsPerCamp = 1 cap.
+        {
+            var w = MakeScarceCampWorld(true);
+            w.Camps[0].Population = 60;
+            w.Hunters.Add(new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = w.Camps[0].SocietyId,
+                SourceCamp = w.Camps[0].Id,
+                Tile = w.Map.At(5, 8),
+                Population = 3,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = w.Map.At(7, 8)
+            });
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 1: camp with 1 active scout never dispatches a 2nd scout");
+        }
+
+        // 2. AllowScouting = false guard.
+        {
+            var w = MakeScarceCampWorld(true);
+            w.Camps[0].ExpeditionPolicy.AllowScouting = false;
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 2: AllowScouting=false suppresses scout dispatch");
+        }
+
+        // 3. Expeditions == null guard.
+        {
+            var w = MakeScarceCampWorld(false);
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.HasScoutMetadata || o.Kind == OrderKind.Prospect),
+                "WP4 guard 3: Expeditions==null emits zero scout dispatches and zero Prospect orders");
+        }
+
+        // 4. ContactRouteSearch-only non-dispatch guard.
+        {
+            var w = SmallFixture(true);
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(4, 8);
+            c0.Population = 30;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 50;
+            c0.Inventory.Clay = 50;
+            c0.Inventory.Wood = 50;
+            c0.Inventory.Tools = 10;
+            c0.Inventory.Pots = 10;
+            c0.Inventory.Cloth = 100;
+            c0.Inventory.HousingUnits = 10;
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            w.Resources = CreateTestResources(w);
+            int u = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort rich = (ushort)Math.Min(ushort.MaxValue, (int)Math.Round(1000.0 / u));
+            w.Resources.Stone[c0.Tile] = rich;
+            w.Resources.Clay[c0.Tile] = rich;
+            w.Resources.Wood[c0.Tile] = rich;
+            w.MaterialIndex = null;
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var sObs = obs.Settlements.First(s => s.Id == c0.Id);
+            Check(sObs.InformationNeeds.Length > 0 && sObs.InformationNeeds.All(n => n.Kind == InformationNeedKind.ContactRouteSearch),
+                "WP4 guard 4: fixture emits ONLY ContactRouteSearch need (count=" + sObs.InformationNeeds.Length + ")");
+            var dec = new HeuristicTribePolicy().Decide(obs, c0.Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == c0.Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 4: ContactRouteSearch-only never triggers Native AI scout dispatch");
+        }
+
+        // 5. ScoutUrgencyThreshold guard.
+        {
+            var w = MakeScarceCampWorld(true);
+            // Validate allows <= 1.0, so use 0.99 and verify need urgency is below 0.99 when inventory partially covers.
+            w.Config.Expeditions.ScoutUrgencyThreshold = 0.99;
+            w.Camps[0].Inventory.Stone = 5;
+            w.Camps[0].Inventory.Clay = 5;
+            w.Camps[0].Inventory.HandTools = 20;
+            w.Camps[0].Inventory.Pots = 20;
+            w.Camps[0].Inventory.Cloth = 200;
+            w.Camps[0].Inventory.HousingUnits = 10;
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var sObs = obs.Settlements.First(s => s.Id == w.Camps[0].Id);
+            Check(sObs.InformationNeeds.Any(n => n.Kind == InformationNeedKind.MaterialSearch && n.Urgency < 0.99),
+                "WP4 guard 5: fixture has sub-threshold MaterialSearch urgency");
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 5: urgency below ScoutUrgencyThreshold suppresses scout dispatch");
+        }
+
+        // 6. MinimumCamp + safety margin guard.
+        {
+            var w = MakeScarceCampWorld(true);
+            w.Camps[0].Population = w.Config.MinimumCamp + 2;
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 6: Population <= MinimumCamp + safety margin suppresses scout dispatch");
+        }
+
+        // 7. CampProvisionReserveTurns food-reserve guard.
+        {
+            var w = MakeScarceCampWorld(true);
+            w.Camps[0].PlantFood = 5;
+            w.Camps[0].AnimalFood = 0;
+            w.Camps[0].AquaticFood = 0;
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 guard 7: camp food below CampProvisionReserveTurns suppresses scout dispatch");
+        }
+
+        // 8. Same-turn breakthrough EconomicTransitionRecall isolation + ExpeditionEconomy.Validate invariant.
+        {
+            var w = SmallFixture(true);
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            s0.Progression.Era = Era.Paleolithic;
+            s0.Technology = Technology.None;
+            for (int i = 0; i < s0.Technologies.Length; i++) s0.Technologies[i] = false;
+            c0.IsVillage = false;
+            c0.Population = 48;
+            c0.PlantFood = 5000;
+            c0.Experience[(int)Domain.Gathering] = w.Config.ExperienceThreshold + 10.0;
+            var ordinary = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = c0.SocietyId,
+                SourceCamp = c0.Id,
+                Tile = w.Map.At(5, 4),
+                Population = 4,
+                CarriedFood = 200,
+                ScoutObjective = ScoutObjective.None
+            };
+            w.Hunters.Add(ordinary);
+            var scoutDispatch = new Order(OrderKind.Dispatch, c0.Id, population: 3)
+            {
+                HasScoutMetadata = true,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = w.Map.At(7, 4),
+                ScoutHomeReturn = false
+            };
+            var submitted = new Dictionary<int, List<Order>> { [0] = new List<Order> { scoutDispatch } };
+            new TurnResolver(new PhaseExecution(1)).Resolve(w, submitted);
+
+            Check(c0.Technology != Technology.None, "WP4 guard 8: same-turn Paleolithic breakthrough triggered");
+            var ordAfter = w.Hunters.FirstOrDefault(h => h.Id == ordinary.Id);
+            var scoutAfter = w.Hunters.FirstOrDefault(h => h.Id != ordinary.Id && h.SourceCamp == c0.Id);
+            Check(ordAfter != null && ordAfter.EconomicTransitionRecall,
+                "WP4 guard 8: pre-existing ordinary hunter received EconomicTransitionRecall on breakthrough");
+            Check(scoutAfter != null && scoutAfter.ScoutObjective == ScoutObjective.MaterialSearch && !scoutAfter.EconomicTransitionRecall,
+                "WP4 guard 8: scout dispatched on breakthrough turn has ScoutObjective set and EconomicTransitionRecall == false");
+
+            // Validate invariant rejects corrupted scout with EconomicTransitionRecall == true.
+            scoutAfter.EconomicTransitionRecall = true;
+            ExpectThrows<InvalidOperationException>(() => ExpeditionEconomy.Validate(w),
+                "WP4 guard 8: ExpeditionEconomy.Validate rejects ScoutObjective != None && EconomicTransitionRecall");
+            scoutAfter.EconomicTransitionRecall = false;
+            ExpeditionEconomy.Validate(w);
+        }
+    }
+
+    private static void NativeAiScoutingAndAutoExpeditionZeroOmnisciencePairedHiddenMap()
+    {
+        var wA = SmallFixture(true);
+        var s0 = wA.Societies[0];
+        var c0 = wA.Camps[0];
+        c0.Tile = wA.Map.At(4, 8);
+        c0.Population = 48;
+        c0.IsVillage = true;
+        c0.EconomyAutomationTurns = -1;
+        c0.PlantFood = 6000;
+        c0.AnimalFood = 1000;
+        c0.AquaticFood = 500;
+        c0.Inventory.Stone = 0;
+        c0.Inventory.Clay = 0;
+        c0.Inventory.Wood = 0;
+        c0.Inventory.HandTools = 4;
+        c0.Inventory.Tools = 0;
+        c0.Inventory.Pots = 0;
+        c0.Inventory.Cloth = 200;
+        c0.Inventory.HousingUnits = 0;
+        s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+        c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+        MakeSustainableVillageFood(wA, c0, cultivate: true);
+
+        wA.Resources = CreateTestResources(wA);
+        // Discovered distant Wood at d = 2 (for Automatic Perform Expedition) plus an explored-but-not-visible tile at d = 3.
+        int distantWoodTile = wA.Map.At(6, 8);
+        int exploredOutsideVision = wA.Map.At(4, 5);
+        ExploreTiles(wA, s0, new[] { c0.Tile, wA.Map.At(5, 8), distantWoodTile, wA.Map.At(4, 7), wA.Map.At(4, 6), exploredOutsideVision });
+        AddSurfaceResourceAndKnowledge(wA, s0, distantWoodTile, MaterialId.Wood, 600, 3);
+        AddSurfaceResourceAndKnowledge(wA, s0, exploredOutsideVision, MaterialId.Stone, 400, 3);
+        wA.Hunters.Add(new Hunter
+        {
+            Id = wA.NextId++,
+            Player = 0,
+            SocietyId = s0.Id,
+            SourceCamp = c0.Id,
+            Tile = wA.Map.At(6, 8),
+            Population = 3,
+            CarriedFood = 250,
+            ScoutObjective = ScoutObjective.MaterialSearch,
+            ScoutTargetTile = wA.Map.At(8, 8),
+            ScoutHomeReturn = false
+        });
+
+        var wB = SaveCodec.Load(SaveCodec.Save(wA));
+        var visible0 = Knowledge.Visible(wA, 0);
+        var known0 = new HashSet<int>(visible0);
+        for (int t = 0; t < wA.Tiles.Length; t++)
+            if (s0.Memory.Explored.Contains(t)) known0.Add(t);
+
+        // Heavily mutate every unseen/unexplored tile in wB.
+        int unit = Math.Max(1, wB.Resources.SurfaceUnit);
+        ushort rich = (ushort)Math.Min(ushort.MaxValue, (int)Math.Round(1200.0 / unit));
+        var extraBodies = new List<DepositBody>();
+        long bodyId = 9000;
+        for (int t = 0; t < wB.Tiles.Length; t++)
+        {
+            if (known0.Contains(t)) continue;
+            wB.Tiles[t].Elevation = 0.88f;
+            wB.Tiles[t].ElevationLevel = 7;
+            wB.Tiles[t].Relief = Relief.Highland;
+            wB.Tiles[t].Environment = EnvironmentKind.Temperate;
+            wB.Tiles[t].FreshwaterSource = FreshwaterSource.River;
+            wB.Tiles[t].Food = 240;
+            wB.Tiles[t].PotentialFood = 480;
+            wB.Tiles[t].Freshwater = 240;
+            wB.Resources.Stone[t] = rich;
+            wB.Resources.Clay[t] = rich;
+            wB.Resources.Wood[t] = rich;
+            if (extraBodies.Count < 4)
+                extraBodies.Add(MakeValidBody(bodyId++, t, MaterialId.Copper, 400, BurialDepth.Surface, 10000));
+        }
+        wB.Resources.Bodies = extraBodies.ToArray();
+        // Also mutate live stocks on explored-but-not-visible tile while keeping static geography identical.
+        if (!visible0.Contains(exploredOutsideVision))
+        {
+            wB.Tiles[exploredOutsideVision].Food = 5;
+            wB.Tiles[exploredOutsideVision].PotentialFood = 10;
+            wB.Resources.Stone[exploredOutsideVision] = (ushort)Math.Max(1, (int)Math.Round(20.0 / unit));
+        }
+        wB.Herds.Add(new Herd { Id = wB.NextId++, Tile = wB.Map.At(12, 8), Animals = 80, Species = "antelope" });
+        wB.Camps[1].Population = 77;
+        wB.MaterialIndex = null;
+        MaterialAccessIndex.For(wB).RefreshKnowledge(wB);
+
+        var obsA = new AgentObservationBuilder().Build(wA, 0);
+        var obsB = new AgentObservationBuilder().Build(wB, 0);
+        Check(ObservationContract.Serialize(obsA, c0.Mandate) == ObservationContract.Serialize(obsB, wB.Camps[0].Mandate),
+            "WP4 zero-omniscience: Schema 32 observation is byte-identical across hidden-map mutations");
+
+        var decA = new HeuristicTribePolicy().Decide(obsA, c0.Mandate);
+        var decB = new HeuristicTribePolicy().Decide(obsB, wB.Camps[0].Mandate);
+        Check(decA.Orders.Count == decB.Orders.Count && decA.Orders.Count >= 2,
+            "WP4 zero-omniscience: identical order count including scout order");
+        for (int i = 0; i < decA.Orders.Count; i++)
+        {
+            var oa = decA.Orders[i];
+            var ob = decB.Orders[i];
+            Check(oa.ToString() == ob.ToString()
+                && oa.HasScoutMetadata == ob.HasScoutMetadata
+                && oa.ScoutObjective == ob.ScoutObjective
+                && oa.ScoutTargetTile == ob.ScoutTargetTile
+                && oa.ScoutHomeReturn == ob.ScoutHomeReturn,
+                "WP4 zero-omniscience: exact 1-for-1 AI order & scout metadata match at index " + i);
+        }
+
+        var prepA = TurnPlanner.Prepare(wA, new Dictionary<int, List<Order>> { [0] = decA.Orders }, null, new PhaseExecution(1));
+        var prepB = TurnPlanner.Prepare(wB, new Dictionary<int, List<Order>> { [0] = decB.Orders }, null, new PhaseExecution(1));
+        bool hasPlanA = prepA.ExpeditionPlans.TryGetValue(c0.Id, out var planA);
+        bool hasPlanB = prepB.ExpeditionPlans.TryGetValue(c0.Id, out var planB);
+        Check(hasPlanA && hasPlanB,
+            "WP4 zero-omniscience: Automatic Perform Expedition fired on both paired worlds");
+        Check(planA.Tile == planB.Tile
+            && planA.Material == planB.Material
+            && planA.SourceId == planB.SourceId
+            && planA.Crew == planB.Crew
+            && Math.Abs(planA.RequestedGross - planB.RequestedGross) < 1e-9
+            && Math.Abs(planA.PlannedDelivered - planB.PlannedDelivered) < 1e-9
+            && Math.Abs(planA.ProvisionFood - planB.ProvisionFood) < 1e-9
+            && Math.Abs(planA.EffectiveDistance - planB.EffectiveDistance) < 1e-9,
+            "WP4 zero-omniscience: Automatic ExpeditionPlan is bit-identical across hidden-map mutations");
+
+        bool hasProdA = prepA.ProductionOrders.TryGetValue(c0.Id, out var prodA);
+        bool hasProdB = prepB.ProductionOrders.TryGetValue(c0.Id, out var prodB);
+        Check(hasProdA && hasProdB,
+            "WP4 zero-omniscience: ProductionOrder present on both paired worlds");
+        foreach (CraftGood g in Enum.GetValues(typeof(CraftGood)))
+            Check(prodA.Ceiling(g) == prodB.Ceiling(g) || Math.Abs(prodA.Ceiling(g) - prodB.Ceiling(g)) < 1e-9,
+                "WP4 zero-omniscience: identical ProductionOrder ceiling for " + g);
+    }
+
+    private static void AllFourActionableScoutCategoriesAndSafeReturnReintegrate()
+    {
+        WorldState BuildCategoryWorld(ScoutObjective category)
+        {
+            var w = SmallFixture(true);
+            w.Config.DemographicModel = DemographicModel.PhysicalMortalityV1;
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = 48;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 6000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 80;
+            c0.Inventory.Clay = 80;
+            c0.Inventory.Wood = 80;
+            c0.Inventory.Tools = 20;
+            c0.Inventory.Pots = 20;
+            c0.Inventory.Cloth = 200;
+            c0.Inventory.HousingUnits = 12;
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+
+            w.Camps[1].Tile = w.Map.At(19, 12);
+            w.Camps[1].PlantFood = 8000;
+            w.Camps[1].ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, AllowScouting = false };
+            if (category != ScoutObjective.PastureSearch) MakeSustainableVillageFood(w, c0, cultivate: true);
+            MakeSustainableVillageFood(w, w.Camps[1], cultivate: true);
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort rich = (ushort)Math.Min(ushort.MaxValue, (int)Math.Round(800.0 / unit));
+            w.Resources.Stone[c0.Tile] = rich;
+            w.Resources.Clay[c0.Tile] = rich;
+            w.Resources.Wood[c0.Tile] = rich;
+
+            if (category == ScoutObjective.MaterialSearch)
+            {
+                w.Resources.Stone[c0.Tile] = 0;
+                c0.Inventory.Stone = 0;
+                c0.Inventory.HandTools = 0;
+                c0.Inventory.Tools = 0;
+                s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+                foreach (int t in w.Map.Radius(c0.Tile, 3))
+                    if (w.Map.Distance(c0.Tile, t) == 3)
+                        w.Resources.Stone[t] = rich;
+            }
+            else if (category == ScoutObjective.SettlementSiteSearch)
+            {
+                c0.Population = 140;
+                c0.PlantFood = 18000;
+                c0.Inventory.Cloth = 600;
+                c0.Inventory.HousingUnits = 40;
+                c0.CrowdingMortalityRate = 0.008;
+                c0.FissionDestination = null;
+            }
+            else if (category == ScoutObjective.PastureSearch)
+            {
+                s0.Technologies[(int)Technology.AnimalHusbandry] = true;
+                // Low local forage around home, rich pasture at d = 3 so scout discovery satisfies PastureSearch.
+                foreach (int t in w.Map.Radius(c0.Tile, 2))
+                {
+                    w.Tiles[t].Food = 25;
+                    w.Tiles[t].PotentialFood = 30;
+                    for (int si = 0; si < 4; si++) { w.Tiles[t].Seasons[si].MaxFood = 25; w.Tiles[t].Seasons[si].MaxPotentialFood = 30; }
+                }
+                foreach (int t in w.Map.Radius(c0.Tile, 4))
+                {
+                    if (w.Map.Distance(c0.Tile, t) < 3) continue;
+                    w.Tiles[t].Food = 40;
+                    w.Tiles[t].PotentialFood = 260;
+                    for (int si = 0; si < 4; si++) { w.Tiles[t].Seasons[si].MaxFood = 40; w.Tiles[t].Seasons[si].MaxPotentialFood = 260; }
+                }
+                w.Herds.Add(new Herd
+                {
+                    Id = w.NextId++,
+                    Tile = c0.Tile,
+                    Animals = 140,
+                    Capacity = 160,
+                    DomesticCamp = c0.Id,
+                    OwnerSociety = s0.Id,
+                    Species = "antelope",
+                    LastFoodNutrition = 0.70,
+                    LastWaterNutrition = 1.0,
+                    LastNutrition = 0.70,
+                    NutritionInitialized = true
+                });
+            }
+            else if (category == ScoutObjective.WaterSearch)
+            {
+                // Dry home radius-2, rich freshwater river at d = 3 so scout discovery satisfies WaterSearch.
+                c0.Population = 20;
+                w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 10, LastUpdatedDays = w.Days });
+                foreach (int t in w.Map.Radius(c0.Tile, 2))
+                {
+                    w.Tiles[t].Freshwater = 0;
+                    w.Tiles[t].FreshwaterSource = FreshwaterSource.None;
+                    for (int si = 0; si < 4; si++) { w.Tiles[t].Seasons[si].AccessibleFreshwater = 0; w.Tiles[t].Seasons[si].MaxFreshwater = 0; }
+                }
+                c0.WaterNeedsMetRatio = 0.65;
+            }
+
+            w.MaterialIndex = null;
+            Ownership.Bind(w);
+            return w;
+        }
+
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+        foreach (var category in new[] { ScoutObjective.MaterialSearch, ScoutObjective.SettlementSiteSearch, ScoutObjective.PastureSearch, ScoutObjective.WaterSearch })
+        {
+            var w = BuildCategoryWorld(category);
+            var c0 = w.Camps[0];
+            var obs0 = new AgentObservationBuilder().Build(w, 0);
+            var dec0 = new HeuristicTribePolicy().Decide(obs0, c0.Mandate);
+            var disp0 = dec0.Orders.FirstOrDefault(o => o.Entity == c0.Id && o.Kind == OrderKind.Dispatch);
+            Check(disp0 != null && disp0.HasScoutMetadata && disp0.ScoutObjective == category,
+                "WP4 category " + category + ": Turn 0 dispatches scout with matching ScoutObjective");
+            Check(OrderRules.Validate(obs0, disp0) == null,
+                "WP4 category " + category + ": Turn 0 scout dispatch is valid under OrderRules");
+
+            var rec0 = resolver.Resolve(w, new Dictionary<int, List<Order>> { [0] = dec0.Orders });
+            Check(rec0.Events.All(e => !e.StartsWith("Rejected ", StringComparison.Ordinal)),
+                "WP4 category " + category + ": Turn 0 zero rejected orders");
+            var activeAfter0 = w.Hunters.Where(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None).ToList();
+            Check(activeAfter0.Count == 1 && activeAfter0[0].ScoutObjective == category && !activeAfter0[0].EconomicTransitionRecall,
+                "WP4 category " + category + ": Turn 0 created exactly 1 scout with matching objective and no recall");
+
+            int scoutId = activeAfter0[0].Id;
+            bool sawOutward = false;
+            bool sawReintegrate = false;
+            int rejected = 0;
+            for (int turn = 1; turn <= 12; turn++)
+            {
+                var obs = new AgentObservationBuilder().Build(w, 0);
+                var dec = new HeuristicTribePolicy().Decide(obs, c0.Mandate);
+                foreach (var o in dec.Orders)
+                    Check(OrderRules.Validate(obs, o) == null,
+                        "WP4 category " + category + " turn " + turn + ": every AI order validates under OrderRules (" + o + ")");
+                var scoutOrder = dec.Orders.FirstOrDefault(o => o.Entity == scoutId);
+                if (scoutOrder != null && (scoutOrder.Kind == OrderKind.Prospect || (scoutOrder.Kind == OrderKind.Move && !scoutOrder.ScoutHomeReturn)))
+                    sawOutward = true;
+                if (scoutOrder != null && scoutOrder.Kind == OrderKind.Reintegrate)
+                    sawReintegrate = true;
+
+                var rec = resolver.Resolve(w, new Dictionary<int, List<Order>> { [0] = dec.Orders });
+                rejected += rec.Events.Count(e => e != null && e.StartsWith("Rejected ", StringComparison.Ordinal));
+                if (sawReintegrate)
+                {
+                    Check(!w.Hunters.Any(h => h.Id == scoutId),
+                        "WP4 category " + category + ": scout cleanly removed upon Reintegrate");
+                    break;
+                }
+            }
+
+            Check(rejected == 0, "WP4 category " + category + ": zero rejected orders across full scout lifecycle");
+            Check(sawOutward, "WP4 category " + category + ": scout executed legal outward Move/Prospect");
+            Check(sawReintegrate, "WP4 category " + category + ": scout safely returned and Reintegrated");
+        }
+    }
+
+    private static void AutomaticPerformExpeditionValuationGuardsAndSameTurnCrafting()
+    {
+        WorldState BuildAutoWorld(MaterialId distantMat, double localStone, double localClay, double localWood, double distantQty = 600, bool enableKiln = false, bool ruggedCorridor = false, int distantBand = 3)
+        {
+            var w = SmallFixture(true);
+            w.Config.DemographicModel = DemographicModel.PhysicalMortalityV1;
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            if (enableKiln) w.Config.Kilns = new KilnSettings();
+
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(4, 8);
+            c0.Population = 48;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 6000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            c0.Inventory.Cloth = 200;
+            c0.Inventory.HousingUnits = 0;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Carpentry);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort Encode(double qty) => qty <= 0 ? (ushort)0 : (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(qty / unit)));
+            w.Resources.Stone[c0.Tile] = Encode(localStone);
+            w.Resources.Clay[c0.Tile] = Encode(localClay);
+            w.Resources.Wood[c0.Tile] = Encode(localWood);
+
+            int midTile = w.Map.At(5, 8);
+            int distTile = w.Map.At(6, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, midTile, distTile });
+            if (ruggedCorridor)
+            {
+                // Make corridor extremely rugged at max distance so FullCapacityYieldPerCrewYear < 0.15 * localGatherRate.
+                int t2 = w.Map.At(6, 8), t3 = w.Map.At(7, 8), t4 = w.Map.At(8, 8);
+                ExploreTiles(w, s0, new[] { t2, t3, t4 });
+                foreach (int nt in w.Map.Radius(t2, 1).Concat(w.Map.Radius(t3, 1)).Concat(w.Map.Radius(t4, 1)))
+                {
+                    ExploreTiles(w, s0, new[] { nt });
+                    w.Tiles[nt].Elevation = (nt % 2 == 0) ? 0.99f : 0.01f;
+                }
+                distTile = t4;
+                w.Config.Expeditions.RuggednessTravelScale = 4.0;
+                w.Config.Expeditions.LossPerExtraHex = 0.20;
+            }
+
+            if (distantMat != MaterialId.None)
+                AddSurfaceResourceAndKnowledge(w, s0, distTile, distantMat, distantQty, distantBand);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            return w;
+        }
+
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        // A. Mode = Off suppresses automatic expedition.
+        {
+            var w = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            w.Camps[0].ExpeditionPolicy.Mode = ExpeditionMode.Off;
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prep.ExpeditionPlans.ContainsKey(w.Camps[0].Id), "WP4 F13 A: Mode=Off suppresses automatic expedition plan");
+            var rec = resolver.Resolve(w, prep);
+            Check(rec.ExpeditionReports == null || !rec.ExpeditionReports.Any(r => r.Camp == w.Camps[0].Id),
+                "WP4 F13 A: Mode=Off emits zero expedition reports");
+        }
+
+        // B. Mode = Target preserved untouched.
+        {
+            var w = BuildAutoWorld(MaterialId.Stone, 500, 500, 500); // abundant local Stone too, yet manual Target still executes!
+            int targetTile = w.Map.At(6, 8);
+            w.Camps[0].ExpeditionPolicy = new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Target,
+                TargetTile = targetTile,
+                TargetMaterial = MaterialId.Stone,
+                MaxCrewPercent = 20,
+                AllowScouting = true
+            };
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var tPlan) && tPlan.Tile == targetTile && tPlan.Material == MaterialId.Stone && tPlan.Crew > 0,
+                "WP4 F13 B: Mode=Target continues executing exact M3 manual target plan");
+        }
+
+        // C. ExpeditionPolicy == null defaults to Automatic without mutating Camp.ExpeditionPolicy to non-null.
+        {
+            var w = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            w.Camps[0].ExpeditionPolicy = null;
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var p) && p.Material == MaterialId.Stone && p.Crew > 0,
+                "WP4 F13 C: unset ExpeditionPolicy==null defaults to Automatic and fires on bottleneck");
+            Check(w.Camps[0].ExpeditionPolicy == null,
+                "WP4 F13 C: unset Camp.ExpeditionPolicy remains null (not mutated)");
+        }
+
+        // D. Local d <= 1 dominance under Mode = Automatic.
+        {
+            var w = BuildAutoWorld(MaterialId.Stone, 800, 800, 800);
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prep.ExpeditionPlans.ContainsKey(w.Camps[0].Id),
+                "WP4 F13 D: abundant local d<=1 resources dominate distant d=2 source under Mode=Automatic");
+        }
+
+        // E. Finite usefulShortfall cap under Mode = Automatic.
+        {
+            var w = BuildAutoWorld(MaterialId.Clay, 500, 0, 500, distantQty: 1200);
+            var c0 = w.Camps[0];
+            c0.Population = 60;
+            c0.Inventory.HousingUnits = 20; // no Housing gap -> only Pots need Clay!
+            c0.Inventory.Tools = 10;
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var clayPlan) && clayPlan.Material == MaterialId.Clay && clayPlan.Crew > 0,
+                "WP4 F13 E: Automatic Clay expedition fires for blocked Pots");
+            double potNeed = NeolithicProduction.PotDemand(w, c0, w.Config.TurnDays / w.Config.DaysPerYear, c0.Population);
+            double expectedShortfall = potNeed * w.Config.Neolithic.ClayPerPot;
+            double maxGrossForShortfall = expectedShortfall / Math.Max(1e-6, 1.0 - clayPlan.LossRate);
+            Check(clayPlan.RequestedGross <= maxGrossForShortfall + 1e-4,
+                "WP4 F13 E: finite usefulShortfall caps RequestedGross (" + clayPlan.RequestedGross.ToString("F2") + " <= " + maxGrossForShortfall.ToString("F2") + ")");
+            Check(clayPlan.Crew < (int)Math.Floor(c0.Population * 0.25),
+                "WP4 F13 E: finite usefulShortfall avoids dumping full 25% MaxCrewPercent (crew=" + clayPlan.Crew + ")");
+        }
+
+        // F. Food / Protected clothing / MinimumCamp safety guards under Mode = Automatic.
+        {
+            var wTight = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            wTight.Camps[0].PlantFood = 10;
+            wTight.Camps[0].AnimalFood = 0;
+            wTight.Camps[0].AquaticFood = 0;
+            wTight.Camps[0].Inventory.Cloth = 0;
+            foreach (int t in wTight.Map.Radius(wTight.Camps[0].Tile, 1))
+            {
+                wTight.Tiles[t].Food = 2;
+                wTight.Tiles[t].PotentialFood = 4;
+                for (int si = 0; si < 4; si++) { wTight.Tiles[t].Seasons[si].MaxFood = 2; wTight.Tiles[t].Seasons[si].MaxPotentialFood = 4; }
+            }
+            var prepTight = TurnPlanner.Prepare(wTight, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prepTight.ExpeditionPlans.ContainsKey(wTight.Camps[0].Id),
+                "WP4 F13 F: survival-stressed food camp suppresses automatic expedition");
+
+            var wMin = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            wMin.Camps[0].Population = wMin.Config.MinimumCamp;
+            var prepMin = TurnPlanner.Prepare(wMin, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prepMin.ExpeditionPlans.ContainsKey(wMin.Camps[0].Id),
+                "WP4 F13 F: camp at Population==MinimumCamp allocates zero automatic expedition crew");
+        }
+
+        // G. Uneconomic extreme ruggedness & depleted source (ObservedBand == 0) rejected automatically.
+        {
+            var wRugged = BuildAutoWorld(MaterialId.Clay, 500, 0, 500, ruggedCorridor: true);
+            wRugged.Camps[0].Inventory.HousingUnits = 20;
+            wRugged.Camps[0].Inventory.Tools = 10;
+            var prepRugged = TurnPlanner.Prepare(wRugged, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prepRugged.ExpeditionPlans.ContainsKey(wRugged.Camps[0].Id),
+                "WP4 F13 G: uneconomic rugged low-yield route rejected automatically");
+
+            var wDepleted = BuildAutoWorld(MaterialId.Stone, 0, 500, 500, distantBand: 0);
+            var prepDepleted = TurnPlanner.Prepare(wDepleted, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prepDepleted.ExpeditionPlans.ContainsKey(wDepleted.Camps[0].Id),
+                "WP4 F13 G: known-depleted distant source (ObservedBand==0) rejected automatically");
+        }
+
+        // H. Same-turn crafting under Mode = Automatic: Tools/HandTools, Pots, Housing, KilnPots/KilnConstruction.
+        {
+            // H1: Distant Stone -> same-turn Tools/HandTools
+            var wStone = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            var prepStone = TurnPlanner.Prepare(wStone, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepStone.ExpeditionPlans.TryGetValue(wStone.Camps[0].Id, out var pS) && pS.Material == MaterialId.Stone,
+                "WP4 F13 H1: Automatic distant Stone plan created");
+            var recStone = resolver.Resolve(wStone, prepStone);
+            double toolsCrafted = recStone.Production.Where(p => p.Camp == wStone.Camps[0].Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            Check(toolsCrafted > 0, "WP4 F13 H1: same-turn Tools/HandTools crafted from automatic Stone expedition (" + toolsCrafted.ToString("F2") + ")");
+
+            // H2: Distant Clay -> same-turn Pots
+            var wClay = BuildAutoWorld(MaterialId.Clay, 500, 0, 500);
+            wClay.Camps[0].Inventory.HousingUnits = 20;
+            wClay.Camps[0].Inventory.Tools = 10;
+            var prepClay = TurnPlanner.Prepare(wClay, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepClay.ExpeditionPlans.TryGetValue(wClay.Camps[0].Id, out var pC) && pC.Material == MaterialId.Clay,
+                "WP4 F13 H2: Automatic distant Clay plan created");
+            var recClay = resolver.Resolve(wClay, prepClay);
+            double potsCrafted = recClay.Production.Where(p => p.Camp == wClay.Camps[0].Id && p.Good == CraftGood.Pots).Sum(p => p.Output);
+            Check(potsCrafted > 0, "WP4 F13 H2: same-turn Pots crafted from automatic Clay expedition (" + potsCrafted.ToString("F2") + ")");
+
+            // H3: Distant Wood (zero local Wood & Clay, Kiln unlocked + existing kiln) -> same-turn Housing + KilnPots
+            var wWood = BuildAutoWorld(MaterialId.Wood, 500, 500, 0, enableKiln: true);
+            wWood.Societies[0].NeolithicTechnologies.Add(NeolithicTech.KilnFiring);
+            wWood.Camps[0].Inventory.Tools = 10;
+            wWood.Camps[0].Inventory.HousingUnits = 0;
+            // Remove local Clay so Housing has a Wood/Clay construction bottleneck while KilnPots also benefits from delivered Wood; give Clay inventory for Pots!
+            wWood.Resources.Clay[wWood.Camps[0].Tile] = 0;
+            wWood.Camps[0].Inventory.Clay = 40;
+            wWood.MaterialIndex = null;
+            wWood.Kilns = new Dictionary<int, KilnSite>
+            {
+                [wWood.Camps[0].Tile] = new KilnSite { Camp = wWood.Camps[0].Id, Tile = wWood.Camps[0].Tile, Capacity = 100, LastUpdatedDays = wWood.Days }
+            };
+            var prepWood = TurnPlanner.Prepare(wWood, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepWood.ExpeditionPlans.TryGetValue(wWood.Camps[0].Id, out var pW) && pW.Material == MaterialId.Wood,
+                "WP4 F13 H3: Automatic distant Wood plan created");
+            var recWood = resolver.Resolve(wWood, prepWood);
+            double housingCrafted = recWood.Production.Where(p => p.Camp == wWood.Camps[0].Id && p.Good == CraftGood.Housing).Sum(p => p.Output);
+            double kilnPotsCrafted = recWood.Production.Where(p => p.Camp == wWood.Camps[0].Id && p.Good == CraftGood.KilnPots).Sum(p => p.Output);
+            Check(housingCrafted > 0 && kilnPotsCrafted > 0,
+                "WP4 F13 H3: same-turn Housing (" + housingCrafted.ToString("F2") + ") and KilnPots (" + kilnPotsCrafted.ToString("F2") + ") crafted from automatic Wood expedition");
+        }
+
+        // I. Draft / Prepare / Resolve parity under Mode = Automatic (including repeated Prepare on same draft AND same-turn Dispatch).
+        {
+            var wDraft = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            var wDirect = SaveCodec.Load(SaveCodec.Save(wDraft));
+            var draft = TurnPlanner.Draft(wDraft, excludedPlayer: -1, execution: exec);
+            var submitted = draft.Ai.Orders;
+            var prepFromDraft1 = TurnPlanner.Prepare(wDraft, submitted, draft.Ai.Traces, exec, draft);
+            var prepFromDraft2 = TurnPlanner.Prepare(wDraft, submitted, draft.Ai.Traces, exec, draft);
+            var prepDirect = TurnPlanner.Prepare(wDirect, submitted, draft.Ai.Traces, exec, null);
+
+            Check(prepFromDraft1.ExpeditionPlans.ContainsKey(wDraft.Camps[0].Id) && prepDirect.ExpeditionPlans.ContainsKey(wDirect.Camps[0].Id),
+                "WP4 F13 I: Automatic ExpeditionPlan present in both Draft and Direct Prepare");
+            Check(prepFromDraft1.ExpeditionPlans[wDraft.Camps[0].Id].Crew == prepFromDraft2.ExpeditionPlans[wDraft.Camps[0].Id].Crew
+                && prepFromDraft1.ExpeditionPlans[wDraft.Camps[0].Id].Crew == prepDirect.ExpeditionPlans[wDirect.Camps[0].Id].Crew,
+                "WP4 F13 I: Draft reuse (repeated) matches Direct Prepare crew");
+
+            resolver.Resolve(wDraft, prepFromDraft2);
+            resolver.Resolve(wDirect, prepDirect);
+            Check(SaveCodec.Fingerprint(wDraft) == SaveCodec.Fingerprint(wDirect),
+                "WP4 F13 I: Draft->Prepare->Resolve bit-identical to Direct Prepare->Resolve under Mode=Automatic");
+
+            // I2: Same-turn OrderKind.Dispatch on automated camp invalidates DraftIntent Departing key and matches Direct Prepare bit-identically.
+            var wDispDraft = BuildAutoWorld(MaterialId.Stone, 0, 500, 500);
+            var wDispDirect = SaveCodec.Load(SaveCodec.Save(wDispDraft));
+            var dispDraft = TurnPlanner.Draft(wDispDraft, excludedPlayer: 0, execution: exec);
+            var dispSubmitted = new Dictionary<int, List<Order>>
+            {
+                [0] = new List<Order>
+                {
+                    new Order(OrderKind.Dispatch, wDispDraft.Camps[0].Id, population: 4)
+                    {
+                        HasScoutMetadata = true,
+                        ScoutObjective = ScoutObjective.MaterialSearch,
+                        ScoutTargetTile = wDispDraft.Map.At(7, 8)
+                    }
+                }
+            };
+            var prepDispDraft = TurnPlanner.Prepare(wDispDraft, dispSubmitted, null, exec, dispDraft);
+            var prepDispDirect = TurnPlanner.Prepare(wDispDirect, dispSubmitted, null, exec, null);
+            Check(prepDispDraft.ExpeditionPlans.ContainsKey(wDispDraft.Camps[0].Id) && prepDispDirect.ExpeditionPlans.ContainsKey(wDispDirect.Camps[0].Id),
+                "WP4 F13 I2: Automatic ExpeditionPlan survives and rescales cleanly on same-turn Dispatch");
+            resolver.Resolve(wDispDraft, prepDispDraft);
+            resolver.Resolve(wDispDirect, prepDispDirect);
+            Check(SaveCodec.Fingerprint(wDispDraft) == SaveCodec.Fingerprint(wDispDirect),
+                "WP4 F13 I2: same-turn Dispatch Draft->Prepare->Resolve bit-identical to Direct Prepare->Resolve");
+        }
+    }
+
+    private static void Wp4MultiTurnAiSaveLoadFourWorkerDeterminismAndDisabledBitIdentity()
+    {
+        // Part 1: 4-player Native AI world with Expeditions enabled — zero illegal orders,
+        // mid-scout & post-expedition SaveCodec round-trip parity, and scalar vs 4-worker reversed determinism.
+        WorldState BuildFourPlayerWp4World()
+        {
+            var cfg = new SimulationConfig
+            {
+                Width = 28,
+                Height = 20,
+                Players = 4,
+                StartSeparation = 6,
+                DemographicModel = DemographicModel.PhysicalMortalityV1,
+                FissionEnabled = false,
+                Expeditions = new ExpeditionSettings()
+            };
+            var w = new WorldState
+            {
+                Seed = 11,
+                Config = cfg,
+                PlayerCount = 4,
+                NextId = 200,
+                Generation = new GenerationReport { GeneratorVersion = WorldState.GeneratorVersion },
+                Tiles = new Tile[cfg.Width * cfg.Height]
+            };
+            for (int i = 0; i < w.Tiles.Length; i++)
+            {
+                var t = new Tile
+                {
+                    Id = i,
+                    Environment = EnvironmentKind.Grassland,
+                    NaturalVegetationPotential = VegetationTier.Medium,
+                    CurrentVegetation = VegetationTier.Medium,
+                    Elevation = 0.50f + ((i * 17) % 10) * 0.01f,
+                    ElevationLevel = 2,
+                    Relief = (i % 7 == 0) ? Relief.Hills : Relief.Lowland,
+                    WaterBody = WaterKind.None,
+                    FreshwaterSource = FreshwaterSource.River,
+                    Food = 85,
+                    PotentialFood = 170,
+                    Freshwater = 85,
+                    LandCondition = 1,
+                    AquaticCondition = 1
+                };
+                for (int s = 0; s < 4; s++)
+                {
+                    t.Seasons[s] = new SeasonData
+                    {
+                        Temperature = 16,
+                        Rain = 0.4f,
+                        Moisture = 0.5f,
+                        RegionalMoisture = 0.5f,
+                        AccessibleFreshwater = 85,
+                        MaxFood = 85,
+                        MaxPotentialFood = 170,
+                        MaxFreshwater = 85,
+                        FoodRecoveryPerDay = 0.02f,
+                        BiomassRecoveryPerDay = 0.02f,
+                        WaterRecoveryPerDay = 0.2f,
+                        Habitat = 0.8f
+                    };
+                }
+                w.Tiles[i] = t;
+            }
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort rich = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(600.0 / unit)));
+
+            var coords = new[] { (4, 5), (20, 5), (4, 14), (20, 14) };
+            for (int p = 0; p < 4; p++)
+            {
+                var soc = new Society { Id = p + 1, Player = p, Technology = Technology.Cultivation, Memory = new ContactMemory(cfg.Width) };
+                soc.Technologies[(int)Technology.Cultivation] = true;
+                soc.Progression.Era = Era.Neolithic;
+                soc.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+                soc.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+                soc.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+                soc.NeolithicTechnologies.Add(NeolithicTech.Construction);
+                int homeTile = w.Map.At(coords[p].Item1, coords[p].Item2);
+                var camp = new Camp
+                {
+                    Id = 10 + p,
+                    Player = p,
+                    SocietyId = soc.Id,
+                    Tile = homeTile,
+                    Population = 30,
+                    IsVillage = true,
+                    EconomyAutomationTurns = -1,
+                    PlantFood = 6000,
+                    AnimalFood = 1000,
+                    AquaticFood = 500,
+                    ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 }
+                };
+                camp.Inventory.Wood = 80;
+                camp.Inventory.Cloth = 200;
+                camp.Inventory.Stone = 0;
+                camp.Inventory.Clay = 0;
+                camp.Bind(soc);
+                w.Societies.Add(soc);
+                w.Camps.Add(camp);
+                MakeSustainableVillageFood(w, camp, cultivate: true);
+                w.Resources.Wood[homeTile] = rich;
+
+                // Players 0 & 2 start with fog-hidden outcrops at d = 3 (triggering scouting + discovery + auto-expedition);
+                // Players 1 & 3 start with one known distant Stone source at d = 2 + fog-hidden Clay at d = 3 (triggering immediate auto-expedition + scouting!).
+                foreach (int t in w.Map.Radius(homeTile, 3))
+                {
+                    if (w.Map.Distance(homeTile, t) == 3)
+                    {
+                        w.Resources.Stone[t] = rich;
+                        w.Resources.Clay[t] = rich;
+                    }
+                }
+                if (p == 1 || p == 3)
+                {
+                    int d2 = w.Map.At(coords[p].Item1 + 2, coords[p].Item2);
+                    ExploreTiles(w, soc, new[] { homeTile, w.Map.At(coords[p].Item1 + 1, coords[p].Item2), d2 });
+                    AddSurfaceResourceAndKnowledge(w, soc, d2, MaterialId.Stone, 600, 3);
+                }
+            }
+            w.MaterialIndex = null;
+            Ownership.Bind(w);
+            return w;
+        }
+
+        var wSeq = BuildFourPlayerWp4World();
+        var wPar = SaveCodec.Load(SaveCodec.Save(wSeq));
+        var wSave = SaveCodec.Load(SaveCodec.Save(wSeq));
+
+        var seqExec = new PhaseExecution(1);
+        var parExec = new PhaseExecution(4, 1, reversePartitions: true, parallelThreshold: 1);
+        var seqResolver = new TurnResolver(seqExec);
+        var parResolver = new TurnResolver(parExec);
+
+        bool exercisedScouting = false;
+        bool exercisedAutoExpedition = false;
+        int saveRoundTrips = 0;
+        int totalRejected = 0;
+
+        string CanonicalOrders(IReadOnlyDictionary<int, List<Order>> orders)
+            => string.Join("|", orders.OrderBy(p => p.Key)
+                .Select(p => p.Key + "=" + string.Join(",", p.Value.OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind).Select(o => o.ToString() + ":" + o.HasScoutMetadata + ":" + o.ScoutObjective + ":" + o.ScoutTargetTile + ":" + o.ScoutHomeReturn))));
+
+        for (int turn = 0; turn < 8; turn++)
+        {
+            wPar.Camps.Reverse();
+            wPar.Hunters.Reverse();
+            wPar.Herds.Reverse();
+
+            var aiSeq = AiPlanning.Decide(wSeq, seqExec);
+            var aiPar = AiPlanning.Decide(wPar, parExec);
+            var aiSave = AiPlanning.Decide(wSave, seqExec);
+
+            Check(CanonicalOrders(aiSeq.Orders) == CanonicalOrders(aiPar.Orders),
+                "WP4 4-player turn " + turn + ": scalar vs 4-worker reversed AI orders (including scout metadata) match");
+            Check(CanonicalOrders(aiSeq.Orders) == CanonicalOrders(aiSave.Orders),
+                "WP4 4-player turn " + turn + ": save/load continuation AI orders match");
+
+            var recSeq = seqResolver.Resolve(wSeq, aiSeq.Orders, aiSeq.Traces);
+            var recPar = parResolver.Resolve(wPar, aiPar.Orders, aiPar.Traces);
+            var recSave = seqResolver.Resolve(wSave, aiSave.Orders, aiSave.Traces);
+
+            totalRejected += recSeq.Events.Count(e => e != null && e.StartsWith("Rejected ", StringComparison.Ordinal));
+            if (wSeq.Hunters.Any(h => h.ScoutObjective != ScoutObjective.None))
+            {
+                exercisedScouting = true;
+                Check(wSeq.Hunters.Where(h => h.ScoutObjective != ScoutObjective.None).All(h => !h.EconomicTransitionRecall),
+                    "WP4 4-player turn " + turn + ": active scouts never tagged with EconomicTransitionRecall");
+            }
+            if (recSeq.ExpeditionReports != null && recSeq.ExpeditionReports.Any(r => r.Status == "Completed" && r.Delivered > 0))
+                exercisedAutoExpedition = true;
+
+            if (wSave.Hunters.Any(h => h.ScoutObjective != ScoutObjective.None)
+                || (recSave.ExpeditionReports != null && recSave.ExpeditionReports.Count > 0)
+                || turn == 2 || turn == 5)
+            {
+                wSave = SaveCodec.Load(SaveCodec.Save(wSave));
+                saveRoundTrips++;
+            }
+
+            string fpSeq = SaveCodec.Fingerprint(wSeq);
+            string fpPar = SaveCodec.Fingerprint(wPar);
+            string fpSave = SaveCodec.Fingerprint(wSave);
+            Check(fpSeq == fpPar, "WP4 4-player turn " + turn + ": scalar vs 4-worker reversed Fingerprint identical");
+            Check(fpSeq == fpSave, "WP4 4-player turn " + turn + ": mid-scout/post-expedition SaveCodec Fingerprint identical");
+        }
+
+        Check(totalRejected == 0, "WP4 4-player multi-turn AI run emitted zero illegal/rejected orders");
+        Check(exercisedScouting, "WP4 4-player determinism run genuinely exercised Native AI scouting");
+        Check(exercisedAutoExpedition, "WP4 4-player determinism run genuinely exercised Automatic Perform Expedition");
+        Check(saveRoundTrips >= 3, "WP4 4-player run performed multiple mid-scout/post-expedition SaveCodec round-trips (" + saveRoundTrips + ")");
+
+        // Part 2: Disabled (Expeditions == null) PR #64 bit-identity across 6 multi-turn Native AI turns.
+        var disCfg = SimulationConfig.Small(4);
+        Check(disCfg.Expeditions == null, "WP4 disabled check: SimulationConfig.Small(4).Expeditions is null");
+        var wDisSeq = new WorldGenerator().Generate(11, disCfg);
+        var wDisPar = SaveCodec.Load(SaveCodec.Save(wDisSeq));
+        var wDisSave = SaveCodec.Load(SaveCodec.Save(wDisSeq));
+        for (int turn = 0; turn < 6; turn++)
+        {
+            wDisPar.Camps.Reverse();
+            wDisPar.Hunters.Reverse();
+            wDisPar.Herds.Reverse();
+            var ai1 = AiPlanning.Decide(wDisSeq, seqExec);
+            var ai2 = AiPlanning.Decide(wDisPar, parExec);
+            var ai3 = AiPlanning.Decide(wDisSave, seqExec);
+            var r1 = seqResolver.Resolve(wDisSeq, ai1.Orders, ai1.Traces);
+            parResolver.Resolve(wDisPar, ai2.Orders, ai2.Traces);
+            seqResolver.Resolve(wDisSave, ai3.Orders, ai3.Traces);
+            if (turn == 2 || turn == 4) wDisSave = SaveCodec.Load(SaveCodec.Save(wDisSave));
+
+            Check(r1.ExpeditionReports == null, "WP4 disabled turn " + turn + ": ExpeditionReports stays null");
+            Check(wDisSeq.Hunters.All(h => h.ScoutObjective == ScoutObjective.None && h.ScoutTargetTile == -1 && !h.ScoutHomeReturn),
+                "WP4 disabled turn " + turn + ": zero scout metadata on hunters");
+            Check(wDisSeq.Societies.All(s => s.SurveyMemory == null || s.SurveyMemory.Count == 0),
+                "WP4 disabled turn " + turn + ": SurveyMemory stays empty");
+            string fp1 = SaveCodec.Fingerprint(wDisSeq);
+            Check(fp1 == SaveCodec.Fingerprint(wDisPar), "WP4 disabled turn " + turn + ": scalar vs 4-worker reversed bit-identity");
+            Check(fp1 == SaveCodec.Fingerprint(wDisSave), "WP4 disabled turn " + turn + ": SaveCodec round-trip bit-identity");
+        }
+    }
+
+    private static void Wp4Iter2F13DualShortfallAndRejectionParadoxRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildFlatDualWorld(int pop, double pf, double af, double aqf, int fixedHousing, double localClay, double pots, int stoneDist, bool addDistantClay)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = pop;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = pf;
+            c0.AnimalFood = af;
+            c0.AquaticFood = aqf;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = 0;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = pots;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = fixedHousing, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = 500;
+                w.Tiles[t].PotentialFood = 1000;
+                w.Tiles[t].Freshwater = 240;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].Temperature = 16;
+                    w.Tiles[t].Seasons[si].MaxFood = 500;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = 1000;
+                    w.Tiles[t].Seasons[si].MaxFreshwater = 240;
+                    w.Tiles[t].Seasons[si].AccessibleFreshwater = 240;
+                }
+            }
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Wood[c0.Tile] = qty500;
+            if (localClay > 0) w.Resources.Clay[c0.Tile] = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(localClay / unit)));
+
+            var explore = new List<int> { c0.Tile };
+            for (int dx = 1; dx <= stoneDist; dx++)
+                explore.Add(w.Map.At(5 + dx, 8));
+            ExploreTiles(w, s0, explore);
+
+            int stoneTile = w.Map.At(5 + stoneDist, 8);
+            AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500, 3);
+            if (addDistantClay)
+                AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Clay, 500, 3);
+
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // Probe 1B-i: Single vs Dual shortage must honor strict 1.0x F13.3 finite shortfall (zero 2.5x inflation).
+        var wSingle = BuildFlatDualWorld(40, 5000, 800, 400, 25, localClay: 500, pots: 80, stoneDist: 2, addDistantClay: true);
+        var wDual = BuildFlatDualWorld(40, 5000, 800, 400, 25, localClay: 0, pots: 0, stoneDist: 2, addDistantClay: true);
+        var prepSingle = TurnPlanner.Prepare(wSingle, new Dictionary<int, List<Order>>(), null, exec);
+        var prepDual = TurnPlanner.Prepare(wDual, new Dictionary<int, List<Order>>(), null, exec);
+        Check(prepSingle.ExpeditionPlans.TryGetValue(wSingle.Camps[0].Id, out var pSingle) && pSingle.Material == MaterialId.Stone,
+            "WP4 Iter2 F13-1 (1B-i): single-shortage camp plans automatic Stone expedition");
+        Check(prepDual.ExpeditionPlans.TryGetValue(wDual.Camps[0].Id, out var pDual) && pDual.Material == MaterialId.Stone,
+            "WP4 Iter2 F13-1 (1B-i): dual-shortage camp plans automatic Stone expedition");
+        double years1B = wDual.Config.TurnDays / wDual.Config.DaysPerYear;
+        var n1B = wDual.Config.Neolithic;
+        double clothDemand1B = NeolithicProduction.Demand(wDual, wDual.Camps[0], CraftGood.Cloth, years1B, 40, false, false, Array.Empty<KnownMaterialSource>());
+        double clothToolStoneShortfall = (clothDemand1B / ToolCoverageBudget.OutputsPerTool) * n1B.StonePerTool;
+        Check(pDual.Crew == pSingle.Crew,
+            "WP4 Iter2 F13-1 (1B-i): dual-shortage Crew matches exact 1.0x single-shortage Crew (" + pDual.Crew + " == " + pSingle.Crew + ")");
+        Check(pDual.PlannedDelivered <= clothToolStoneShortfall + 1e-4 && pSingle.PlannedDelivered <= clothToolStoneShortfall + 1e-4,
+            "WP4 Iter2 F13-1 (1B-i): dual-shortage PlannedDelivered (" + pDual.PlannedDelivered.ToString("F4") + ") <= exact 1.0x Cloth shortfall (" + clothToolStoneShortfall.ToString("F4") + ")");
+        double maxGross1B = clothToolStoneShortfall / Math.Max(1e-6, 1.0 - pDual.LossRate);
+        Check(pDual.RequestedGross <= maxGross1B + 1e-4,
+            "WP4 Iter2 F13-1 (1B-i): dual-shortage RequestedGross (" + pDual.RequestedGross.ToString("F4") + ") <= usefulShortfall / (1 - lossRate) (" + maxGross1B.ToString("F4") + ")");
+
+        // Probe 1B-ii: Default-config 20-pop dual-shortage non-rejection paradox regression.
+        var wParadox = BuildFlatDualWorld(20, 1200, 200, 100, 20, localClay: 0, pots: 0, stoneDist: 3, addDistantClay: false);
+        Check(wParadox.Config.ElderKernelSplit && wParadox.Config.SurplusFundedBirths,
+            "WP4 Iter2 F13-1 (1B-ii): uses default ElderKernelSplit + SurplusFundedBirths config");
+        var prepParadox = TurnPlanner.Prepare(wParadox, new Dictionary<int, List<Order>>(), null, exec);
+        Check(prepParadox.ExpeditionPlans.TryGetValue(wParadox.Camps[0].Id, out var pParadox)
+            && pParadox.Material == MaterialId.Stone && pParadox.Crew == 1,
+            "WP4 Iter2 F13-1 (1B-ii): 20-pop dual-shortage camp does NOT reject profitable 1-crew Stone expedition");
+        var recParadox = resolver.Resolve(wParadox, prepParadox);
+        double paradoxTools = recParadox.Production.Where(p => p.Camp == wParadox.Camps[0].Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+        double paradoxCloth = recParadox.Production.Where(p => p.Camp == wParadox.Camps[0].Id && p.Good == CraftGood.Cloth).Sum(p => p.Output);
+        Check(paradoxTools > 0 && paradoxCloth > 0 && wParadox.Camps[0].ClothPerCapita >= 0.99,
+            "WP4 Iter2 F13-1 (1B-ii): dual-shortage 20-pop camp crafts Tools/Cloth and achieves ClothPerCapita=" + wParadox.Camps[0].ClothPerCapita.ToString("F3"));
+    }
+
+    private static void Wp4Iter2F13DualMaterialDeadlockBootstrapRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildDeadlockWorld(bool unlockConstruction, int fixedHousing = 25)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = 40;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 800;
+            c0.AquaticFood = 400;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = 240;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = fixedHousing, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            if (unlockConstruction) s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = 1200;
+                w.Tiles[t].PotentialFood = 2400;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = 1200;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = 2400;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+            }
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Wood[c0.Tile] = qty500;
+            int d2Tile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), d2Tile });
+            AddSurfaceResourceAndKnowledge(w, s0, d2Tile, MaterialId.Stone, 500, 3);
+            AddSurfaceResourceAndKnowledge(w, s0, d2Tile, MaterialId.Clay, 500, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // Case 2A (pure Probe 1B-deadlock): ONLY Pots is material-blocked (by Stone + Clay); Turn 0 bootstraps exact 1.0x Stone, Turn 1 fetches Clay and crafts Tools + Pots.
+        {
+            var w = BuildDeadlockWorld(unlockConstruction: false, fixedHousing: 25);
+            var c0 = w.Camps[0];
+            var prep0 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep0.ExpeditionPlans.TryGetValue(c0.Id, out var plan0) && plan0.Material == MaterialId.Stone && plan0.Crew > 0,
+                "WP4 Iter2 F13-2 (2A pure deadlock): Turn 0 breaks dual-material Pots deadlock by bootstrapping Stone (mat=" + (plan0 != null ? plan0.Material.ToString() : "null") + ", crew=" + (plan0 != null ? plan0.Crew : 0) + ")");
+            double potDem0 = NeolithicProduction.PotDemand(w, c0, w.Config.TurnDays / w.Config.DaysPerYear, c0.Population);
+            double maxStoneShortfall0 = (potDem0 / ToolCoverageBudget.OutputsPerTool) * w.Config.Neolithic.StonePerTool;
+            double maxGross0 = maxStoneShortfall0 / Math.Max(1e-6, 1.0 - plan0.LossRate);
+            Check(plan0.RequestedGross <= maxGross0 + 1e-4,
+                "WP4 Iter2 F13-2 (2A): Turn 0 Stone bootstrap obeys strict 1.0x F13.3 finite shortfall (" + plan0.RequestedGross.ToString("F2") + " <= " + maxGross0.ToString("F2") + ")");
+            resolver.Resolve(w, prep0);
+            Check(c0.Inventory.Stone > 0,
+                "WP4 Iter2 F13-2 (2A): Turn 0 Stone bootstrap banks delivered Stone into Inventory.Stone (" + c0.Inventory.Stone.ToString("F2") + ")");
+
+            var prep1 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep1.ExpeditionPlans.TryGetValue(c0.Id, out var plan1) && plan1.Material == MaterialId.Clay && plan1.Crew > 0,
+                "WP4 Iter2 F13-2 (2A): Turn 1 immediately fetches distant Clay using banked Stone");
+            var rec1 = resolver.Resolve(w, prep1);
+            double tools1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            double pots1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            Check(tools1 > 0 && pots1 > 0,
+                "WP4 Iter2 F13-2 (2A): Turn 1 crafts BOTH Tools (" + tools1.ToString("F2") + ") and Pots (" + pots1.ToString("F2") + ") cleanly");
+            TurnResolver.Invariants(w);
+        }
+
+        // Case 2B (recurring Housing replacement + starved Pots): Turn 0 banks exact 1.0x Clay, Turn 1 fetches Stone and crafts Tools + Housing + Pots.
+        {
+            var w = BuildDeadlockWorld(unlockConstruction: true, fixedHousing: 9);
+            var c0 = w.Camps[0];
+            var prep0 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep0.ExpeditionPlans.TryGetValue(c0.Id, out var plan0) && plan0.Material == MaterialId.Clay && plan0.Crew > 0,
+                "WP4 Iter2 F13-2 (2B Clay bootstrap): Turn 0 banks Clay for starved Pots instead of starving Pots behind minor Housing upkeep");
+            double potDem0 = NeolithicProduction.PotDemand(w, c0, w.Config.TurnDays / w.Config.DaysPerYear, c0.Population);
+            double maxGross0 = (potDem0 * w.Config.Neolithic.ClayPerPot) / Math.Max(1e-6, 1.0 - plan0.LossRate);
+            Check(plan0.RequestedGross <= maxGross0 + 1e-4,
+                "WP4 Iter2 F13-2 (2B): Turn 0 Clay bootstrap obeys strict 1.0x F13.3 finite shortfall");
+            resolver.Resolve(w, prep0);
+            Check(c0.Inventory.Clay > 0, "WP4 Iter2 F13-2 (2B): Turn 0 banks delivered Clay into Inventory.Clay");
+
+            var prep1 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep1.ExpeditionPlans.TryGetValue(c0.Id, out var plan1) && plan1.Material == MaterialId.Stone && plan1.Crew > 0,
+                "WP4 Iter2 F13-2 (2B): Turn 1 fetches Stone using banked Clay");
+            var rec1 = resolver.Resolve(w, prep1);
+            double tools1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            double pots1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            Check(tools1 > 0 && pots1 > 0,
+                "WP4 Iter2 F13-2 (2B): Turn 1 crafts BOTH Tools (" + tools1.ToString("F2") + ") and Pots (" + pots1.ToString("F2") + ")");
+            TurnResolver.Invariants(w);
+        }
+    }
+
+    private static void Wp4Iter2F13KilnWoodFuelNonDoubleCountRegression()
+    {
+        var exec = new PhaseExecution(1);
+
+        WorldState BuildKilnWoodWorld(double localClay, double invWood)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Kilns = new KilnSettings();
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = 60;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 8000;
+            c0.AnimalFood = 1200;
+            c0.AquaticFood = 600;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = invWood;
+            c0.Inventory.Cloth = 0;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 40, LastUpdatedDays = w.Days });
+            w.Kilns = new Dictionary<int, KilnSite>
+            {
+                [c0.Tile] = new KilnSite { Camp = c0.Id, Tile = c0.Tile, Capacity = 20.0, LastUpdatedDays = w.Days }
+            };
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            s0.NeolithicTechnologies.Add(NeolithicTech.KilnFiring);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Stone[c0.Tile] = qty500;
+            if (localClay > 0) w.Resources.Clay[c0.Tile] = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(localClay / unit)));
+
+            int d2Tile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), d2Tile });
+            AddSurfaceResourceAndKnowledge(w, s0, d2Tile, MaterialId.Wood, 500, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // Case A (Probe 1C): Pass-1 KilnPots Wood fuel (2.0 from Inventory.Wood=2.0) must NOT be double-counted.
+        var wKiln = BuildKilnWoodWorld(localClay: 500, invWood: 2.0);
+        var prepKiln = TurnPlanner.Prepare(wKiln, new Dictionary<int, List<Order>>(), null, exec);
+        Check(prepKiln.ExpeditionPlans.TryGetValue(wKiln.Camps[0].Id, out var kilnPlan) && kilnPlan.Material == MaterialId.Wood && kilnPlan.Crew > 0,
+            "WP4 Iter2 F13-3 (1C): Kiln camp plans automatic Wood expedition");
+        double years = wKiln.Config.TurnDays / wKiln.Config.DaysPerYear;
+        var n = wKiln.Config.Neolithic;
+        double clothUnits = NeolithicProduction.Demand(wKiln, wKiln.Camps[0], CraftGood.Cloth, years, 60, false, false, Array.Empty<KnownMaterialSource>());
+        double potUnits = NeolithicProduction.PotDemand(wKiln, wKiln.Camps[0], years, 60);
+        double maxKilnPots = KilnEconomy.FiringDemand(wKiln, wKiln.Camps[0], years, potUnits, Array.Empty<KnownMaterialSource>(), planStaffing: true, extraWood: potUnits * wKiln.Config.Kilns.FuelPerPot);
+        double exactToolsWood = ((clothUnits + potUnits) / ToolCoverageBudget.OutputsPerTool) * n.WoodPerTool;
+        double exactShortfall1C = Math.Max(0, exactToolsWood + maxKilnPots * wKiln.Config.Kilns.FuelPerPot - 2.0);
+        Check(kilnPlan.PlannedDelivered <= exactShortfall1C + 1e-3,
+            "WP4 Iter2 F13-3 (1C): Wood PlannedDelivered (" + kilnPlan.PlannedDelivered.ToString("F4") + ") does NOT double-count Pass-1 KilnPots fuel (exact<=" + exactShortfall1C.ToString("F4") + ")");
+
+        // Case B: Zero local Clay must NOT inflate Wood shortfall with uncraftable KilnPots fuel.
+        var wNoClay = BuildKilnWoodWorld(localClay: 0, invWood: 0.0);
+        var prepNoClay = TurnPlanner.Prepare(wNoClay, new Dictionary<int, List<Order>>(), null, exec);
+        Check(prepNoClay.ExpeditionPlans.TryGetValue(wNoClay.Camps[0].Id, out var noClayPlan) && noClayPlan.Material == MaterialId.Wood && noClayPlan.Crew > 0,
+            "WP4 Iter2 F13-3 (zero-Clay): camp with zero local Clay plans automatic Wood expedition for Cloth tools");
+        double exactClothOnlyToolsWood = (clothUnits / ToolCoverageBudget.OutputsPerTool) * n.WoodPerTool;
+        Check(noClayPlan.PlannedDelivered <= exactClothOnlyToolsWood + 1e-3,
+            "WP4 Iter2 F13-3 (zero-Clay): zero-Clay camp adds ZERO uncraftable KilnPots Wood fuel (" + noClayPlan.PlannedDelivered.ToString("F4") + " <= " + exactClothOnlyToolsWood.ToString("F4") + ")");
+    }
+
+    private static void Wp4Iter2F12BoundedInSupplyScoutExcursionRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        // Probe 5D: Watercraft Shallows island — InSupply scout discovers Stone, hits bounded ScoutExcursionTurns cap, returns & Reintegrates (never orbits 25 turns).
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(6, 6);
+            c0.Population = 48;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 80;
+            c0.Inventory.Cloth = 200;
+            s0.Technologies[(int)Technology.Watercraft] = true;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+            foreach (int nb in w.Map.Neighbors(c0.Tile))
+            {
+                w.Tiles[nb].Environment = EnvironmentKind.Shallows;
+                w.Tiles[nb].WaterBody = WaterKind.Saltwater;
+                w.Tiles[nb].FreshwaterSource = FreshwaterSource.None;
+                w.Tiles[nb].Freshwater = 0;
+                w.Tiles[nb].ElevationLevel = 0;
+                w.Tiles[nb].CultivationCapital = 0;
+                w.Tiles[nb].CultivationOperator = -1;
+                for (int si = 0; si < 4; si++) { w.Tiles[nb].Seasons[si].MaxFreshwater = 0; w.Tiles[nb].Seasons[si].AccessibleFreshwater = 0; }
+            }
+            w.Resources = CreateTestResources(w);
+            int u = Math.Max(1, w.Resources.SurfaceUnit);
+            w.Resources.Wood[c0.Tile] = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / u)));
+            int stoneTile = w.Map.At(8, 6);
+            w.Resources.Stone[stoneTile] = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / u)));
+            w.MaterialIndex = null;
+            Ownership.Bind(w);
+
+            bool sawDispatch = false, sawReintegrate = false, sawPositiveExcursionSave = false;
+            int rejected = 0;
+            int maxSingleScoutExcursion = 0;
+            for (int turn = 0; turn < 14; turn++)
+            {
+                var ai = AiPlanning.Decide(w, exec);
+                var rec = resolver.Resolve(w, ai.Orders, ai.Traces);
+                rejected += rec.Events.Count(e => e != null && e.StartsWith("Rejected ", StringComparison.Ordinal));
+                if (rec.Orders != null && rec.Orders.Any(r => r != null && r.StartsWith("0:Reintegrate:", StringComparison.Ordinal) && r.EndsWith(":accepted", StringComparison.Ordinal)))
+                    sawReintegrate = true;
+                var scout = w.Hunters.FirstOrDefault(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None);
+                if (scout != null)
+                {
+                    sawDispatch = true;
+                    if (scout.ScoutExcursionTurns > maxSingleScoutExcursion) maxSingleScoutExcursion = scout.ScoutExcursionTurns;
+                    if (scout.ScoutExcursionTurns >= 2 && !sawPositiveExcursionSave)
+                    {
+                        var loaded = SaveCodec.Load(SaveCodec.Save(w));
+                        var loadedScout = loaded.Hunters.First(h => h.Id == scout.Id);
+                        Check(loadedScout.ScoutExcursionTurns == scout.ScoutExcursionTurns,
+                            "WP4 Iter2 F12-1: SaveCodec preserves Hunter.ScoutExcursionTurns (" + loadedScout.ScoutExcursionTurns + ")");
+                        sawPositiveExcursionSave = true;
+                    }
+                }
+                if (sawDispatch && sawReintegrate) break;
+            }
+            Check(rejected == 0, "WP4 Iter2 F12-1 (5D): Watercraft Shallows scout emitted zero rejected orders");
+            Check(sawDispatch && sawReintegrate && sawPositiveExcursionSave,
+                "WP4 Iter2 F12-1 (5D): Watercraft Shallows InSupply scout bounded excursion and Reintegrated (maxExcursion=" + maxSingleScoutExcursion + ")");
+
+            // Validate rejects negative ScoutExcursionTurns.
+            var wBad = SaveCodec.Load(SaveCodec.Save(w));
+            wBad.Hunters.Add(new Hunter { Id = wBad.NextId++, Player = 0, SocietyId = wBad.Societies[0].Id, SourceCamp = wBad.Camps[0].Id, Tile = wBad.Camps[0].Tile, Population = 2, ScoutObjective = ScoutObjective.MaterialSearch, ScoutExcursionTurns = -1 });
+            bool threwNeg = false;
+            try { ExpeditionEconomy.Validate(wBad); } catch (InvalidOperationException) { threwNeg = true; }
+            Check(threwNeg, "WP4 Iter2 F12-1: ExpeditionEconomy.Validate rejects negative ScoutExcursionTurns");
+        }
+
+        // Probe 10A: Flat-land Neolithic village with ProvisionSurplusFood in [0.5, 1.0)x — InSupply scout returns & Reintegrates cleanly instead of orbiting forever.
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(10, 8);
+            c0.Population = 32;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            double consPerTurn = w.Config.Consumption * w.Config.GenerationIntervals;
+            double reserveFloor = c0.Population * consPerTurn * w.Config.CampProvisionReserveTurns;
+            double targetSurplus = 4 * consPerTurn * 0.75; // strictly in [0.5, 1.0)x for scoutPop=4
+            c0.PlantFood = reserveFloor + targetSurplus;
+            c0.AnimalFood = 0;
+            c0.AquaticFood = 0;
+            c0.Inventory.Stone = 100;
+            c0.Inventory.Wood = 100;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Pots = 10;
+            c0.Inventory.Cloth = 200;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 15, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+            w.Resources = CreateTestResources(w);
+            int u = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort rich = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(600.0 / u)));
+            w.Resources.Stone[c0.Tile] = rich;
+            w.Resources.Wood[c0.Tile] = rich;
+            w.MaterialIndex = null;
+            Ownership.Bind(w);
+
+            bool sawDispatch = false, sawReintegrate = false;
+            int rejected = 0;
+            for (int turn = 0; turn < 12; turn++)
+            {
+                var ai = AiPlanning.Decide(w, exec);
+                var rec = resolver.Resolve(w, ai.Orders, ai.Traces);
+                rejected += rec.Events.Count(e => e != null && e.StartsWith("Rejected ", StringComparison.Ordinal));
+                if (w.Hunters.Any(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None)) sawDispatch = true;
+                if (rec.Orders != null && rec.Orders.Any(r => r != null && r.StartsWith("0:Reintegrate:", StringComparison.Ordinal) && r.EndsWith(":accepted", StringComparison.Ordinal)))
+                    sawReintegrate = true;
+                if (sawDispatch && sawReintegrate) break;
+            }
+            Check(rejected == 0, "WP4 Iter2 F12-1 (10A): flat-land [0.5,1.0) surplus scout emitted zero rejected orders");
+            Check(sawDispatch && sawReintegrate,
+                "WP4 Iter2 F12-1 (10A): flat-land InSupply scout returned and Reintegrated within bounded turns instead of infinite orbit");
+        }
+    }
+
+    private static void Wp4Iter2F12BoxedInCampZeroChurnRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildBoxedCamp(Action<WorldState, int> ringMutator, bool watercraft = false)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(6, 6);
+            c0.Population = 40;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 80;
+            s0.Technologies[(int)Technology.Watercraft] = watercraft;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            w.Resources = CreateTestResources(w);
+            w.MaterialIndex = null;
+            foreach (int nb in w.Map.Neighbors(c0.Tile))
+                ringMutator(w, nb);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // 5A: Peak ring (ElevationLevel == 10).
+        {
+            var w = BuildBoxedCamp((world, t) => { world.Tiles[t].ElevationLevel = 10; world.Tiles[t].Relief = Relief.Mountain; });
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 Iter2 F12-2 (5A): Peak-ring boxed-in camp emits zero scout dispatches");
+        }
+
+        // 5B: Ocean island.
+        {
+            var w = BuildBoxedCamp((world, t) =>
+            {
+                world.Tiles[t].Environment = EnvironmentKind.Ocean;
+                world.Tiles[t].WaterBody = WaterKind.Saltwater;
+                world.Tiles[t].FreshwaterSource = FreshwaterSource.None;
+                world.Tiles[t].Freshwater = 0;
+                world.Tiles[t].ElevationLevel = 0;
+                for (int si = 0; si < 4; si++) { world.Tiles[t].Seasons[si].MaxFreshwater = 0; world.Tiles[t].Seasons[si].AccessibleFreshwater = 0; }
+            });
+            var obs = new AgentObservationBuilder().Build(w, 0);
+            var dec = new HeuristicTribePolicy().Decide(obs, w.Camps[0].Mandate);
+            Check(!dec.Orders.Any(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch),
+                "WP4 Iter2 F12-2 (5B): Ocean-island boxed-in camp emits zero scout dispatches");
+        }
+
+        // 5C: Shallows ring without Watercraft — 6 turns zero dispatches, zero hunters, zero NextId churn.
+        {
+            var w = BuildBoxedCamp((world, t) =>
+            {
+                world.Tiles[t].Environment = EnvironmentKind.Shallows;
+                world.Tiles[t].WaterBody = WaterKind.Saltwater;
+                world.Tiles[t].FreshwaterSource = FreshwaterSource.None;
+                world.Tiles[t].Freshwater = 0;
+                world.Tiles[t].ElevationLevel = 0;
+                for (int si = 0; si < 4; si++) { world.Tiles[t].Seasons[si].MaxFreshwater = 0; world.Tiles[t].Seasons[si].AccessibleFreshwater = 0; }
+            }, watercraft: false);
+            int startNextId = w.NextId;
+            int totalDispatches = 0;
+            for (int turn = 0; turn < 6; turn++)
+            {
+                var ai = AiPlanning.Decide(w, exec);
+                if (ai.Orders.TryGetValue(0, out var p0Orders))
+                    totalDispatches += p0Orders.Count(o => o.Entity == w.Camps[0].Id && o.Kind == OrderKind.Dispatch);
+                resolver.Resolve(w, ai.Orders, ai.Traces);
+            }
+            Check(totalDispatches == 0 && w.Hunters.Count(h => h.Player == 0) == 0 && w.NextId == startNextId,
+                "WP4 Iter2 F12-2 (5C): Shallows-without-Watercraft boxed-in camp has zero dispatches and zero NextId churn across 6 turns");
+        }
+    }
+
+    private static void Wp4Iter2F12ReturningScoutWaitAndConcaveUWallRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        // Probe 3C: Returning scout already standing on relocating camp's planned destination waits (NoOp) instead of stepping away, then Reintegrates next turn.
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(6, 6);
+            c0.IsVillage = false;
+            c0.Population = 24;
+            c0.PlantFood = 500;
+            c0.AnimalFood = 0;
+            c0.AquaticFood = 0;
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            // Make camp tile barren and one adjacent tile lush so mobile camp deterministically chooses Move onto targetTile.
+            int targetTile = w.Map.At(7, 6);
+            foreach (int t in w.Map.Radius(c0.Tile, 2))
+            {
+                w.Tiles[t].Food = 2;
+                w.Tiles[t].PotentialFood = 4;
+                w.Tiles[t].Freshwater = 2;
+                for (int si = 0; si < 4; si++) { w.Tiles[t].Seasons[si].MaxFood = 2; w.Tiles[t].Seasons[si].MaxPotentialFood = 4; w.Tiles[t].Seasons[si].MaxFreshwater = 2; w.Tiles[t].Seasons[si].AccessibleFreshwater = 2; }
+            }
+            foreach (int t in w.Map.Radius(targetTile, 1))
+            {
+                if (t == c0.Tile) continue;
+                w.Tiles[t].Food = 260;
+                w.Tiles[t].PotentialFood = 520;
+                w.Tiles[t].Freshwater = 200;
+                for (int si = 0; si < 4; si++) { w.Tiles[t].Seasons[si].MaxFood = 260; w.Tiles[t].Seasons[si].MaxPotentialFood = 520; w.Tiles[t].Seasons[si].MaxFreshwater = 200; w.Tiles[t].Seasons[si].AccessibleFreshwater = 200; }
+            }
+            var obsProbe = new AgentObservationBuilder().Build(w, 0);
+            var decProbe = new HeuristicTribePolicy().Decide(obsProbe, c0.Mandate);
+            var campMove = decProbe.Orders.FirstOrDefault(o => o.Entity == c0.Id && o.Kind == OrderKind.Move && o.Destination >= 0);
+            Check(campMove != null, "WP4 Iter2 F12-3 (3C): mobile camp chooses to relocate to lush neighbor");
+            int plannedDest = campMove.Destination;
+
+            var returningScout = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = plannedDest,
+                Population = 3,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = plannedDest,
+                ScoutHomeReturn = true
+            };
+            w.Hunters.Add(returningScout);
+            Ownership.Bind(w);
+
+            var obs1 = new AgentObservationBuilder().Build(w, 0);
+            var dec1 = new HeuristicTribePolicy().Decide(obs1, c0.Mandate);
+            var cOrder1 = dec1.Orders.FirstOrDefault(o => o.Entity == c0.Id);
+            var sOrder1 = dec1.Orders.FirstOrDefault(o => o.Entity == returningScout.Id);
+            Check(cOrder1 != null && cOrder1.Kind == OrderKind.Move && cOrder1.Destination == plannedDest,
+                "WP4 Iter2 F12-3 (3C): camp still relocates onto plannedDest=" + plannedDest);
+            Check(sOrder1 != null && sOrder1.Kind == OrderKind.NoOp && sOrder1.HasScoutMetadata && sOrder1.ScoutHomeReturn && sOrder1.ScoutTargetTile == plannedDest,
+                "WP4 Iter2 F12-3 (3C): returning scout on relocating homeTile emits NoOp (waits) instead of stepping away");
+            resolver.Resolve(w, new Dictionary<int, List<Order>> { [0] = dec1.Orders }, new[] { dec1.Trace });
+            Check(c0.Tile == plannedDest && returningScout.Tile == plannedDest,
+                "WP4 Iter2 F12-3 (3C): camp arrives on scout's tile cleanly");
+
+            var obs2 = new AgentObservationBuilder().Build(w, 0);
+            var dec2 = new HeuristicTribePolicy().Decide(obs2, c0.Mandate);
+            var sOrder2 = dec2.Orders.FirstOrDefault(o => o.Entity == returningScout.Id);
+            Check(sOrder2 != null && sOrder2.Kind == OrderKind.Reintegrate,
+                "WP4 Iter2 F12-3 (3C): scout immediately Reintegrates on Turn 2");
+        }
+
+        // Probe 10B: Concave U-wall barrier with shortest known path > scoutMaxRange + 4 — returning scout exits pocket cleanly without oscillating and Reintegrates.
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(6, 8);
+            c0.IsVillage = true;
+            c0.Population = 30;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 1000;
+            c0.AquaticFood = 500;
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+
+            // Build U-shaped Elevation-10 mountain barrier: vertical spine x=9, y=5..11; top/bottom arms y=5 & y=11 for x=9..15.
+            for (int y = 5; y <= 11; y++)
+            {
+                int t = w.Map.At(9, y);
+                w.Tiles[t].ElevationLevel = 10;
+                w.Tiles[t].Relief = Relief.Mountain;
+            }
+            for (int x = 9; x <= 15; x++)
+            {
+                int top = w.Map.At(x, 5);
+                int bot = w.Map.At(x, 11);
+                w.Tiles[top].ElevationLevel = 10; w.Tiles[top].Relief = Relief.Mountain;
+                w.Tiles[bot].ElevationLevel = 10; w.Tiles[bot].Relief = Relief.Mountain;
+            }
+            // Explore entire map so known-graph path around x=16 is known.
+            ExploreTiles(w, s0, Enumerable.Range(0, w.Tiles.Length));
+
+            var scout = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = w.Map.At(10, 8),
+                Population = 3,
+                CarriedFood = 2000,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = c0.Tile,
+                ScoutHomeReturn = true
+            };
+            w.Hunters.Add(scout);
+            Ownership.Bind(w);
+
+            bool reintegrated = false;
+            int rejected = 0;
+            for (int turn = 0; turn < 18; turn++)
+            {
+                var ai = AiPlanning.Decide(w, exec);
+                var rec = resolver.Resolve(w, ai.Orders, ai.Traces);
+                rejected += rec.Events.Count(e => e != null && e.StartsWith("Rejected ", StringComparison.Ordinal));
+                if (!w.Hunters.Any(h => h.Id == scout.Id))
+                {
+                    reintegrated = true;
+                    break;
+                }
+            }
+            Check(rejected == 0, "WP4 Iter2 F12-4 (10B): concave U-wall return emitted zero rejected orders");
+            Check(reintegrated, "WP4 Iter2 F12-4 (10B): returning scout navigated around concave U-wall (>scoutMaxRange+4) and Reintegrated cleanly");
+        }
+    }
+
+    private static void Wp4Iter3F13Case2BSafetyAndFallbackRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildCase2BWorld(int pop, int fixedHousing, double cloth, double invStone, bool elderKernelSplit, bool unlockPottery, bool addClayD4, int clayDist = 2)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.ElderKernelSplit = elderKernelSplit;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = pop;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 800;
+            c0.AquaticFood = 400;
+            c0.Inventory.Stone = invStone;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = cloth;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            if (fixedHousing > 0)
+                w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = fixedHousing, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            if (unlockPottery) s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = 1500;
+                w.Tiles[t].PotentialFood = 3000;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = 1500;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = 3000;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+            }
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Wood[c0.Tile] = qty500;
+            int maxExplore = addClayD4 ? Math.Max(2, clayDist) : 2;
+            var explored = new List<int> { c0.Tile };
+            for (int dx = 1; dx <= maxExplore; dx++) explored.Add(w.Map.At(5 + dx, 8));
+            ExploreTiles(w, s0, explored);
+            AddSurfaceResourceAndKnowledge(w, s0, w.Map.At(7, 8), MaterialId.Stone, 500, 3);
+            if (addClayD4)
+                AddSurfaceResourceAndKnowledge(w, s0, w.Map.At(5 + clayDist, 8), MaterialId.Clay, 500, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // 1A: Default-config Pass-2 fallback to savedBest (discovering d=4 Clay must NEVER discard valid d=2 Stone).
+        {
+            var wNoClay = BuildCase2BWorld(pop: 36, fixedHousing: 7, cloth: 240, invStone: 0.0, elderKernelSplit: true, unlockPottery: true, addClayD4: false);
+            var prepNoClay = TurnPlanner.Prepare(wNoClay, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepNoClay.ExpeditionPlans.TryGetValue(wNoClay.Camps[0].Id, out var basePlan) && basePlan.Material == MaterialId.Stone && basePlan.Crew > 0,
+                "WP4 Iter3 F13-1 (1A baseline): without d=4 Clay, default-config camp commits d=2 Stone expedition");
+
+            var wWithClay = BuildCase2BWorld(pop: 36, fixedHousing: 7, cloth: 240, invStone: 0.0, elderKernelSplit: true, unlockPottery: true, addClayD4: true, clayDist: 4);
+            var prepWithClay = TurnPlanner.Prepare(wWithClay, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepWithClay.ExpeditionPlans.TryGetValue(wWithClay.Camps[0].Id, out var planWithClay) && planWithClay.Crew > 0 && planWithClay.PlannedDelivered > 0,
+                "WP4 Iter3 F13-1 (1A fallback): discovering d=4 Clay NEVER discards valid savedBest expedition (got " + (planWithClay != null ? planWithClay.Material + " crew=" + planWithClay.Crew : "null") + ")");
+            var rec = resolver.Resolve(wWithClay, prepWithClay);
+            var rep = rec.ExpeditionReports.FirstOrDefault(r => r.Camp == wWithClay.Camps[0].Id);
+            Check(rep != null && rep.Status == "Completed" && rep.Delivered > 0,
+                "WP4 Iter3 F13-1 (1A fallback): retained/fallback expedition completes cleanly with positive delivery");
+            TurnResolver.Invariants(wWithClay);
+
+            // Tight-food Pass-2 fallback check: d=4 Clay incurs higher ProvisionFood than d=2 Stone; even when d=4 Clay cannot pass Pass 2, fallback recovers d=2 Stone instead of returning null.
+            var wTightNoClay = BuildCase2BWorld(pop: 36, fixedHousing: 7, cloth: 240, invStone: 0.0, elderKernelSplit: true, unlockPottery: true, addClayD4: false);
+            wTightNoClay.Camps[0].PlantFood = 2600;
+            wTightNoClay.Camps[0].AnimalFood = 0;
+            wTightNoClay.Camps[0].AquaticFood = 0;
+            var prepTightBase = TurnPlanner.Prepare(wTightNoClay, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepTightBase.ExpeditionPlans.TryGetValue(wTightNoClay.Camps[0].Id, out var tightBase) && tightBase.Material == MaterialId.Stone && tightBase.Crew > 0,
+                "WP4 Iter3 F13-1 (1A tight-food baseline): tight-food camp without d=4 Clay commits d=2 Stone");
+
+            var wTight = BuildCase2BWorld(pop: 36, fixedHousing: 7, cloth: 240, invStone: 0.0, elderKernelSplit: true, unlockPottery: true, addClayD4: true, clayDist: 4);
+            wTight.Camps[0].PlantFood = 2600;
+            wTight.Camps[0].AnimalFood = 0;
+            wTight.Camps[0].AquaticFood = 0;
+            var prepTight = TurnPlanner.Prepare(wTight, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prepTight.ExpeditionPlans.TryGetValue(wTight.Camps[0].Id, out var tightPlan) && tightPlan.Crew > 0 && tightPlan.PlannedDelivered > 0,
+                "WP4 Iter3 F13-1 (1A tight-food fallback): camp still commits valid expedition instead of discarding savedBest");
+            TurnResolver.Invariants(wTight);
+        }
+
+        // 1B: ElderKernelSplit == false with 0% Cloth must NEVER let Case 2B preempt clothing Stone expedition.
+        {
+            var w = BuildCase2BWorld(pop: 40, fixedHousing: 9, cloth: 0, invStone: 0, elderKernelSplit: false, unlockPottery: true, addClayD4: true, clayDist: 2);
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var plan) && plan.Material == MaterialId.Stone && plan.Crew > 0,
+                "WP4 Iter3 F13-1 (1B ElderKernelSplit=false): 0%-clothing camp chooses Stone, never preempted by Case 2B Clay (got " + (plan != null ? plan.Material.ToString() : "null") + ")");
+            resolver.Resolve(w, prep);
+            Check(w.Camps[0].ClothPerCapita > 0.5,
+                "WP4 Iter3 F13-1 (1B ElderKernelSplit=false): camp crafts clothing cleanly instead of resolving 0.0000 (ClothPerCapita=" + w.Camps[0].ClothPerCapita.ToString("F3") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 1C: TargetPots == 0 (natural storage already covers reserve) must NEVER trigger Case 2B or leak Housing into Clay bootReqs.
+        {
+            var w = BuildCase2BWorld(pop: 40, fixedHousing: 9, cloth: 240, invStone: 0, elderKernelSplit: true, unlockPottery: false, addClayD4: true, clayDist: 2);
+            w.Config.GrowthReserveYears = 1.0;
+            double rawTarget = NeolithicProduction.TargetPots(w, w.Camps[0], w.Config.TurnDays / w.Config.DaysPerYear, w.Camps[0].Population);
+            Check(rawTarget <= 1e-9, "WP4 Iter3 F13-1 (1C): fixture has TargetPots == 0 (got " + rawTarget.ToString("F4") + ")");
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var plan) && plan.Material == MaterialId.Stone && plan.Crew > 0,
+                "WP4 Iter3 F13-1 (1C TargetPots==0): Case 2B never triggers when TargetPots == 0; camp fetches Stone for Housing (got " + (plan != null ? plan.Material.ToString() : "null") + ")");
+            resolver.Resolve(w, prep);
+            Check(w.Camps[0].Inventory.Clay <= 1e-9,
+                "WP4 Iter3 F13-1 (1C TargetPots==0): zero raw Clay banked when TargetPots == 0");
+            TurnResolver.Invariants(w);
+        }
+    }
+
+    private static void Wp4Iter3F13Case2AResidualStoneDeadlockRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildResidualWorld(double invStone, double handTools, bool uneconomicClay = false)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = 40;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 800;
+            c0.AquaticFood = 400;
+            c0.Inventory.Stone = invStone;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = 400;
+            c0.Inventory.HandTools = handTools;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 25, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = 1200;
+                w.Tiles[t].PotentialFood = 2400;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = 1200;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = 2400;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+            }
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Wood[c0.Tile] = qty500;
+            int stoneTile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), stoneTile });
+            AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500, 3);
+            if (!uneconomicClay)
+            {
+                AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Clay, 500, 3);
+            }
+            else
+            {
+                // Place Clay at d=4 across steep ruggedness so routeYield < 0.15 * localClayRate while d=2 flat Stone stays economic.
+                w.Config.Expeditions.RuggednessTravelScale = 40.0;
+                w.Config.Expeditions.TravelDaysPerHex = 8.0;
+                var clayPath = new[] { w.Map.At(4, 8), w.Map.At(3, 8), w.Map.At(2, 8), w.Map.At(1, 8) };
+                w.Tiles[clayPath[0]].Elevation = 0.92f;
+                w.Tiles[clayPath[1]].Elevation = 0.52f;
+                w.Tiles[clayPath[2]].Elevation = 0.94f;
+                w.Tiles[clayPath[3]].Elevation = 0.52f;
+                ExploreTiles(w, s0, clayPath);
+                AddSurfaceResourceAndKnowledge(w, s0, w.Map.At(1, 8), MaterialId.Clay, 500, 3);
+            }
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // 2A: Residual Inventory.Stone = 0.5 resolves cleanly (Turn 0 Stone -> Turn 1 Clay -> crafts Tools + Pots).
+        {
+            var w = BuildResidualWorld(invStone: 0.5, handTools: 0.0);
+            var c0 = w.Camps[0];
+            var prep0 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep0.ExpeditionPlans.TryGetValue(c0.Id, out var plan0) && plan0.Material == MaterialId.Stone && plan0.Crew > 0,
+                "WP4 Iter3 F13-2 (2A invStone=0.5): Turn 0 bootstraps exact remaining Stone (got " + (plan0 != null ? plan0.Material.ToString() : "null") + ")");
+            double potDem0 = NeolithicProduction.PotDemand(w, c0, w.Config.TurnDays / w.Config.DaysPerYear, c0.Population);
+            double exactRemStone = Math.Max(0, (potDem0 / ToolCoverageBudget.OutputsPerTool) * w.Config.Neolithic.StonePerTool - 0.5);
+            double maxGross0 = exactRemStone / Math.Max(1e-6, 1.0 - plan0.LossRate);
+            Check(plan0.RequestedGross <= maxGross0 + 1e-4,
+                "WP4 Iter3 F13-2 (2A invStone=0.5): Turn 0 Stone subtracts existing 0.5 Stone cleanly (" + plan0.RequestedGross.ToString("F2") + " <= " + maxGross0.ToString("F2") + ")");
+            resolver.Resolve(w, prep0);
+            Check(c0.Inventory.Stone > 0.5, "WP4 Iter3 F13-2 (2A invStone=0.5): Turn 0 banks delivered Stone");
+
+            var prep1 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep1.ExpeditionPlans.TryGetValue(c0.Id, out var plan1) && plan1.Material == MaterialId.Clay && plan1.Crew > 0,
+                "WP4 Iter3 F13-2 (2A invStone=0.5): Turn 1 fetches Clay");
+            var rec1 = resolver.Resolve(w, prep1);
+            double tools1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            double pots1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            Check(tools1 > 0 && pots1 > 0, "WP4 Iter3 F13-2 (2A invStone=0.5): Turn 1 crafts BOTH Tools (" + tools1.ToString("F2") + ") and Pots (" + pots1.ToString("F2") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 2B: Residual HandTools = 0.1 resolves cleanly (Turn 0 Stone -> Turn 1 Clay -> crafts Tools + Pots).
+        {
+            var w = BuildResidualWorld(invStone: 0.0, handTools: 0.1);
+            var c0 = w.Camps[0];
+            var prep0 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep0.ExpeditionPlans.TryGetValue(c0.Id, out var plan0) && plan0.Material == MaterialId.Stone && plan0.Crew > 0,
+                "WP4 Iter3 F13-2 (2B handTools=0.1): Turn 0 bootstraps remaining Stone (got " + (plan0 != null ? plan0.Material.ToString() : "null") + ")");
+            resolver.Resolve(w, prep0);
+
+            var prep1 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep1.ExpeditionPlans.TryGetValue(c0.Id, out var plan1) && plan1.Material == MaterialId.Clay && plan1.Crew > 0,
+                "WP4 Iter3 F13-2 (2B handTools=0.1): Turn 1 fetches Clay");
+            var rec1 = resolver.Resolve(w, prep1);
+            double tools1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            double pots1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            Check(tools1 > 0 && pots1 > 0, "WP4 Iter3 F13-2 (2B handTools=0.1): Turn 1 crafts BOTH Tools (" + tools1.ToString("F2") + ") and Pots (" + pots1.ToString("F2") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 2C: Uneconomic distant Clay (below 15% yield floor) must NOT trigger wasteful Stone bootstrap.
+        {
+            var w = BuildResidualWorld(invStone: 0.0, handTools: 0.0, uneconomicClay: true);
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var plan) || plan.Crew == 0,
+                "WP4 Iter3 F13-2 (2C complementary yield floor): uneconomic Clay (<15% yield floor) blocks wasteful Stone bootstrap");
+        }
+    }
+
+    private static void Wp4Iter3F13OptimizeCrewPlanConvexityAndBimodalRegression()
+    {
+        var exec = new PhaseExecution(1);
+
+        ExpeditionPlan RunAtCap(int pop, int capPercent, double baseHaul, double extraProv, double plantFood)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings
+            {
+                BaseHaulPerWorkerYear = baseHaul,
+                ExtraProvisionFoodPerWorkerYear = extraProv
+            };
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = pop;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = plantFood;
+            c0.AnimalFood = 200;
+            c0.AquaticFood = 100;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = 0;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 100;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = capPercent };
+            float tileFoodAmt = pop > 100 ? 10000f : 800f;
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = tileFoodAmt;
+                w.Tiles[t].PotentialFood = tileFoodAmt * 2;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = tileFoodAmt;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = tileFoodAmt * 2;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+            }
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            double localMatQty = pop > 100 ? 8000.0 : 500.0;
+            ushort qtyLocal = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(localMatQty / unit)));
+            w.Resources.Wood[c0.Tile] = qtyLocal;
+            w.Resources.Clay[c0.Tile] = qtyLocal;
+            int stoneTile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), stoneTile });
+            AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, pop > 100 ? 8000 : 2000, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            return prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) ? plan : null;
+        }
+
+        // 3A: Challenger #2 Defect 4 bimodal OperatingReserve boundary (cap = 6 vs cap = 7..12 must never drop from crew=4 to crew=2).
+        var p6 = RunAtCap(pop: 80, capPercent: 6, baseHaul: 0.5, extraProv: 2.0, plantFood: 10240);
+        Check(p6 != null && p6.Crew > 0, "WP4 Iter3 F13-3 (3A): cap=6 commits profitable Stone expedition");
+        int[] widerCaps = new[] { 7, 8, 10, 12 };
+        for (int i = 0; i < widerCaps.Length; i++)
+        {
+            var pw = RunAtCap(pop: 80, capPercent: widerCaps[i], baseHaul: 0.5, extraProv: 2.0, plantFood: 10240);
+            Check(pw != null && pw.Crew >= p6.Crew && pw.PlannedDelivered >= p6.PlannedDelivered - 1e-9,
+                "WP4 Iter3 F13-3 (3A): widening MaxCrewPercent from 6 to " + widerCaps[i] + " never regresses to inferior local peak (cap6 crew=" + p6.Crew + " del=" + p6.PlannedDelivered.ToString("F2") + ", cap" + widerCaps[i] + " crew=" + (pw != null ? pw.Crew : 0) + " del=" + (pw != null ? pw.PlannedDelivered.ToString("F2") : "0") + ")");
+        }
+
+        // 3B: Large mature-empire crew > 32 kink-partition search (pop=1000, baseHaul=0.5 above 15% floor, cap=10 vs cap=20).
+        var pLarge10 = RunAtCap(pop: 1000, capPercent: 10, baseHaul: 0.5, extraProv: 0.5, plantFood: 220000);
+        var pLarge20 = RunAtCap(pop: 1000, capPercent: 20, baseHaul: 0.5, extraProv: 0.5, plantFood: 220000);
+        Check(pLarge10 != null && pLarge10.Crew > 32 && pLarge20 != null && pLarge20.Crew >= pLarge10.Crew && pLarge20.PlannedDelivered >= pLarge10.PlannedDelivered - 1e-9,
+            "WP4 Iter3 F13-3 (3B large crew > 32): kink-partitioned OptimizeCrewPlan scales cleanly without regression (cap10 crew=" + (pLarge10 != null ? pLarge10.Crew : 0) + ", cap20 crew=" + (pLarge20 != null ? pLarge20.Crew : 0) + ")");
+    }
+
+    private static void Wp4Iter3F13StonePartialLocalConstructionCapRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var w = SmallFixture(true);
+        w.Config.FissionEnabled = false;
+        w.Config.TradeEnabled = false;
+        w.Config.ImmigrationEnabled = false;
+        w.Config.Expeditions = new ExpeditionSettings();
+        var s0 = w.Societies[0];
+        var c0 = w.Camps[0];
+        c0.Tile = w.Map.At(5, 8);
+        c0.Population = 40; // Housing demand = 10 units (20 Construction), but only 5 local Wood!
+        c0.IsVillage = true;
+        c0.EconomyAutomationTurns = -1;
+        c0.PlantFood = 5000;
+        c0.AnimalFood = 800;
+        c0.AquaticFood = 400;
+        c0.Inventory.Stone = 0;
+        c0.Inventory.Clay = 0;
+        c0.Inventory.Wood = 5.0; // finite local Wood = 5.0 -> at most 2.5 Housing units craftable!
+        c0.Inventory.Cloth = 400;
+        c0.Inventory.HandTools = 0;
+        c0.Inventory.Tools = 0;
+        c0.Inventory.Pots = 100;
+        s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+        c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+        MakeSustainableVillageFood(w, c0, cultivate: false);
+        foreach (int t in w.Map.Radius(c0.Tile, 1))
+        {
+            w.Tiles[t].Food = 1200;
+            w.Tiles[t].PotentialFood = 2400;
+            for (int si = 0; si < 4; si++)
+            {
+                w.Tiles[t].Seasons[si].MaxFood = 1200;
+                w.Tiles[t].Seasons[si].MaxPotentialFood = 2400;
+                w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+            }
+        }
+        w.Resources = CreateTestResources(w);
+        int stoneTile = w.Map.At(7, 8);
+        ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), stoneTile });
+        AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500, 3);
+        w.MaterialIndex = null;
+        MaterialAccessIndex.For(w).RefreshKnowledge(w);
+        Ownership.Bind(w);
+
+        var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+        Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Stone && plan.Crew > 0,
+            "WP4 Iter3 F13-4: camp with finite 5.0 local Wood plans automatic Stone expedition for craftable Housing");
+        var n = w.Config.Neolithic;
+        double constPerHousing = n.HousingMaterialUnitsPerHousing;
+        double toolWoodPerHousing = (1.0 / ToolCoverageBudget.OutputsPerTool) * n.WoodPerTool;
+        double maxCraftableHousing = 5.0 / (constPerHousing + toolWoodPerHousing);
+        double maxStoneShortfall = (maxCraftableHousing / ToolCoverageBudget.OutputsPerTool) * n.StonePerTool;
+        double maxGross = maxStoneShortfall / Math.Max(1e-6, 1.0 - plan.LossRate);
+        Check(plan.PlannedDelivered <= maxStoneShortfall + 1e-4 && plan.RequestedGross <= maxGross + 1e-4,
+            "WP4 Iter3 F13-4: Stone shortfall strictly capped by finite local Construction pool (" + plan.PlannedDelivered.ToString("F4") + " <= " + maxStoneShortfall.ToString("F4") + ", not uncapped 10-Housing over-haul)");
+    }
+
+    private static void Wp4Iter3F12OuterRingScoutingTransitAndZeroChurnRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        void RunOuterRingProbe(bool withPottery, int clayDist)
+        {
+            var cfg = new SimulationConfig
+            {
+                Width = 24,
+                Height = 20,
+                Players = 2,
+                StartSeparation = 6,
+                TurnDays = 365.0 * 10.0,
+                FissionEnabled = false,
+                TradeEnabled = false,
+                ImmigrationEnabled = false,
+                Expeditions = new ExpeditionSettings()
+            };
+            var w = new WorldState
+            {
+                Seed = 11,
+                Config = cfg,
+                PlayerCount = 2,
+                NextId = 100,
+                Generation = new GenerationReport { GeneratorVersion = WorldState.GeneratorVersion },
+                Tiles = new Tile[cfg.Width * cfg.Height]
+            };
+            for (int i = 0; i < w.Tiles.Length; i++)
+            {
+                var t = new Tile
+                {
+                    Id = i,
+                    Environment = EnvironmentKind.Grassland,
+                    NaturalVegetationPotential = VegetationTier.Medium,
+                    CurrentVegetation = VegetationTier.Medium,
+                    Elevation = 0.52f,
+                    ElevationLevel = 2,
+                    Relief = Relief.Lowland,
+                    WaterBody = WaterKind.None,
+                    FreshwaterSource = FreshwaterSource.River,
+                    Food = 400,
+                    PotentialFood = 800,
+                    Freshwater = 200,
+                    LandCondition = 1,
+                    AquaticCondition = 1
+                };
+                for (int si = 0; si < 4; si++)
+                {
+                    t.Seasons[si] = new SeasonData
+                    {
+                        Temperature = 16,
+                        Rain = 0.4f,
+                        Moisture = 0.5f,
+                        RegionalMoisture = 0.5f,
+                        AccessibleFreshwater = 200,
+                        MaxFood = 400,
+                        MaxPotentialFood = 800,
+                        MaxFreshwater = 200,
+                        FoodRecoveryPerDay = 0.12f,
+                        BiomassRecoveryPerDay = 0.12f,
+                        WaterRecoveryPerDay = 0.25f,
+                        Habitat = 0.8f
+                    };
+                }
+                w.Tiles[i] = t;
+            }
+            var s0 = new Society { Id = 1, Player = 0, Technology = Technology.Cultivation, Memory = new ContactMemory(cfg.Width) };
+            s0.Technologies[(int)Technology.Cultivation] = true;
+            s0.Progression.Era = Era.Neolithic;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+
+            var c0 = new Camp
+            {
+                Id = 10,
+                Player = 0,
+                SocietyId = 1,
+                Tile = w.Map.At(10, 10),
+                Population = 60,
+                IsVillage = true,
+                EconomyAutomationTurns = -1,
+                PlantFood = 5000,
+                AnimalFood = 1000,
+                AquaticFood = 500
+            };
+            c0.Inventory.Cloth = 240;
+            c0.Inventory.Pots = withPottery ? 12 : 0;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 18, LastUpdatedDays = w.Days });
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+
+            var s1 = new Society { Id = 2, Player = 1, Technology = Technology.Cultivation, Memory = new ContactMemory(cfg.Width) };
+            s1.Technologies[(int)Technology.Cultivation] = true;
+            s1.Progression.Era = Era.Neolithic;
+            var c1 = new Camp
+            {
+                Id = 11,
+                Player = 1,
+                SocietyId = 2,
+                Tile = w.Map.At(2, 2),
+                Population = 40,
+                IsVillage = true,
+                PlantFood = 5000,
+                AnimalFood = 1000,
+                AquaticFood = 500,
+                ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, AllowScouting = false }
+            };
+            w.Societies.Add(s0);
+            w.Societies.Add(s1);
+            w.Camps.Add(c0);
+            w.Camps.Add(c1);
+
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Stone[c0.Tile] = qty500;
+            w.Resources.Wood[c0.Tile] = qty500;
+            // Place outer-ring Clay across all tiles at exact distance clayDist so deterministic steering encounters real outer-ring Clay cleanly.
+            foreach (int t in w.Map.Radius(c0.Tile, clayDist))
+            {
+                if (w.Map.Distance(c0.Tile, t) == clayDist)
+                    w.Resources.Clay[t] = qty500;
+            }
+            // Pre-explore Radius(5) (mirrors mature village HinterlandMaxRadius) and survey Radius(3).
+            ExploreTiles(w, s0, w.Map.Radius(c0.Tile, 5));
+            s0.SurveyMemory = s0.SurveyMemory ?? new List<TileSurveySnapshot>();
+            foreach (int t in w.Map.Radius(c0.Tile, 3))
+                s0.SurveyMemory.Add(new TileSurveySnapshot { Tile = t, SurveyedDays = w.Days });
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+
+            int rejected = 0;
+            int turn1Reintegrates = 0;
+            int outwardMoves = 0;
+            bool discoveredClay = false;
+            bool sawReintegrateAfterOutward = false;
+            for (int turn = 0; turn < 10; turn++)
+            {
+                var preHunters = w.Hunters.Where(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None)
+                    .ToDictionary(h => h.Id, h => (h.Tile, h.ScoutExcursionTurns));
+                var ai = AiPlanning.Decide(w, exec);
+                if (ai.Orders.TryGetValue(0, out var p0Orders))
+                {
+                    foreach (var ord in p0Orders)
+                    {
+                        if (preHunters.TryGetValue(ord.Entity, out var pre))
+                        {
+                            if (ord.Kind == OrderKind.Reintegrate && pre.ScoutExcursionTurns == 0 && pre.Tile == c0.Tile)
+                                turn1Reintegrates++;
+                            if ((ord.Kind == OrderKind.Move || ord.Kind == OrderKind.Prospect) && ord.Destination >= 0 && ord.Destination != pre.Tile && !ord.ScoutHomeReturn)
+                                outwardMoves++;
+                            if (ord.Kind == OrderKind.Reintegrate && pre.ScoutExcursionTurns > 0)
+                                sawReintegrateAfterOutward = true;
+                        }
+                    }
+                }
+                var rec = resolver.Resolve(w, ai.Orders, ai.Traces);
+                rejected += rec.Events.Count(ev => ev != null && ev.StartsWith("Rejected ", StringComparison.Ordinal));
+                if (w.MaterialKnowledge.Any(k => k.Society == s0.Id && ExpeditionEconomy.ResolveMaterial(k) == MaterialId.Clay && w.Map.Distance(c0.Tile, k.Tile) == clayDist))
+                    discoveredClay = true;
+                if (discoveredClay && sawReintegrateAfterOutward && !w.Hunters.Any(h => h.SourceCamp == c0.Id && h.ScoutObjective != ScoutObjective.None))
+                    break;
+            }
+            string tag = "WP4 Iter3 F12-5 (pottery=" + withPottery + ", clayDist=" + clayDist + ")";
+            Check(rejected == 0, tag + ": zero rejected orders (rejected=" + rejected + ")");
+            Check(turn1Reintegrates == 0, tag + ": zero Turn-1 Dispatch<->Reintegrate churn (turn1Reintegrates=" + turn1Reintegrates + ")");
+            Check(outwardMoves > 0, tag + ": scout takes outward transit/prospect steps across surveyed Radius(3) (outwardMoves=" + outwardMoves + ")");
+            Check(discoveredClay, tag + ": scout reaches outer ring and discovers Clay at dist=" + clayDist);
+            Check(sawReintegrateAfterOutward, tag + ": scout returns home and Reintegrates cleanly after outward excursion");
+            TurnResolver.Invariants(w);
+        }
+
+        RunOuterRingProbe(withPottery: false, clayDist: 4);
+        RunOuterRingProbe(withPottery: true, clayDist: 5);
+    }
+
+    private static void Wp4Iter4F13Case2AResidualClayDeadlockRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildResidualClayWorld(double invClay, bool includeReachableClay)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = 40;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = 5000;
+            c0.AnimalFood = 800;
+            c0.AquaticFood = 400;
+            c0.Inventory.Stone = 0;
+            c0.Inventory.Clay = invClay;
+            c0.Inventory.Wood = 0;
+            c0.Inventory.Cloth = 400;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            c0.Inventory.Pots = 0;
+            w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = 25, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = 1200;
+                w.Tiles[t].PotentialFood = 2400;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = 1200;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = 2400;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+            }
+            w.Resources = CreateTestResources(w);
+            int unit = Math.Max(1, w.Resources.SurfaceUnit);
+            ushort qty500 = (ushort)Math.Min(ushort.MaxValue, Math.Max(1, (int)Math.Round(500.0 / unit)));
+            w.Resources.Wood[c0.Tile] = qty500;
+            int stoneTile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), stoneTile });
+            AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500, 3);
+            if (includeReachableClay)
+                AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Clay, 500, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // 1A: Residual Inventory.Clay = 0.5 and 0.1 with reachable Clay: Turn 0 fetches exact 1.0x Stone -> Turn 1 fetches Clay -> crafts Tools + Pots.
+        double[] residualClays = new[] { 0.5, 0.1 };
+        for (int i = 0; i < residualClays.Length; i++)
+        {
+            double invClay = residualClays[i];
+            string tag = "WP4 Iter4 F13-1 (Case2A invClay=" + invClay.ToString("F1") + ")";
+            var w = BuildResidualClayWorld(invClay, includeReachableClay: true);
+            var c0 = w.Camps[0];
+            var prep0 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep0.ExpeditionPlans.TryGetValue(c0.Id, out var plan0) && plan0.Material == MaterialId.Stone && plan0.Crew > 0,
+                tag + ": Turn 0 bootstraps Stone (got " + (plan0 != null ? plan0.Material.ToString() : "null") + ")");
+            double potDem0 = NeolithicProduction.PotDemand(w, c0, w.Config.TurnDays / w.Config.DaysPerYear, c0.Population);
+            double exactStone0 = (potDem0 / ToolCoverageBudget.OutputsPerTool) * w.Config.Neolithic.StonePerTool;
+            double maxGross0 = exactStone0 / Math.Max(1e-6, 1.0 - plan0.LossRate);
+            Check(plan0.RequestedGross <= maxGross0 + 1e-4,
+                tag + ": Turn 0 Stone respects exact 1.0x shortfall (" + plan0.RequestedGross.ToString("F2") + " <= " + maxGross0.ToString("F2") + ")");
+            resolver.Resolve(w, prep0);
+            Check(c0.Inventory.Stone > 0, tag + ": Turn 0 banks delivered Stone (invStone=" + c0.Inventory.Stone.ToString("F2") + ")");
+
+            var prep1 = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep1.ExpeditionPlans.TryGetValue(c0.Id, out var plan1) && plan1.Material == MaterialId.Clay && plan1.Crew > 0,
+                tag + ": Turn 1 fetches Clay (got " + (plan1 != null ? plan1.Material.ToString() : "null") + ")");
+            var rec1 = resolver.Resolve(w, prep1);
+            double tools1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Tools || p.Good == CraftGood.HandTools)).Sum(p => p.Output);
+            double pots1 = rec1.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            Check(tools1 > 0 && pots1 > 0, tag + ": Turn 1 crafts BOTH Tools (" + tools1.ToString("F2") + ") and Pots (" + pots1.ToString("F2") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 1B: Same residual Inventory.Clay WITHOUT reachable Clay must NOT wastefully bootstrap Stone.
+        for (int i = 0; i < residualClays.Length; i++)
+        {
+            double invClay = residualClays[i];
+            var w = BuildResidualClayWorld(invClay, includeReachableClay: false);
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(!prep.ExpeditionPlans.TryGetValue(w.Camps[0].Id, out var plan) || plan.Crew == 0,
+                "WP4 Iter4 F13-1 (Case2A invClay=" + invClay.ToString("F1") + " no reachable Clay): zero wasted Stone bootstrap");
+        }
+    }
+
+    private static void Wp4Iter4F13SharedConstructionPoolNoDoubleSpendRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildSharedPoolWorld(int pop, double plantFood, double animalFood, double aquaticFood, float tileFood,
+            double invStone, double localWood, int cultivatedFields, double fieldCapital)
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = false;
+            w.Config.ImmigrationEnabled = false;
+            w.Config.Expeditions = new ExpeditionSettings();
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = pop;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = plantFood;
+            c0.AnimalFood = animalFood;
+            c0.AquaticFood = aquaticFood;
+            c0.Inventory.Stone = invStone;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = localWood;
+            c0.Inventory.Cloth = pop * 3;
+            c0.Inventory.Pots = pop * 3;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Carpentry);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            int fieldsPlaced = 0;
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = tileFood;
+                w.Tiles[t].PotentialFood = tileFood * 2;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = tileFood;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = tileFood * 2;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+                if (fieldsPlaced < cultivatedFields)
+                {
+                    w.Tiles[t].CultivationCapital = fieldCapital;
+                    w.Tiles[t].CultivationOperator = c0.Id;
+                    fieldsPlaced++;
+                }
+            }
+            w.Resources = CreateTestResources(w);
+            int stoneTile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), stoneTile });
+            AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // 5A-iii: pop=40, localWood=5.0, localClay=0, Housing + FarmTools, Stone@d=2 -> PlannedDelivered <= 1.0000, leftover Stone <= 1e-6.
+        {
+            var w = BuildSharedPoolWorld(pop: 40, plantFood: 5000, animalFood: 800, aquaticFood: 400, tileFood: 1200f,
+                invStone: 0.0, localWood: 5.0, cultivatedFields: 2, fieldCapital: 0.8);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Stone && plan.Crew > 0,
+                "WP4 Iter4 F13-2 (5A-iii): plans Stone expedition for craftable Housing");
+            Check(plan.PlannedDelivered <= 1.0000 + 1e-6,
+                "WP4 Iter4 F13-2 (5A-iii): PlannedDelivered capped at 1.0000 Stone without double-spending localWood (" + plan.PlannedDelivered.ToString("F4") + ")");
+            resolver.Resolve(w, prep);
+            Check(c0.Inventory.Stone <= 1e-6,
+                "WP4 Iter4 F13-2 (5A-iii): zero stranded Stone after resolution (invStone=" + c0.Inventory.Stone.ToString("F6") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 5A-iv: pop=250, localWood=75.0, localClay=0, Housing + FarmTools, Stone@d=2 -> Crew == 1, PlannedDelivered <= 15.0000, leftover Stone <= 1e-6.
+        {
+            var w = BuildSharedPoolWorld(pop: 250, plantFood: 40000, animalFood: 4000, aquaticFood: 2000, tileFood: 6000f,
+                invStone: 0.0, localWood: 75.0, cultivatedFields: 6, fieldCapital: 1.0);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Stone,
+                "WP4 Iter4 F13-2 (5A-iv): plans Stone expedition");
+            Check(plan.Crew == 1 && plan.PlannedDelivered <= 15.0000 + 1e-6,
+                "WP4 Iter4 F13-2 (5A-iv): single crew (Crew=" + plan.Crew + ") and PlannedDelivered <= 15.0000 (" + plan.PlannedDelivered.ToString("F4") + ")");
+            resolver.Resolve(w, prep);
+            Check(c0.Inventory.Stone <= 1e-6,
+                "WP4 Iter4 F13-2 (5A-iv): zero stranded Stone after resolution (invStone=" + c0.Inventory.Stone.ToString("F6") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 5A-v: pop=40, invStone=1.0, localWood=6.0, localClay=0, Housing + FarmTools, Stone@d=2 -> PlannedDelivered <= 0.2000 (or skipped if unprofitable), zero 7x over-haul.
+        {
+            var w = BuildSharedPoolWorld(pop: 40, plantFood: 5000, animalFood: 800, aquaticFood: 400, tileFood: 1200f,
+                invStone: 1.0, localWood: 6.0, cultivatedFields: 2, fieldCapital: 0.8);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            bool hasPlan = prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Crew > 0;
+            Check(!hasPlan || plan.PlannedDelivered <= 0.2000 + 1e-6,
+                "WP4 Iter4 F13-2 (5A-v): Pass-1 grantedConst1 debited cleanly so PlannedDelivered <= 0.2000 or skipped (hasPlan=" + hasPlan + ", del=" + (hasPlan ? plan.PlannedDelivered.ToString("F4") : "0") + ")");
+            resolver.Resolve(w, prep);
+            Check(c0.Inventory.Stone <= 1e-6,
+                "WP4 Iter4 F13-2 (5A-v): zero stranded Stone after resolution (invStone=" + c0.Inventory.Stone.ToString("F6") + ")");
+            TurnResolver.Invariants(w);
+        }
+    }
+
+    private static void Wp4Iter5F13ClayWoodDisplacementNoOverhaulRegression()
+    {
+        var exec = new PhaseExecution(1);
+        var resolver = new TurnResolver(exec);
+
+        WorldState BuildClayDisplacementWorld(int pop, double plantFood, double animalFood, double aquaticFood, float tileFood,
+            double invStone, double invWood, double cloth, double fixedHousing, int cultivatedFields, double clayStock)
+        {
+            var w = SmallFixture(true);
+            var s0 = w.Societies[0];
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(5, 8);
+            c0.Population = pop;
+            c0.IsVillage = true;
+            c0.EconomyAutomationTurns = -1;
+            c0.PlantFood = plantFood;
+            c0.AnimalFood = animalFood;
+            c0.AquaticFood = aquaticFood;
+            c0.Inventory.Stone = invStone;
+            c0.Inventory.Clay = 0;
+            c0.Inventory.Wood = invWood;
+            c0.Inventory.Cloth = cloth;
+            c0.Inventory.Pots = 0;
+            c0.Inventory.HandTools = 0;
+            c0.Inventory.Tools = 0;
+            if (fixedHousing > 0)
+                w.FixedHousing.Add(new FixedHousingStock { CampId = c0.Id, Tile = c0.Tile, Units = fixedHousing, LastUpdatedDays = w.Days });
+            s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Carpentry);
+            s0.NeolithicTechnologies.Add(NeolithicTech.Construction);
+            c0.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            MakeSustainableVillageFood(w, c0, cultivate: false);
+            int fieldsPlaced = 0;
+            foreach (int t in w.Map.Radius(c0.Tile, 1))
+            {
+                w.Tiles[t].Food = tileFood;
+                w.Tiles[t].PotentialFood = tileFood * 2;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[t].Seasons[si].MaxFood = tileFood;
+                    w.Tiles[t].Seasons[si].MaxPotentialFood = tileFood * 2;
+                    w.Tiles[t].Seasons[si].FoodRecoveryPerDay = 0.25f;
+                    w.Tiles[t].Seasons[si].BiomassRecoveryPerDay = 0.25f;
+                }
+                if (fieldsPlaced < cultivatedFields)
+                {
+                    w.Tiles[t].CultivationCapital = 1.0;
+                    w.Tiles[t].CultivationOperator = c0.Id;
+                    fieldsPlaced++;
+                }
+            }
+            w.Resources = CreateTestResources(w);
+            int clayTile = w.Map.At(7, 8);
+            ExploreTiles(w, s0, new[] { c0.Tile, w.Map.At(6, 8), clayTile });
+            AddSurfaceResourceAndKnowledge(w, s0, clayTile, MaterialId.Clay, clayStock, 3);
+            w.MaterialIndex = null;
+            MaterialAccessIndex.For(w).RefreshKnowledge(w);
+            Ownership.Bind(w);
+            return w;
+        }
+
+        void RunCase(string tag, int pop, double plantFood, double animalFood, double aquaticFood, float tileFood,
+            double invStone, double invWood, double cloth, double fixedHousing, int cultivatedFields, double clayStock,
+            int expectedCrew, double maxPlannedDelivered)
+        {
+            var w = BuildClayDisplacementWorld(pop, plantFood, animalFood, aquaticFood, tileFood,
+                invStone, invWood, cloth, fixedHousing, cultivatedFields, clayStock);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Clay,
+                tag + ": plans Clay expedition");
+            Check(plan.Crew == expectedCrew,
+                tag + ": exact Crew == " + expectedCrew + " (got " + plan.Crew + ")");
+            Check(plan.PlannedDelivered <= maxPlannedDelivered + 1e-6,
+                tag + ": PlannedDelivered <= " + maxPlannedDelivered.ToString("F4") + " (got " + plan.PlannedDelivered.ToString("F4") + ")");
+            var rec = resolver.Resolve(w, prep);
+            double farmToolsOut = rec.Production.Where(p => p.Camp == c0.Id && p.Good == CraftGood.FarmTools).Sum(p => p.Output);
+            double totalCampClay = w.Camps.Where(x => x.Player == c0.Player).Sum(x => x.Inventory.Clay);
+            Check(totalCampClay <= 1e-6,
+                tag + ": zero stranded Clay after resolution (invClay=" + totalCampClay.ToString("F6") + ")");
+            Check(farmToolsOut > 0,
+                tag + ": FarmTools crafted cleanly from freed local Wood (farmTools=" + farmToolsOut.ToString("F4") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // 1F-ii: pop=40, localWood=5.0 -> Crew=1, PlannedDelivered <= 10.0000, 0 stranded Clay, FarmTools > 0.
+        RunCase("WP4 Iter5 F13 (1F-ii)", pop: 40, plantFood: 5000, animalFood: 800, aquaticFood: 400, tileFood: 1200f,
+            invStone: 100.0, invWood: 5.0, cloth: 120.0, fixedHousing: 0.0, cultivatedFields: 4, clayStock: 500.0,
+            expectedCrew: 1, maxPlannedDelivered: 10.0000);
+
+        // 1F-iii: pop=250, localWood=25.0 -> Crew=5, PlannedDelivered <= 62.5000, 0 stranded Clay, FarmTools > 0.
+        RunCase("WP4 Iter5 F13 (1F-iii)", pop: 250, plantFood: 40000, animalFood: 4000, aquaticFood: 2000, tileFood: 6000f,
+            invStone: 500.0, invWood: 25.0, cloth: 1000.0, fixedHousing: 0.0, cultivatedFields: 7, clayStock: 5000.0,
+            expectedCrew: 5, maxPlannedDelivered: 62.5000);
+
+        // 1F-iv: pop=250, localWood=40.0 -> Crew=5, PlannedDelivered <= 62.5000, 0 stranded Clay, FarmTools > 0.
+        RunCase("WP4 Iter5 F13 (1F-iv)", pop: 250, plantFood: 40000, animalFood: 4000, aquaticFood: 2000, tileFood: 6000f,
+            invStone: 500.0, invWood: 40.0, cloth: 1000.0, fixedHousing: 0.0, cultivatedFields: 7, clayStock: 5000.0,
+            expectedCrew: 5, maxPlannedDelivered: 62.5000);
+
+        // 1F-Variant3: pop=250, FixedHousing=60.0, localWood=10.0 -> Crew=1, PlannedDelivered <= 8.5000, 0 stranded Clay, FarmTools > 0.
+        RunCase("WP4 Iter5 F13 (1F-Variant3)", pop: 250, plantFood: 40000, animalFood: 4000, aquaticFood: 2000, tileFood: 6000f,
+            invStone: 500.0, invWood: 10.0, cloth: 1000.0, fixedHousing: 60.0, cultivatedFields: 7, clayStock: 5000.0,
+            expectedCrew: 1, maxPlannedDelivered: 8.5000);
+
+        // 1F-i sanity: pop=40, localWood=5.0, NO cultivated fields (Housing + Pots only) -> crafts Housing + Pots with 0 stranded Clay.
+        {
+            var w = BuildClayDisplacementWorld(pop: 40, plantFood: 5000, animalFood: 800, aquaticFood: 400, tileFood: 1200f,
+                invStone: 100.0, invWood: 5.0, cloth: 120.0, fixedHousing: 0.0, cultivatedFields: 0, clayStock: 500.0);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Clay && plan.Crew == 1,
+                "WP4 Iter5 F13 (1F-i): plans Clay expedition for Housing + Pots");
+            var rec = resolver.Resolve(w, prep);
+            double potsOut = rec.Production.Where(p => p.Camp == c0.Id && (p.Good == CraftGood.Pots || p.Good == CraftGood.KilnPots)).Sum(p => p.Output);
+            double totalCampClay = w.Camps.Where(x => x.Player == c0.Player).Sum(x => x.Inventory.Clay);
+            Check(potsOut > 0 && totalCampClay <= 1e-6,
+                "WP4 Iter5 F13 (1F-i): crafts Pots (" + potsOut.ToString("F4") + ") with zero stranded Clay (invClay=" + totalCampClay.ToString("F6") + ")");
+            TurnResolver.Invariants(w);
+        }
+
+        // Pass-1 Housing 100% satisfied (not in pcrBlockedOrdered) while FarmTools is Wood-starved:
+        // Clay still displaces Pass-1 Housing Construction Wood (8.50) to free Wood for FarmTools with 0 stranded Clay.
+        RunCase("WP4 Iter5 F13 (Pass1HousingFull)", pop: 250, plantFood: 40000, animalFood: 4000, aquaticFood: 2000, tileFood: 6000f,
+            invStone: 500.0, invWood: 12.0, cloth: 1000.0, fixedHousing: 60.0, cultivatedFields: 7, clayStock: 5000.0,
+            expectedCrew: 1, maxPlannedDelivered: 8.5000);
+
+        // Mature pop=2400 (crew > 32 kink loop): exercises AdvanceClaySliceKinks with Housing + FarmTools + Pots -> Crew=40 > 32, <= 600.0000 Clay, 0 stranded Clay.
+        {
+            var w = BuildClayDisplacementWorld(pop: 2400, plantFood: 400000, animalFood: 40000, aquaticFood: 20000, tileFood: 60000f,
+                invStone: 5000.0, invWood: 170.0, cloth: 10000.0, fixedHousing: 0.0, cultivatedFields: 7, clayStock: 20000.0);
+            var c0 = w.Camps[0];
+            var prep = TurnPlanner.Prepare(w, new Dictionary<int, List<Order>>(), null, exec);
+            Check(prep.ExpeditionPlans.TryGetValue(c0.Id, out var plan) && plan.Material == MaterialId.Clay && plan.Crew > 32,
+                "WP4 Iter5 F13 (Mature crew>32): plans Clay expedition with Crew > 32 (got " + (plan != null ? plan.Crew.ToString() : "null") + ")");
+            Check(plan.PlannedDelivered <= 600.0000 + 1e-6,
+                "WP4 Iter5 F13 (Mature crew>32): PlannedDelivered <= 600.0000 (got " + plan.PlannedDelivered.ToString("F4") + ")");
+            var rec = resolver.Resolve(w, prep);
+            double farmToolsOut = rec.Production.Where(p => p.Camp == c0.Id && p.Good == CraftGood.FarmTools).Sum(p => p.Output);
+            double totalCampClay = w.Camps.Where(x => x.Player == c0.Player).Sum(x => x.Inventory.Clay);
+            Check(totalCampClay <= 1e-6 && farmToolsOut > 0,
+                "WP4 Iter5 F13 (Mature crew>32): zero stranded Clay (" + totalCampClay.ToString("F6") + ") and FarmTools crafted (" + farmToolsOut.ToString("F4") + ")");
+            TurnResolver.Invariants(w);
+        }
+    }
+
     public static int Run()
     {
         checks = 0;
@@ -4254,6 +7055,31 @@ internal static class ExpeditionChecks
         RelocatingAutomatedMobileCampNoPhantomReservationRegression();
         // WP3 Iteration 3 audit regressions (Kiln expWood visibility)
         KilnSameTurnFiringAndConstructionFromDistantWoodRegression();
+        // WP4 (F12 + F13) checks & Controlled Scarcity Witness
+        ControlledScarcityWitnessEndToEnd();
+        ScoutDispatchCapAndSafetyGuards();
+        NativeAiScoutingAndAutoExpeditionZeroOmnisciencePairedHiddenMap();
+        AllFourActionableScoutCategoriesAndSafeReturnReintegrate();
+        AutomaticPerformExpeditionValuationGuardsAndSameTurnCrafting();
+        Wp4MultiTurnAiSaveLoadFourWorkerDeterminismAndDisabledBitIdentity();
+        // WP4 Iteration 2 audit regressions (F13-1..F13-3, F12-1..F12-4)
+        Wp4Iter2F13DualShortfallAndRejectionParadoxRegression();
+        Wp4Iter2F13DualMaterialDeadlockBootstrapRegression();
+        Wp4Iter2F13KilnWoodFuelNonDoubleCountRegression();
+        Wp4Iter2F12BoundedInSupplyScoutExcursionRegression();
+        Wp4Iter2F12BoxedInCampZeroChurnRegression();
+        Wp4Iter2F12ReturningScoutWaitAndConcaveUWallRegression();
+        // WP4 Iteration 3 audit regressions (Iter3-1..Iter3-5)
+        Wp4Iter3F13Case2BSafetyAndFallbackRegression();
+        Wp4Iter3F13Case2AResidualStoneDeadlockRegression();
+        Wp4Iter3F13OptimizeCrewPlanConvexityAndBimodalRegression();
+        Wp4Iter3F13StonePartialLocalConstructionCapRegression();
+        Wp4Iter3F12OuterRingScoutingTransitAndZeroChurnRegression();
+        // WP4 Iteration 4 audit regressions (Iter4-1..Iter4-2)
+        Wp4Iter4F13Case2AResidualClayDeadlockRegression();
+        Wp4Iter4F13SharedConstructionPoolNoDoubleSpendRegression();
+        // WP4 Iteration 5 audit regression (Iter5-1: Clay-for-Wood Construction displacement)
+        Wp4Iter5F13ClayWoodDisplacementNoOverhaulRegression();
         Console.WriteLine("PASS: " + checks + " expedition assertions");
         return checks;
     }

@@ -146,6 +146,15 @@ namespace Anthropocene.Simulation
                     Id = w.NextId++, SourceCamp = camp.Id, SocietyId = camp.SocietyId, Player = camp.Player,
                     Population = order.Population, Tile = camp.Tile
                 };
+                if (ExpeditionEconomy.Enabled(w) && order.HasScoutMetadata && order.ScoutObjective != ScoutObjective.None)
+                {
+                    hunter.ScoutObjective = Enum.IsDefined(typeof(ScoutObjective), order.ScoutObjective)
+                        ? order.ScoutObjective : ScoutObjective.None;
+                    hunter.ScoutTargetTile = order.ScoutTargetTile >= 0 && order.ScoutTargetTile < w.Tiles.Length
+                        ? order.ScoutTargetTile : -1;
+                    hunter.ScoutHomeReturn = order.ScoutHomeReturn;
+                    hunter.ScoutExcursionTurns = 0;
+                }
                 // The pre-v1.1 legacy model owns fractional growth at the camp and never reads hunter progress.
                 // Only physical demography partitions its gross-event and deficit ledgers across cohorts.
                 if (physicalDemography)
@@ -176,7 +185,7 @@ namespace Anthropocene.Simulation
             using (PhaseProfile.Scope("Movement"))
             {
                 Supply.ProvisionDepartures(w, locked, record, prepared.Placement);
-                Move(w, locked, herdMoves, prepared.Placement, prepared.AbandoningVillages,
+                Move(w, locked, establishedHunters, herdMoves, prepared.Placement, prepared.AbandoningVillages,
                     planning, record);
                 Supply.DepositReturns(w, record);
             }
@@ -422,7 +431,7 @@ namespace Anthropocene.Simulation
             }
         }
 
-        private static void Move(WorldState w, List<Order> orders, Dictionary<int, int> herds, CampPlacement placement,
+        private static void Move(WorldState w, List<Order> orders, HashSet<int> establishedHunters, Dictionary<int, int> herds, CampPlacement placement,
             IReadOnlyCollection<int> abandoningVillages, PlanningIndex planning, TurnRecord record)
         {
             foreach (int id in placement.Blocked.OrderBy(id => id))
@@ -479,6 +488,18 @@ namespace Anthropocene.Simulation
             foreach (var hunter in w.Hunters.OrderBy(h => h.Id))
             {
                 var order = orders.FirstOrDefault(o => o.Entity == hunter.Id);
+                if (ExpeditionEconomy.Enabled(w) && order != null && order.HasScoutMetadata && !hunter.EconomicTransitionRecall)
+                {
+                    hunter.ScoutObjective = Enum.IsDefined(typeof(ScoutObjective), order.ScoutObjective)
+                        ? order.ScoutObjective : ScoutObjective.None;
+                    hunter.ScoutTargetTile = order.ScoutTargetTile >= 0 && order.ScoutTargetTile < w.Tiles.Length
+                        ? order.ScoutTargetTile : -1;
+                    hunter.ScoutHomeReturn = order.ScoutHomeReturn;
+                }
+                if (ExpeditionEconomy.Enabled(w) && establishedHunters.Contains(hunter.Id) && hunter.ScoutObjective != ScoutObjective.None && !hunter.EconomicTransitionRecall)
+                {
+                    hunter.ScoutExcursionTurns++;
+                }
                 if (order != null && order.Destination >= 0)
                 {
                     if (hunter.EconomicTransitionRecall)

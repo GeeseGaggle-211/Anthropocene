@@ -142,6 +142,8 @@ namespace Anthropocene.Simulation
         public readonly ExpeditionSite[] ExpeditionSites;
         public readonly InformationNeed[] InformationNeeds;
         public readonly ExpeditionReport[] ExpeditionReports;
+        internal readonly double CampFoodReserveTurns, ProvisionSurplusFood;
+        internal readonly int EffectiveExpeditionRange, CampDeficitTurns;
         public readonly SubsistenceGrievance[] SubsistenceGrievances;
         public readonly double AnimalFabric, LightHousing, HerdingTools, FixedHousing, HousingMaterial;
         // Owner-only physical demography and welfare diagnostics from the last committed turn.
@@ -187,6 +189,11 @@ namespace Anthropocene.Simulation
             ExpeditionSites = ExpeditionEnabled ? ExpeditionEconomy.LegalSites(index.World, c, index) : Array.Empty<ExpeditionSite>();
             InformationNeeds = !forValidation && ExpeditionEnabled ? ExpeditionEconomy.ObserveInformationNeeds(index.World, c, index) : Array.Empty<InformationNeed>();
             ExpeditionReports = !forValidation && ExpeditionEnabled ? index.ExpeditionReports(c.Id).Select(r => r.Copy()).ToArray() : Array.Empty<ExpeditionReport>();
+            double campTurnNeed = Math.Max(1e-9, c.Population * index.World.Config.Consumption * index.World.Config.GenerationIntervals);
+            CampFoodReserveTurns = c.Population > 0 ? Math.Max(0, c.Food) / campTurnNeed : 0;
+            ProvisionSurplusFood = c.Population > 0 ? Math.Max(0, c.Food - campTurnNeed * index.World.Config.CampProvisionReserveTurns) : 0;
+            EffectiveExpeditionRange = ExpeditionEnabled ? ExpeditionEconomy.EffectiveRange(index.World, c) : 0;
+            CampDeficitTurns = c.DeficitTurns;
             SubsistenceGrievances = (c.SubsistenceGrievances ?? new List<SubsistenceGrievance>()).Select(g => g.Copy()).ToArray();
             AnimalFabric = c.Inventory.AnimalFabric; LightHousing = c.Inventory.LightHousingUnits; HerdingTools = c.Inventory.HerdingTools; HousingMaterial = c.Inventory.HousingMaterial;
             FixedHousing = forValidation ? 0 : NeolithicProduction.FixedHousingAt(index.World, c, index.World.Days);
