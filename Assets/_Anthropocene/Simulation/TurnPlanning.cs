@@ -421,7 +421,7 @@ namespace Anthropocene.Simulation
         {
             using var profile = PhaseProfile.Scope("Intent");
             var planningCamp = PlanningCampAt(camp, effectiveTile, trade, policies);
-            if (departing > 0)
+            if (departing > 0 && ExpeditionEconomy.Enabled(world))
             {
                 if (ReferenceEquals(planningCamp, camp)) planningCamp = camp.WithPrivateInventory();
                 planningCamp.Population = Math.Max(0, camp.Population - departing);

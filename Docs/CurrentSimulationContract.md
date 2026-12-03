@@ -1,5 +1,23 @@
 # Current simulation contract index
 
+## Hunter scouting, prospecting, and expeditions (#11)
+
+[HunterExpeditions.md](HunterExpeditions.md) defines spatial `Hunter` scouting
+and prospecting (`OrderKind.Prospect`, permanent Copper-ready `MaterialKnowledge`,
+physical-year decaying `SurveyMemory`, Pottery carry endurance) paired with
+analytical turn-horizon `Perform Expedition` extraction for discovered distant
+Stone, Clay, and Wood. Distant extraction uses ruggedness-weighted known-tile
+routes, escrowed post-meal food provisions, crew labor and water shifts, and a
+three-step material barrier with proportional finite-stock contention after
+local radius-one gathering. Experimental profiles (`CivicGovernanceOpeningConfig.json`,
+`AnnualLandFoodOpeningConfig.json`) enable optional `Expeditions` settings;
+general `OpeningConfig.json` and older saves leave it absent/disabled.
+Observation schema **32** adds owner-only `InformationNeeds`,
+`DiscoveredDistantSources`, `SurveyedTiles`, `ExpeditionPolicy`, legal
+`ExpeditionSites`, and `ExpeditionReports`. See
+[controlled and native validation](HunterExpeditionsPlaythroughs.md) and
+`ExpeditionChecks` (`--expeditions-only`).
+
 ## Livestock exchange and traction (#56)
 
 [LivestockTraction.md](LivestockTraction.md) defines conserved Close delivery of

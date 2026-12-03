@@ -105,6 +105,12 @@ namespace Anthropocene.Presentation
                     candidate = new Order(OrderKind.Fish, selected, tile, destination);
                 }
             }
+            else if (mode == "Prospect")
+            {
+                if (!observation.ExpeditionsEnabled) error = "Prospecting requires expeditions to be enabled.";
+                else if (!SelectedIsHunter) error = "Select a hunter group before prospecting.";
+                else candidate = new Order(OrderKind.Prospect, selected, destination: tile == SelectedTile ? -1 : tile);
+            }
             if (candidate != null) error = resolver.Validate(world, 0, candidate, new HashSet<int>(observation.Tiles.Keys));
             return candidate != null && error == null;
         }
@@ -116,13 +122,13 @@ namespace Anthropocene.Presentation
 
         private void DrawPlanningTile(Rect rect, int tile)
         {
-            bool active = mode == "Move" || mode == "Fish";
+            bool active = mode == "Move" || mode == "Fish" || mode == "Prospect";
             bool valid = active && IsValidTarget(tile);
             bool pointed = hovered == tile;
-            bool queued = planned.Values.Any(o => o.Destination == tile || o.Kind == OrderKind.Fish && o.Target == tile);
+            bool queued = planned.Values.Any(o => o.Destination == tile || o.Kind == OrderKind.Fish && o.Target == tile || o.Kind == OrderKind.Prospect && o.Destination < 0 && observation.Hunters.Any(h => h.Id == o.Entity && h.Tile == tile));
             if (valid)
             {
-                Color color = mode == "Move" ? MoveColor : FishColor;
+                Color color = mode == "Move" ? MoveColor : mode == "Fish" ? FishColor : ProspectColor;
                 color.a = pointed ? .30f : .13f;
                 Tint(new Rect(rect.x + 3, rect.y + 3, rect.width - 6, rect.height - 6), hex, color);
             }
@@ -157,10 +163,10 @@ namespace Anthropocene.Presentation
                 var path = PlanningPath.Find(observation.Map, origin, order.Destination, budget, Enter, n => hunter && observation.Tiles[n].Aquatic ? waterCost : 1);
                 DrawPath(path, area, Gold, 3);
             }
-            if (hovered >= 0 && (mode == "Move" || mode == "Fish") && TryTargetOrder(hovered, out var preview, out _))
+            if (hovered >= 0 && (mode == "Move" || mode == "Fish" || mode == "Prospect") && TryTargetOrder(hovered, out var preview, out _))
             {
                 var path = preview.Destination >= 0 ? PathTo(preview.Destination) : Array.Empty<int>();
-                DrawPath(path, area, mode == "Fish" ? FishColor : MoveColor, 5);
+                DrawPath(path, area, mode == "Fish" ? FishColor : mode == "Prospect" ? ProspectColor : MoveColor, 5);
             }
         }
 
@@ -216,6 +222,7 @@ namespace Anthropocene.Presentation
         {
             if (mode == "Move") return "MOVE MODE  ·  Green tiles are reachable this generation  ·  click to queue  ·  Esc cancels mode";
             if (mode == "Fish") return "FISH MODE  ·  Blue water is fishable from the group's final tile  ·  click to queue  ·  Esc cancels mode";
+            if (mode == "Prospect") return "PROSPECT MODE  ·  Amber tiles are reachable  ·  click tile (or self) to survey radius " + (world.Config.Expeditions?.ProspectRadius ?? 1) + " (replaces hunt/fish)  ·  Esc cancels";
             return "INSPECT MODE  ·  click a unit slot to select  ·  right-click a tile for movement";
         }
 
@@ -240,9 +247,14 @@ namespace Anthropocene.Presentation
 
         private void BeginMode(string next)
         {
-            if (next == "Fish" && !SelectedIsHunter)
+            if ((next == "Fish" || next == "Prospect") && !SelectedIsHunter)
             {
                 status = "Select a hunter group to use " + next.ToLowerInvariant() + ".";
+                return;
+            }
+            if (next == "Prospect" && !observation.ExpeditionsEnabled)
+            {
+                status = "Prospecting requires expeditions to be enabled.";
                 return;
             }
             mode = next;

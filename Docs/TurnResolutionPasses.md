@@ -55,8 +55,8 @@ coefficients. They do not create seasonal or annual world states.
 | Orders and movement | Locked orders, placements and the prepared world | Apply locked economy intents in entity-ID order; move trade food legs into escrow (pay on delivery) in agreement order; select at most one field-attracted eligible wild herd per agricultural village within the configured traversable-land detection path length and compute wild-herd intentions from the pre-movement view (the q-weighted score preserves the existing movement gate and flee branch); dispatch established people, provision, move and deposit returns once. Domestic herds follow their camp. An accepted village move reverts it to a camp, releases its old radius-one field ownership and fishery operators, and leaves fixed housing at the old site. A camp that departs cannot acquire fishery management during the departure turn. | Positions, connected supply, residents and assignments are fixed for resource resolution. |
 | Turn setup | Post-movement entities, fixed needs and starting ecology | Establish field ownership and a fixed operating/workforce plan, reconcile at most one maintaining operator per sparse fishery site, reproduce herds, hunt, and construct all camp, resident-fishing, hunter and herd claims for the whole horizon. A valid prior operator is retained while reachable and supplying positive work; otherwise the lowest eligible camp ID wins. A losing camp can still claim shared aquatic stock but receives no management credit and is not replanned. These are computational pass writes, not subturn timestamps. | Every claim, operator, aquatic overlay and average field/fishery efficacy is fixed before tile integration. |
 | Resource resolution | Start ecological stocks, fixed claims, four-profile forcing, aggregate field/fishery efficacy and duration | Integrate each active tile once for the horizon. Land claims debit opening `G` and `B`; aquatic passive, Hunter, and resident `FisheryHarvest` claims share one finite tile pool. Only after receipts are fixed does the tile recover for the next turn. Domestic herds claim eligible radius-one land forage and radius-one freshwater through the same finite tile ledgers as other claimants. Operated field intensity raises the human-accessible ceiling and managed recovery without adding food to current receipts. Fishery intensity raises aquatic human accessibility by the explicit quadratic overlay and adds managed aquatic flow proportional to `q × B × recovery × operation`; it never raises biomass capacity or changes land ecology. Passive gathering cannot separately promise stock already allocated to resident Fishing. A departing village does no field work this turn and its gatherers can access at most bridge-level `q=0.25` food on former fields. Commit endpoint food, biomass, freshwater and Wood, then receipts and balances, in tile order. Reconcile field and sparse fishery endpoint capital once from their prepared work and realized claims, without changing claims already evaluated. After all fields are committed, a cultivation camp whose own radius-one land footprint averages at least `q=0.25` becomes a village; a Fishing village must also meet both the prepared/realized worked-ground maturity and managed-meal-support thresholds (each at least `0.5`). The corrected aquatic seasonal-pressure reducer allocates the fixed horizon receipt across the four exposure profiles for damage accounting only; it conserves that receipt and creates no intermediate state. | Only realized receipts reduce the fixed food/feedstock ledger. No claim or workforce is revised. |
-| Needs and demographics | Realized resource and herd flows, fixed `TurnNeeds`, assigned prior cohort | Resolve managed herds and escrow the finite food budget, then resolve production, goods and physical needs. Protected clothing feedstock (`TurnNeeds.ProtectedClothing`) is honoured before meals. When trade has goods legs, every camp produces first, the goods settle in agreement order, escrowed food pays the delivered share and every camp resolves needs; otherwise production and needs remain one pass. Under `PhysicalMortalityV1`, close the paid food/textile person-years with dynamic shelter (with `SurplusFundedBirths`, births occur at `BaseBirthRate x g`, `g` the largest fraction whose newborns the food left after the resident cohort's meals feeds; Docs/ClothingCoverageAndSurplusBirths.md), recompute QoL only as experienced welfare, return unused typed provisions, and record pending gross births and cause-specific deaths. Apply storage to the locked cohort, then commit the single net resident/workforce change. The legacy model retains its old growth/starvation path. | Newborn needs and labor begin at the next preparation boundary. |
-| Close | Completed endpoint and realized practice receipts | Reintegrate eligible hunters, bind ownership, resolve the first breakthrough and acquire independently qualified domains. Then resolve [peaceful field contact](FieldDomestication.md) once for each selected herd/Society: a current herd endpoint within the configured land-contact path length and no attempted hunt are required, missing contact resets the streak, and threshold acquisition transfers the existing herd and unlocks Husbandry without issuing current-turn products or claims. Construct one transient, on-demand `SocialRelocationForecastCache` from the post-demography endpoint. Under `PhysicalMortalityV1`, immigration then fission use the same bounded physical-service counterfactual and mover/source/incumbent/aggregate constraints; under `LegacyQoLNetGrowth`, each retains its exact former QoL law. Immigration considers only known local camps and a deterministic bounded size shortlist, canonically includes pending receiver resources/reservations, then revalidates every remaining flow against the exact joint endpoint (including each camp's frozen-resident departure); endpoint-indexed caches invalidate and retry only incident dependencies after a failed batch. Commit all departures before arrivals, and never let arrivals re-emigrate in the same Close. Immigration participants sit out fission. Before its known-site search, Physical-v1 fission may reject only through a permissive common-envelope upper bound (exact source plus optimistic full-service daughter); historical coverage is not an input, and `FissionSearchFraction` only lowers the valid upper-bound request threshold. Only the common finite-capacity evaluator may accept crowding or distress fission. Both passes conserve transferred workforce and physical state. They do not rerun the economy or demography: arrivals and daughters enter real production, needs, births and deaths next turn. Then capture settlement/lineage welfare diagnostics. `ContactKnowledge.EndTurn` records/prunes owner-specific Fishing ground snapshots with endpoint accessible food, biomass, condition, productive profile, fishery capital/operator and observation day; snapshots are sparse and pruned with their explored-memory blocks. Resident `FisheryHarvest` credits Fishing practice once using `ActiveFishingPracticeMultiplier` during domain acquisition. Conservation, history and turn increment follow. | The committed endpoint becomes the next decision boundary. |
+| Needs and demographics | Realized resource and herd flows, fixed `TurnNeeds`, assigned prior cohort | Resolve managed herds and escrow the finite food budget, then resolve production, goods and physical needs. Protected clothing feedstock (`TurnNeeds.ProtectedClothing`) is honoured before meals. When trade has goods legs, every camp produces first, the goods settle in agreement order, escrowed food pays the delivered share and every camp resolves needs; otherwise production and needs remain one pass. When opt-in `Expeditions` has active `Perform Expedition` plans, the material pass splits cleanly into local radius-1 gathering across all camps, proportional distant `ExpeditionEconomy.Resolve`, and production/needs (see `Opt-in hunter scouting, prospecting, and expeditions (#11)` below). Under `PhysicalMortalityV1`, close the paid food/textile person-years with dynamic shelter (with `SurplusFundedBirths`, births occur at `BaseBirthRate x g`, `g` the largest fraction whose newborns the food left after the resident cohort's meals feeds; Docs/ClothingCoverageAndSurplusBirths.md), recompute QoL only as experienced welfare, return unused typed provisions, and record pending gross births and cause-specific deaths. Apply storage to the locked cohort, then commit the single net resident/workforce change. The legacy model retains its old growth/starvation path. | Newborn needs and labor begin at the next preparation boundary. |
+| Close | Completed endpoint and realized practice receipts | Reintegrate eligible hunters, bind ownership, resolve the first breakthrough and acquire independently qualified domains. Then resolve [peaceful field contact](FieldDomestication.md) once for each selected herd/Society: a current herd endpoint within the configured land-contact path length and no attempted hunt are required, missing contact resets the streak, and threshold acquisition transfers the existing herd and unlocks Husbandry without issuing current-turn products or claims. When opt-in `Expeditions` is enabled, `ExpeditionEconomy.ResolveProspecting` then commits active radius-1 `OrderKind.Prospect` and passive radius-0 discoveries into `MaterialKnowledge` and `SurveyMemory` before relocation (`Fission` copies both to daughters), and `ExpeditionEconomy.PruneSurveyMemory` enforces physical-year expiry and the LRU cap after `ContactKnowledge.EndTurn`. Construct one transient, on-demand `SocialRelocationForecastCache` from the post-demography endpoint. Under `PhysicalMortalityV1`, immigration then fission use the same bounded physical-service counterfactual and mover/source/incumbent/aggregate constraints; under `LegacyQoLNetGrowth`, each retains its exact former QoL law. Immigration considers only known local camps and a deterministic bounded size shortlist, canonically includes pending receiver resources/reservations, then revalidates every remaining flow against the exact joint endpoint (including each camp's frozen-resident departure); endpoint-indexed caches invalidate and retry only incident dependencies after a failed batch. Commit all departures before arrivals, and never let arrivals re-emigrate in the same Close. Immigration participants sit out fission. Before its known-site search, Physical-v1 fission may reject only through a permissive common-envelope upper bound (exact source plus optimistic full-service daughter); historical coverage is not an input, and `FissionSearchFraction` only lowers the valid upper-bound request threshold. Only the common finite-capacity evaluator may accept crowding or distress fission. Both passes conserve transferred workforce and physical state. They do not rerun the economy or demography: arrivals and daughters enter real production, needs, births and deaths next turn. Then capture settlement/lineage welfare diagnostics. `ContactKnowledge.EndTurn` records/prunes owner-specific Fishing ground snapshots with endpoint accessible food, biomass, condition, productive profile, fishery capital/operator and observation day; snapshots are sparse and pruned with their explored-memory blocks. Resident `FisheryHarvest` credits Fishing practice once using `ActiveFishingPracticeMultiplier` during domain acquisition. Conservation, history and turn increment follow. | The committed endpoint becomes the next decision boundary. |
 
 ## Rules protecting the pass order
 
@@ -276,3 +276,76 @@ Realized resident catch earns bounded practice during canonical receipt commit.
 Builder Wood/tool/labor receipts install capacity after production, so additions
 cannot increase the already frozen current-turn catch. Close unlocks Fish Weirs
 for the next Prepare. Save/load retains fractional capacity and its physical age.
+
+## Opt-in hunter scouting, prospecting, and expeditions (#11)
+
+When `SimulationConfig.Expeditions` is null, every pass below is skipped and
+turn resolution stays bit-identical to PR #64. When enabled:
+
+- **Prepare / Draft (`TurnPlanning.cs`, `DemandControl.cs`):** `DemandControl.Plan`
+  emits owner-local `InformationNeeds` across all five categories (`MaterialSearch`,
+  `PastureSearch`, `WaterSearch`, `SettlementSiteSearch`, `ContactRouteSearch`)
+  and, under `ExpeditionMode.Automatic`, evaluates discovered distant Stone, Clay,
+  or Wood sources within `EffectiveRange`. `ExpeditionEconomy.PreparePlans` locks
+  valid `Target` or `Automatic` `ExpeditionPlan`s and reconciles escrowed
+  provisions against `TurnNeeds` (`ReconcilePlanWithNeeds`), cancelling cleanly
+  into preflight reports if meals or protected clothing would be threatened.
+  `OrderKind.Prospect` (optional move within `HunterMovement`, mutually exclusive
+  with `Hunt`/`Fish`) validates against `OrderRules` without writing world state.
+- **Open & Movement (`TurnResolver.cs`, `Logistics.cs`):** Locked
+  `ExpeditionPolicy` intents apply with `EconomicIntent`s before `Trade.Settle`.
+  `OrderKind.Dispatch` attaches optional scout metadata (exempt from
+  `EconomicTransitionRecall`). `ExpeditionEconomy.Open` sanitizes stale targets,
+  re-verifies uncommitted Gatherers and free post-clothing opening food, escrows
+  typed provisions (`PaymentParts`), and binds transient `Camp.ExpeditionRuntime`.
+  `Supply.ProvisionDepartures` applies the Pottery endurance multiplier
+  (`1 + PotteryCarryBonus * PotteryCoverage`) to detached Hunter carry capacity
+  and desired departure provisions (still drawing only real camp food above
+  `CampProvisionReserveTurns`, with `Supply.CommittedCapacity` protecting loaded
+  jars across shrinking `SmoothCalendar` durations). `OrderKind.Prospect` moves
+  with ordinary hunter movement before `Supply.DepositReturns`.
+- **Turn Setup, Resource Resolution & Post-Harvest Margin (`GenerationalEconomy.cs`,
+  `IrrigationEconomy.cs`):** `CommittedCrew` is deducted from home `Gatherers`,
+  and `AwayCrew` shifts drinking claims to the expedition target tile's freshwater
+  source without duplicating drinking demand. After `ResolveManagedHerds` and
+  before `PlanGrowth`/`SustainGeneration`, `ExpeditionEconomy.VerifyFoodMargin`
+  scales down or cancels `ExpeditionRuntime` and refunds freed typed escrow if
+  harvest fell short of meals and `ProtectedClothing`.
+- **3-Step Material Barrier & Demography (`GenerationalEconomy.cs`, `Demography.cs`):**
+  When zero active `ExpeditionRuntime` plans exist, the single-loop
+  `NeolithicProduction.ResolveCampNeolithic` runs untouched. When active plans
+  exist:
+  1. **Step 4a:** All camps (canonical `Camp.Id` order) run local radius-1
+     `MaterialEconomy.Gather` first (`BeginCampNeolithic`).
+  2. **Step 4b:** `ExpeditionEconomy.Resolve` groups active plans by
+     `(SourceId, Tile, Material)` in canonical order, snapshots opening
+     `DepositBody` stock once per body ID, materializes remote Wood ecology if
+     needed, sums requests in ascending order for ID-swap invariance, scales
+     competing claims proportionally when demand exceeds finite remaining stock,
+     debits `MaterialSourceState`, credits raw `delivered = realizedGross * (1 - lossRate)`
+     directly to `Camp.Inventory.{Stone,Clay,Wood}`, refunds proportional unused
+     typed food (`1 - fillRatio`), refreshes `MaterialKnowledge`, and emits
+     canonical `ExpeditionReport`s.
+  3. **Step 4c:** All camps run `FinishCampNeolithic` (refreshing
+     `HousingMaterialPlan` if Clay or Wood was delivered so crafting sees
+     expedition deliveries immediately, with crafted outputs respecting
+     `GoodsStorage` when enabled), `Trade.SettleAfterProduction`, `ResolveNeeds`,
+     and `ReconcilePhysicalDemography` (reading optional `ExpeditionHazardRatePerYear`
+     via `PhysicalDemography.AdditionalMortality`, default `0.0`).
+- **Close (`TurnResolver.cs`, `Fission.cs`):** `ExpeditionEconomy.CanonicalizeReports`
+  finalizes reports and clears `Camp.ExpeditionRuntime`. After
+  `FieldDomestication.Resolve` and before `Immigration`/`Fission`,
+  `ExpeditionEconomy.ResolveProspecting` iterates surviving Hunters in canonical
+  `Hunter.Id` order: active `OrderKind.Prospect` surveys traversable tiles within
+  `ProspectRadius` (default `1`), while passive movement or distance `> 1` from
+  camp surveys `hunter.Tile` (radius `0`). Discovery filters the full
+  `ResourceCatalog` via `ResourceCatalog.Discoverable(mat, societyTechs)` and
+  `site.Exposure > 0 && site.Burial != BurialDepth.Deep` (never reading
+  `DeepQuantity`), upserting permanent `MaterialKnowledge` and dated
+  `TileSurveySnapshot` entries in `Society.SurveyMemory` via pure
+  `LazyEcology.ProjectEcology`. `Fission.Found` copies both `MaterialKnowledge`
+  and `SurveyMemory` to daughter societies. After `ContactKnowledge.EndTurn`,
+  `ExpeditionEconomy.PruneSurveyMemory` enforces physical-year expiry
+  (`SurveyMemoryYears * DaysPerYear`) and the LRU cap (`MaxSurveyEntriesPerSociety`),
+  and `ExpeditionEconomy.Validate` runs inside `Invariants`. See
+  [HunterExpeditions.md](HunterExpeditions.md).

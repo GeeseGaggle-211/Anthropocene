@@ -7013,6 +7013,513 @@ internal static class ExpeditionChecks
         }
     }
 
+    private static void Wp5HoverDetailsAndPresentationContractChecks()
+    {
+        var builder = new AgentObservationBuilder();
+        var resolver = new TurnResolver();
+        var scalar = new PhaseExecution(1);
+
+        // 1. Disabled parity: Expeditions == null emits zero expedition/survey/scout hover lines
+        {
+            var w = SmallFixture(false);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var s0 = w.Societies[0];
+            int remTile = w.Map.At(12, 4);
+            s0.Memory.Explored.Add(remTile);
+            var h0 = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = c0.Tile,
+                Population = 6,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = remTile
+            };
+            w.Hunters.Add(h0);
+            Ownership.Bind(w);
+
+            var obs = builder.Build(w, 0);
+            Check(!obs.ExpeditionsEnabled, "WP5 disabled: obs.ExpeditionsEnabled is false");
+            string ownDesc = TileDetails.Describe(obs, c0.Tile, Array.Empty<Order>());
+            string remDesc = TileDetails.DescribeRemembered(obs, remTile);
+            var occ = TileDetails.Occupants(obs, c0.Tile);
+            Check(!ownDesc.Contains("DISCOVERED MATERIALS") && !ownDesc.Contains("SURVEY ·") && !ownDesc.Contains("EXPEDITION ·"),
+                "WP5 disabled: visible Describe emits zero expedition lines");
+            Check(remDesc.StartsWith("REMEMBERED", StringComparison.Ordinal)
+                && !remDesc.Contains("DISCOVERED MATERIALS") && !remDesc.Contains("SURVEY ·") && !remDesc.Contains("EXPEDITION ·"),
+                "WP5 disabled: DescribeRemembered emits zero expedition lines");
+            Check(occ.All(o => !o.Description.Contains("scouting")),
+                "WP5 disabled: Occupants omits scout tag when Expeditions is null");
+        }
+
+        // 2. Live & remembered discovered materials (including Copper-ready) + survey age
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var s0 = w.Societies[0];
+            s0.NeolithicTechnologies.Add("CopperWorking");
+            int distTile = w.Map.At(10, 4);
+            int hunterTile = w.Map.At(9, 4);
+            w.Resources.Stone[distTile] = 400;
+            w.Resources.Bodies = new[]
+            {
+                MakeValidBody(9001, distTile, MaterialId.Copper, 800.0, BurialDepth.Surface, 10000)
+            };
+            var h0 = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = hunterTile,
+                Population = 6,
+                CarriedFood = 200
+            };
+            w.Hunters.Add(h0);
+            Ownership.Bind(w);
+
+            // Prospect from hunterTile (radius 1 covers distTile at distance 1)
+            var orders = new Dictionary<int, List<Order>>
+            {
+                [0] = new List<Order> { new Order(OrderKind.Prospect, h0.Id) }
+            };
+            var prep = TurnPlanner.Prepare(w, orders, null, scalar);
+            resolver.Resolve(w, prep);
+
+            // While distTile is still visible (hunter is at hunterTile, distance 1)
+            var obsVisible = builder.Build(w, 0);
+            Check(obsVisible.Tiles.ContainsKey(distTile), "WP5 live: prospected tile is visible");
+            string visDesc = TileDetails.Describe(obsVisible, distTile, Array.Empty<Order>());
+            Check(visDesc.Contains("DISCOVERED MATERIALS ·") && visDesc.Contains("Stone (") && visDesc.Contains("Copper (") && visDesc.Contains("yr ago"),
+                "WP5 live: visible Describe surfaces Stone and Copper-ready discovered material bands with survey age");
+            Check(visDesc.Contains("SURVEY ·") && visDesc.Contains("yr ago"),
+                "WP5 live: visible Describe surfaces SURVEY snapshot with survey age");
+
+            // Move hunter back to camp so distTile leaves live vision and becomes Remembered; advance days so age > 0
+            h0.Tile = c0.Tile;
+            w.Days += w.Config.DaysPerYear * 20.0;
+            var obsRem = builder.Build(w, 0);
+            Check(TileDetails.IsRemembered(obsRem, distTile), "WP5 remembered: previously explored tile is remembered");
+            string remDesc = TileDetails.DescribeRemembered(obsRem, distTile);
+            string descViaDescribe = TileDetails.Describe(obsRem, distTile, Array.Empty<Order>());
+            Check(remDesc == descViaDescribe, "WP5 remembered: Describe delegates remembered tiles to DescribeRemembered");
+            Check(remDesc.Contains("DISCOVERED MATERIALS ·") && remDesc.Contains("Stone (") && remDesc.Contains("Copper (")
+                && remDesc.Contains("surveyed 20 yr ago"),
+                "WP5 remembered: DescribeRemembered surfaces permanent Stone & Copper bands with 20 yr survey age");
+
+            // 3. Zero-omniscience on remembered tiles (paired hidden-map mutation)
+            var saved = SaveCodec.Save(w);
+            var wMut = SaveCodec.Load(saved);
+            // Mutate live unseen stock, tile food/water/forage, add unseen rival camp/hunter/herd,
+            // add BurialDepth.Deep deposit, add locked-tech Gold body, add foreign MaterialKnowledge & SurveyMemory
+            foreach (var ms in wMut.MaterialSources)
+                ms.Remaining = Math.Max(0, ms.Remaining * 0.1);
+            wMut.Resources.Stone[distTile] = 1;
+            wMut.Tiles[distTile].Food = 0.01;
+            wMut.Tiles[distTile].Freshwater = 0.01;
+            wMut.Tiles[distTile].PotentialFood = 0.01;
+            var s1 = wMut.Societies[1];
+            wMut.Camps[1].Tile = distTile;
+            wMut.Hunters.Add(new Hunter
+            {
+                Id = wMut.NextId++,
+                Player = 1,
+                SocietyId = s1.Id,
+                SourceCamp = wMut.Camps[1].Id,
+                Tile = distTile,
+                Population = 10,
+                ScoutObjective = ScoutObjective.WaterSearch,
+                ScoutTargetTile = c0.Tile
+            });
+            wMut.Herds.Add(new Herd
+            {
+                Id = wMut.NextId++,
+                Species = "deer",
+                Tile = distTile,
+                Animals = 500,
+                DomesticCamp = -1
+            });
+            var bodies = wMut.Resources.Bodies.ToList();
+            bodies.Add(MakeValidBody(9002, distTile, MaterialId.Iron, 5000.0, BurialDepth.Deep, 0));
+            bodies.Add(MakeValidBody(9003, distTile, MaterialId.Gold, 5000.0, BurialDepth.Surface, 10000));
+            wMut.Resources.Bodies = bodies.ToArray();
+            wMut.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s1.Id,
+                Source = "foreign:999",
+                Tile = distTile,
+                Material = MaterialId.Clay,
+                DiscoveredDays = wMut.Days,
+                SurveyedDays = wMut.Days,
+                ObservedBand = 4
+            });
+            s1.SurveyMemory.Add(new TileSurveySnapshot
+            {
+                Tile = distTile,
+                SurveyedDays = wMut.Days,
+                FreshwaterSource = FreshwaterSource.Lake,
+                FreshwaterBand = 4,
+                PastureForageBand = 4,
+                WildHerdSpecies = "bison",
+                WildHerdBand = 4,
+                SiteSupportBand = 4,
+                HasObservedClaim = true
+            });
+            Ownership.Bind(wMut);
+
+            var obsMut = builder.Build(wMut, 0);
+            string remDescMut = TileDetails.DescribeRemembered(obsMut, distTile);
+            string descMut = TileDetails.Describe(obsMut, distTile, Array.Empty<Order>());
+            Check(remDescMut == remDesc && descMut == remDesc,
+                "WP5 zero-omniscience: hidden mutations on remembered tile leave DescribeRemembered and Describe bit-identical");
+            Check(!remDescMut.Contains("Iron") && !remDescMut.Contains("Gold") && !remDescMut.Contains("Clay") && !remDescMut.Contains("bison"),
+                "WP5 zero-omniscience: deep deposits, locked tech, and foreign knowledge never leak into hover");
+        }
+
+        // 4. SurveyMemory snapshot rendering & ContactKnowledgeChecks token safety
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var s0 = w.Societies[0];
+            int remTile = w.Map.At(14, 4);
+            s0.Memory.Explored.Add(remTile);
+            w.Days = w.Config.DaysPerYear * 40.0;
+            s0.SurveyMemory.Add(new TileSurveySnapshot
+            {
+                Tile = remTile,
+                SurveyedDays = w.Config.DaysPerYear * 25.0,
+                FreshwaterSource = FreshwaterSource.River,
+                FreshwaterBand = 3,
+                PastureForageBand = 2,
+                WildHerdSpecies = "aurochs",
+                WildHerdBand = 2,
+                SiteSupportBand = 3,
+                HasObservedClaim = true
+            });
+            Ownership.Bind(w);
+            var obs = builder.Build(w, 0);
+            string remText = TileDetails.DescribeRemembered(obs, remTile);
+            Check(remText.StartsWith("REMEMBERED", StringComparison.Ordinal), "WP5 survey: starts with REMEMBERED");
+            Check(remText.Contains("SURVEY ·") && remText.Contains("surveyed 15 yr ago")
+                && remText.Contains("water River (") && remText.Contains("pasture ")
+                && remText.Contains("site support ") && remText.Contains("wildlife aurochs (")
+                && remText.Contains("observed claim"),
+                "WP5 survey: renders dated freshwater, pasture, site support, wildlife sighting, and observed claim");
+            Check(!remText.Contains("FOOD") && !remText.Contains("VEGETATION") && !remText.Contains("OCCUPANTS")
+                && !remText.Contains("HERD") && !remText.Contains("Cultivated"),
+                "WP5 survey: preserves ContactKnowledgeChecks uppercase live-header exclusion contract");
+        }
+
+        // 5. Owner-only settlement EXPEDITION summary & rival privacy
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var c1 = w.Camps[1];
+            // Place rival camp within player 0's live vision
+            c1.Tile = w.Map.At(5, 4);
+            c0.ExpeditionPolicy = new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Automatic,
+                MaxCrewPercent = 20,
+                AllowScouting = true
+            };
+            c1.ExpeditionPolicy = new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Automatic,
+                MaxCrewPercent = 25,
+                AllowScouting = false
+            };
+            w.History.Add(new TurnRecord
+            {
+                Turn = 1,
+                ExpeditionReports = new List<ExpeditionReport>
+                {
+                    new ExpeditionReport
+                    {
+                        Camp = c0.Id,
+                        Source = "surface:100:1",
+                        Tile = w.Map.At(7, 4),
+                        Material = MaterialId.Stone,
+                        Distance = 3,
+                        Crew = 4,
+                        Status = "Completed",
+                        Delivered = 12.5,
+                        Reason = "Delivered"
+                    },
+                    new ExpeditionReport
+                    {
+                        Camp = c1.Id,
+                        Source = "surface:101:2",
+                        Tile = w.Map.At(8, 4),
+                        Material = MaterialId.Clay,
+                        Distance = 3,
+                        Crew = 5,
+                        Status = "Completed",
+                        Delivered = 18.0,
+                        Reason = "Delivered"
+                    }
+                }
+            });
+            Ownership.Bind(w);
+            var obs0 = builder.Build(w, 0);
+            string ownCampDesc = TileDetails.Describe(obs0, c0.Tile, Array.Empty<Order>());
+            string rivalCampDescBefore = TileDetails.Describe(obs0, c1.Tile, Array.Empty<Order>());
+            Check(ownCampDesc.Contains("EXPEDITION · Automatic · max crew 20% · scouting on")
+                && ownCampDesc.Contains("last Completed Stone @ tile " + w.Map.At(7, 4) + " (crew 4, delivered 12.5)"),
+                "WP5 settlement hover: own camp includes EXPEDITION summary and latest own report");
+            Check(!rivalCampDescBefore.Contains("EXPEDITION ·") && !rivalCampDescBefore.Contains("delivered 18.0"),
+                "WP5 settlement hover: visible rival camp never exposes rival EXPEDITION policy or reports");
+
+            // Mutate rival policy & report; player 0's hover on rival tile must remain bit-identical
+            c1.ExpeditionPolicy.Mode = ExpeditionMode.Off;
+            c1.ExpeditionPolicy.MaxCrewPercent = 5;
+            w.History[0].ExpeditionReports[1].Delivered = 99.9;
+            var obs0After = builder.Build(w, 0);
+            string rivalCampDescAfter = TileDetails.Describe(obs0After, c1.Tile, Array.Empty<Order>());
+            Check(rivalCampDescAfter == rivalCampDescBefore,
+                "WP5 settlement hover: visible rival tile hover is invariant to rival expedition policy/report mutations");
+        }
+
+        // 6. Owner-only scout occupant tag & queued OrderKind.Prospect rendering
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var c1 = w.Camps[1];
+            int sharedTile = w.Map.At(5, 4);
+            int targetTile = w.Map.At(6, 4);
+            var ownScout = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = c0.SocietyId,
+                SourceCamp = c0.Id,
+                Tile = sharedTile,
+                Population = 6,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = targetTile,
+                ScoutHomeReturn = false
+            };
+            var ownReturning = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = c0.SocietyId,
+                SourceCamp = c0.Id,
+                Tile = sharedTile,
+                Population = 6,
+                ScoutObjective = ScoutObjective.WaterSearch,
+                ScoutTargetTile = targetTile,
+                ScoutHomeReturn = true
+            };
+            var rivalScout = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 1,
+                SocietyId = c1.SocietyId,
+                SourceCamp = c1.Id,
+                Tile = sharedTile,
+                Population = 6,
+                ScoutObjective = ScoutObjective.SettlementSiteSearch,
+                ScoutTargetTile = c0.Tile,
+                ScoutHomeReturn = false
+            };
+            w.Hunters.Add(ownScout);
+            w.Hunters.Add(ownReturning);
+            w.Hunters.Add(rivalScout);
+            Ownership.Bind(w);
+
+            var obs = builder.Build(w, 0);
+            var occupants = TileDetails.Occupants(obs, sharedTile);
+            var ownScoutOcc = occupants.First(o => o.Id == ownScout.Id);
+            var ownReturnOcc = occupants.First(o => o.Id == ownReturning.Id);
+            var rivalOcc = occupants.First(o => o.Id == rivalScout.Id);
+            Check(ownScoutOcc.Description.Contains("scouting MaterialSearch toward tile " + targetTile),
+                "WP5 occupants: own outbound scout displays objective and target tile");
+            Check(ownReturnOcc.Description.Contains("scouting WaterSearch (returning)"),
+                "WP5 occupants: own returning scout displays returning state");
+            Check(!rivalOcc.Description.Contains("scouting") && !rivalOcc.Description.Contains("SettlementSiteSearch"),
+                "WP5 occupants: visible foreign hunter never exposes rival scout objective");
+
+            var q1 = new[]
+            {
+                new Order(OrderKind.Prospect, ownScout.Id, destination: targetTile),
+                new Order(OrderKind.Prospect, ownReturning.Id)
+            };
+            var q2 = q1.Reverse().ToArray();
+            string dShared1 = TileDetails.Describe(obs, sharedTile, q1);
+            string dShared2 = TileDetails.Describe(obs, sharedTile, q2);
+            string dTarget = TileDetails.Describe(obs, targetTile, q1);
+            Check(dShared1 == dShared2, "WP5 queued Prospect: rendering is deterministic across order-list permutation");
+            Check(dShared1.Contains("QUEUED · Prospect by group " + ownScout.Id + " from here")
+                && dShared1.Contains("QUEUED · Prospect by group " + ownReturning.Id + " from here"),
+                "WP5 queued Prospect: origin tile displays both queued Prospect orders");
+            Check(dTarget.Contains("QUEUED · Prospect by group " + ownScout.Id + " targeting here"),
+                "WP5 queued Prospect: destination tile displays targeting Prospect order");
+        }
+
+        // 7. Unexplored tile & OpeningGame JsonUtility null-guard regex across all 3 opening profiles
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            Ownership.Bind(w);
+            var obs = builder.Build(w, 0);
+            int unexplored = w.Map.At(20, 12);
+            Check(!obs.Tiles.ContainsKey(unexplored) && !TileDetails.IsRemembered(obs, unexplored),
+                "WP5 unexplored: distant tile is neither visible nor remembered");
+            Check(TileDetails.Describe(obs, unexplored, Array.Empty<Order>()) == ""
+                && TileDetails.DescribeRemembered(obs, unexplored) == "",
+                "WP5 unexplored: Describe and DescribeRemembered return empty string");
+
+            string pattern = "\"Expeditions\"\\s*:\\s*\\{";
+            string openingJson = File.ReadAllText(Path.Combine("Assets", "_Anthropocene", "Resources", "OpeningConfig.json"));
+            string civicJson = File.ReadAllText(Path.Combine("Assets", "_Anthropocene", "Resources", "CivicGovernanceOpeningConfig.json"));
+            string annualJson = File.ReadAllText(Path.Combine("Assets", "_Anthropocene", "Resources", "AnnualLandFoodOpeningConfig.json"));
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(openingJson, pattern),
+                "WP5 OpeningGame regex: OpeningConfig.json does NOT match Expeditions block");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(civicJson, pattern),
+                "WP5 OpeningGame regex: CivicGovernanceOpeningConfig.json matches Expeditions block");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(annualJson, pattern),
+                "WP5 OpeningGame regex: AnnualLandFoodOpeningConfig.json matches Expeditions block");
+        }
+
+        // 8. Disabled parity regression: when Expeditions == null, AutomaticIntent does not deduct departing on Dispatch
+        {
+            var w = SmallFixture(false);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            c0.IsVillage = true;
+            c0.Population = 60;
+            c0.EconomyAutomationTurns = -1;
+            w.Societies[0].NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            w.Resources.Stone[c0.Tile] = 500;
+            w.Resources.Clay[c0.Tile] = 500;
+            w.Resources.Wood[c0.Tile] = 500;
+            Ownership.Bind(w);
+            var dispOrders = new Dictionary<int, List<Order>>
+            {
+                [0] = new List<Order> { new Order(OrderKind.Dispatch, c0.Id, population: 10) }
+            };
+            var noopOrders = new Dictionary<int, List<Order>>
+            {
+                [0] = new List<Order>()
+            };
+            var prepDisp = TurnPlanner.Prepare(w, dispOrders, null, scalar);
+            var prepNoop = TurnPlanner.Prepare(w, noopOrders, null, scalar);
+            var econDisp = prepDisp.Orders.First(o => o.Kind == OrderKind.Economy && o.Entity == c0.Id).Economy;
+            var econNoop = prepNoop.Orders.First(o => o.Kind == OrderKind.Economy && o.Entity == c0.Id).Economy;
+            Check(econDisp.Stamp == econNoop.Stamp,
+                "WP5 disabled Dispatch parity: Expeditions == null keeps AutomaticIntent identical with/without Dispatch (PR #64 parity)");
+            var draft = TurnPlanner.Draft(w, 1, scalar);
+            var prepDraft = TurnPlanner.Prepare(w, dispOrders, null, scalar, draft);
+            var econDraft = prepDraft.Orders.First(o => o.Kind == OrderKind.Economy && o.Entity == c0.Id).Economy;
+            Check(econDraft.Stamp == econDisp.Stamp,
+                "WP5 disabled Dispatch parity: Draft+Prepare matches direct Prepare");
+        }
+
+        // 9. Unsurveyed local-gather MaterialKnowledge sentinel vs genuinely depleted surveyed sites (WP5 Iter2)
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var s0 = w.Societies[0];
+            int visTile = c0.Tile;
+            int remTile = w.Map.At(13, 4);
+            int mixedTile = w.Map.At(14, 4);
+            s0.Memory.Explored.Add(remTile);
+            s0.Memory.Explored.Add(mixedTile);
+            w.Days = w.Config.DaysPerYear * 200.0;
+            w.Resources.Stone[visTile] = 500;
+            w.Resources.Stone[remTile] = 500;
+
+            // (a) Unsurveyed local-gather entries (Material=0, DiscoveredDays=0, SurveyedDays=0, ObservedBand=0)
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "surface:" + visTile + ":" + (ushort)MaterialId.Stone,
+                Tile = visTile
+            });
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "surface:" + remTile + ":" + (ushort)MaterialId.Stone,
+                Tile = remTile
+            });
+            // (b) Genuinely depleted post-survey entry (DiscoveredDays > 0, SurveyedDays > 0, ObservedBand == 0)
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "surface:" + remTile + ":" + (ushort)MaterialId.Clay,
+                Tile = remTile,
+                Material = MaterialId.Clay,
+                DiscoveredDays = w.Config.DaysPerYear * 150.0,
+                SurveyedDays = w.Config.DaysPerYear * 180.0,
+                ObservedBand = 0
+            });
+            // (c) Both unsurveyed (SurveyedDays == 0) and surveyed (SurveyedDays > 0, lexicographically later Source) on same (Tile, Material)
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "aaa:unsurveyed:" + mixedTile + ":" + (ushort)MaterialId.Stone,
+                Tile = mixedTile
+            });
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "zzz:surveyed:" + mixedTile + ":" + (ushort)MaterialId.Stone,
+                Tile = mixedTile,
+                Material = MaterialId.Stone,
+                DiscoveredDays = w.Config.DaysPerYear * 185.0,
+                SurveyedDays = w.Config.DaysPerYear * 185.0,
+                ObservedBand = 0
+            });
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "zzz:surveyed:" + mixedTile + ":" + (ushort)MaterialId.Clay,
+                Tile = mixedTile,
+                Material = MaterialId.Clay,
+                DiscoveredDays = w.Config.DaysPerYear * 190.0,
+                SurveyedDays = w.Config.DaysPerYear * 190.0,
+                ObservedBand = 3
+            });
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = s0.Id,
+                Source = "aaa:unsurveyed:" + mixedTile + ":" + (ushort)MaterialId.Clay,
+                Tile = mixedTile
+            });
+            Ownership.Bind(w);
+
+            var obs = builder.Build(w, 0);
+            string visDesc = TileDetails.Describe(obs, visTile, Array.Empty<Order>());
+            string remDesc = TileDetails.DescribeRemembered(obs, remTile);
+            string remViaDescribe = TileDetails.Describe(obs, remTile, Array.Empty<Order>());
+            string mixedDesc = TileDetails.DescribeRemembered(obs, mixedTile);
+
+            Check(visDesc.Contains("DISCOVERED MATERIALS · Stone (known, unsurveyed)")
+                && !visDesc.Contains("Stone (Depleted") && !visDesc.Contains("surveyed 200 yr ago"),
+                "WP5 Iter2 unsurveyed sentinel (visible): renders 'Stone (known, unsurveyed)' without false Depleted/200 yr ago");
+            Check(remDesc == remViaDescribe
+                && remDesc.Contains("Stone (known, unsurveyed)")
+                && !remDesc.Contains("Stone (Depleted") && !remDesc.Contains("surveyed 200 yr ago"),
+                "WP5 Iter2 unsurveyed sentinel (remembered): renders 'Stone (known, unsurveyed)' without false Depleted/200 yr ago");
+            Check(remDesc.Contains("Clay (Depleted, surveyed 20 yr ago)"),
+                "WP5 Iter2 genuinely depleted surveyed entry: retains 'Clay (Depleted, surveyed 20 yr ago)'");
+            Check(mixedDesc.Contains("Stone (Depleted, surveyed 15 yr ago)")
+                && !mixedDesc.Contains("Stone (known, unsurveyed)"),
+                "WP5 Iter2 surveyed beats unsurveyed (depleted): surveyed Stone (SurveyedDays > 0) supersedes unsurveyed entry");
+            Check(mixedDesc.Contains("Clay (" + Knowledge.Bands[3] + ", surveyed 10 yr ago)")
+                && !mixedDesc.Contains("Clay (known, unsurveyed)"),
+                "WP5 Iter2 surveyed beats unsurveyed (populated): surveyed Clay (SurveyedDays > 0) supersedes unsurveyed entry");
+        }
+    }
+
     public static int Run()
     {
         checks = 0;
@@ -7080,6 +7587,8 @@ internal static class ExpeditionChecks
         Wp4Iter4F13SharedConstructionPoolNoDoubleSpendRegression();
         // WP4 Iteration 5 audit regression (Iter5-1: Clay-for-Wood Construction displacement)
         Wp4Iter5F13ClayWoodDisplacementNoOverhaulRegression();
+        // WP5 (F14) hover details, remembered hover, privacy & presentation contracts
+        Wp5HoverDetailsAndPresentationContractChecks();
         Console.WriteLine("PASS: " + checks + " expedition assertions");
         return checks;
     }

@@ -43,7 +43,8 @@ namespace Anthropocene.Presentation
             float civicPanelExtra = civicEnabled ? (sanitationEnabled ? 430f : 380f) : (world.Config.FissionEnabled ? 110f : 0f);
             float pastureExtra=PastureEconomy.Enabled(world)?360:0;
             float draftExtra=LivestockEconomy.Enabled(world)?460:0;
-            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0)+pastureExtra+draftExtra;
+            float expeditionExtra = ExpeditionEconomy.Enabled(world) ? 420 : 0;
+            float contentHeight = Mathf.Max(1370 + livestockRows + fishingRows, 940 + livestockRows + pastoralDescriptionHeight + fishingRows) + (world.Config.Agriculture == null ? 0 : 240) + civicPanelExtra + (SubsistenceClaims.Enabled(world) ? 490 : 0)+pastureExtra+draftExtra+expeditionExtra;
             villageInspectorScroll = GUI.BeginScrollView(new Rect(12, 52, width - 24, height - 64), villageInspectorScroll, new Rect(0, 0, scrollContentWidth, contentHeight));
             float y = 4;
             var inventory = camp.Inventory;
@@ -197,10 +198,17 @@ namespace Anthropocene.Presentation
             DrawEconomicValue("Stone priority", ref draft.StonePriority, x, ref fy, col, .1);
             DrawEconomicValue("Clay priority", ref draft.ClayPriority, x, ref fy, col, .1);
             DrawEconomicValue("Wood priority", ref draft.WoodPriority, x, ref fy, col, .1);
-            var known = observation.Settlements.First(s => s.Id == camp.Id).MaterialSources;
+            var ownerSettlement = observation.Settlements.First(s => s.Id == camp.Id);
+            var known = ownerSettlement.MaterialSources;
             foreach (var material in MaterialEconomy.Materials)
             {
-                GUI.Label(new Rect(x, fy, col - 8, 24), material + ": " + (known.Any(s => s.Material == material && s.Available > 0) ? "known local source" : "no accessible source"), small); fy += 28;
+                bool local = known.Any(s => s.Material == material && s.Available > 0);
+                int distant = ownerSettlement.ExpeditionEnabled && ownerSettlement.ExpeditionSites != null
+                    ? ownerSettlement.ExpeditionSites.Count(s => s != null && s.Material == material) : 0;
+                string sourceLabel = local ? "known local source"
+                    : distant > 0 ? "no local source (" + distant + " distant in range)"
+                    : "no accessible source";
+                GUI.Label(new Rect(x, fy, col - 8, 24), material + ": " + sourceLabel, small); fy += 28;
             }
             GUI.Label(new Rect(x, fy + 10, col - 8, 280), AgriculturalTechnology.Plough(world, camp) || world.Config.Agriculture != null
                 ? IrrigationEconomy.Status(world, camp) + $"\nConstruction progress: {(world.Canals?.Where(s => s.Operator == camp.Id).Sum(s => s.Construction) ?? 0):F2} completed segment equivalents." : "Plough and Irrigation are available in the opt-in agricultural technology profile.", small);
@@ -297,7 +305,7 @@ namespace Anthropocene.Presentation
             }
             if (SubsistenceClaims.Enabled(world))
             {
-                float sy = contentHeight - 480-pastureExtra-draftExtra;
+                float sy = contentHeight - 480-pastureExtra-draftExtra-expeditionExtra;
                 float sx = 8, sw = scrollContentWidth - 16;
                 draft.Subsistence ??= SubsistenceClaims.Policy(camp).Copy();
                 var access = draft.Subsistence;
@@ -327,7 +335,7 @@ namespace Anthropocene.Presentation
             }
             if(LivestockEconomy.Enabled(world))
             {
-                float lx=8,ly=contentHeight-draftExtra+8,lw=scrollContentWidth-16;
+                float lx=8,ly=contentHeight-draftExtra-expeditionExtra+8,lw=scrollContentWidth-16;
                 var owner=observation.Settlements.First(s=>s.Id==camp.Id);
                 draft.Livestock??=owner.LivestockPolicy.Copy();var livestock=draft.Livestock;
                 GUI.Label(new Rect(lx,ly,lw,24),"LIVESTOCK EXCHANGE AND TRACTION",section);ly+=28;
@@ -355,7 +363,7 @@ namespace Anthropocene.Presentation
             }
             if(PastureEconomy.Enabled(world))
             {
-                float px=8,py=contentHeight-pastureExtra-draftExtra+8,pw=scrollContentWidth-16;
+                float px=8,py=contentHeight-pastureExtra-draftExtra-expeditionExtra+8,pw=scrollContentWidth-16;
                 var owner=observation.Settlements.First(s=>s.Id==camp.Id);
                 draft.Pasture??=owner.PasturePolicy.Copy();var policy=draft.Pasture;
                 GUI.Label(new Rect(px,py,pw,24),"SEASONAL HERDING",section);py+=28;
@@ -379,6 +387,100 @@ namespace Anthropocene.Presentation
                 {GUI.Label(new Rect(px,py,pw,22),$"Agreement {a.Id}: village {a.Visitor} / host {a.Host}, forage left {Math.Max(0,a.ForageAllowance-a.UsedForage):F1}, price {a.FoodPerForage:F3}, expires in {Math.Max(0,(a.EndDays-world.Days)/world.Config.DaysPerYear):F1} years",small);py+=24;}
                 foreach(var r in owner.PastureReports.Take(2))
                 {GUI.Label(new Rect(px,py,pw,22),$"{r.Status}: tile {r.Tile}, forage {r.Forage:F1}, paid {r.Payment:F1}, travel {r.TravelWorkerYears:F1} worker-years. {r.Reason}",small);py+=24;}
+            }
+            if (ExpeditionEconomy.Enabled(world))
+            {
+                float ex = 8, ey = contentHeight - expeditionExtra + 8, ew = scrollContentWidth - 16;
+                var owner = observation.Settlements.First(s => s.Id == camp.Id);
+                draft.Expedition ??= (owner.ExpeditionPolicy ?? new ExpeditionPolicy()).Copy();
+                var exp = draft.Expedition;
+                int maxCrewCap = Math.Max(0, Math.Min(100, owner.MaxExpeditionCrewPercent));
+                var sites = owner.ExpeditionSites ?? Array.Empty<ExpeditionSite>();
+                GUI.Label(new Rect(ex, ey, ew, 24), "EXPEDITIONS & SCOUTING", section); ey += 28;
+                int selectedMode = GUI.SelectionGrid(new Rect(ex, ey, ew, 26), (int)exp.Mode, new[] { "Off", "Elder chooses", "Choose distant source" }, 3); ey += 32;
+                var nextMode = (ExpeditionMode)selectedMode;
+                if (nextMode == ExpeditionMode.Target && sites.Length == 0)
+                    nextMode = exp.Mode == ExpeditionMode.Off ? ExpeditionMode.Off : ExpeditionMode.Automatic;
+                exp.Mode = nextMode;
+                if (exp.Mode == ExpeditionMode.Target)
+                {
+                    int choice = Array.FindIndex(sites, s => s != null && s.Tile == exp.TargetTile && s.Material == exp.TargetMaterial);
+                    if (choice < 0) choice = 0;
+                    var currentSite = sites[choice];
+                    string siteSummary;
+                    if (currentSite.SurveyedDays <= 0 && currentSite.ObservedBand == 0)
+                    {
+                        siteSummary = "known, unsurveyed";
+                    }
+                    else
+                    {
+                        string band = Knowledge.Bands[Math.Max(0, Math.Min(Knowledge.Bands.Length - 1, currentSite.ObservedBand))];
+                        double ageYears = Math.Max(0, (observation.Days - currentSite.SurveyedDays) / Math.Max(1.0, world.Config.DaysPerYear));
+                        siteSummary = band + ", " + ageYears.ToString("0.#", CultureInfo.InvariantCulture) + " yr ago";
+                    }
+                    GUI.Label(new Rect(ex, ey, ew - 150, 24),
+                        $"Target: {currentSite.Material} @ tile {currentSite.Tile} (d={currentSite.Distance}, {siteSummary})", small);
+                    if (GUI.Button(new Rect(ex + ew - 144, ey, 68, 24), "Previous")) choice = (choice + sites.Length - 1) % sites.Length;
+                    if (GUI.Button(new Rect(ex + ew - 72, ey, 68, 24), "Next")) choice = (choice + 1) % sites.Length;
+                    var picked = sites[choice];
+                    exp.TargetTile = picked.Tile;
+                    exp.TargetMaterial = picked.Material;
+                    ey += 28;
+                }
+                else
+                {
+                    exp.TargetTile = -1;
+                    exp.TargetMaterial = MaterialId.None;
+                    GUI.Label(new Rect(ex, ey, ew, 24),
+                        sites.Length > 0
+                            ? $"Discovered distant sources in range: {sites.Length} (switch to Choose distant source to pin one)"
+                            : "No discovered distant Stone, Clay, or Wood sources in range yet. Send a Hunter to Prospect.", small);
+                    ey += 28;
+                }
+                exp.MaxCrewPercent = Math.Max(0, Math.Min(maxCrewCap, exp.MaxCrewPercent));
+                GUI.Label(new Rect(ex, ey, 220, 24), $"Max expedition crew: {exp.MaxCrewPercent}% (cap {maxCrewCap}%)", small);
+                if (maxCrewCap > 0)
+                    exp.MaxCrewPercent = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(ex + 230, ey + 5, ew - 240, 20), exp.MaxCrewPercent, 0, maxCrewCap));
+                exp.MaxCrewPercent = Math.Max(0, Math.Min(maxCrewCap, exp.MaxCrewPercent));
+                ey += 28;
+                exp.AllowScouting = GUI.Toggle(new Rect(ex, ey, ew, 24), exp.AllowScouting, "Allow bounded frontier scouting for material, pasture, water and site shortfalls"); ey += 28;
+                var expCfg = world.Config.Expeditions;
+                double potTarget = Math.Max(1, camp.Population) * expCfg.PotsPerResident;
+                double potCov = camp.People != null && camp.People.HasTech(NeolithicTech.Pottery) && potTarget > 1e-9
+                    ? Math.Max(0, Math.Min(1, camp.Inventory.Pots / potTarget)) : 0;
+                int effRange = Math.Min(expCfg.HardMaxRange, expCfg.BaseExpeditionRange + (int)Math.Floor(Math.Max(0, expCfg.PotteryRangeBonus) * potCov + 1e-9));
+                GUI.Label(new Rect(ex, ey, ew, 38),
+                    $"Effective expedition range: {effRange} hexes (Pottery coverage {potCov:P0}). Uses uncommitted Gatherers and escrowed food above survival reserves; local sources always harvest first.", small);
+                ey += 42;
+                var needs = owner.InformationNeeds ?? Array.Empty<InformationNeed>();
+                if (needs.Length == 0)
+                {
+                    GUI.Label(new Rect(ex, ey, ew, 22), "Information needs: none active.", small); ey += 24;
+                }
+                else
+                {
+                    GUI.Label(new Rect(ex, ey, ew, 22), "INFORMATION NEEDS (" + needs.Length + ")", section); ey += 24;
+                    foreach (var n in needs.Take(3))
+                    {
+                        string matSuffix = n.Material != MaterialId.None ? " (" + n.Material + ")" : "";
+                        GUI.Label(new Rect(ex, ey, ew, 22), $"{n.Kind}{matSuffix}: urgency {n.Urgency:P0} · {n.Reason}", small); ey += 22;
+                    }
+                }
+                var expReports = owner.ExpeditionReports ?? Array.Empty<ExpeditionReport>();
+                if (expReports.Length > 0)
+                {
+                    GUI.Label(new Rect(ex, ey, ew, 22), "RECENT EXPEDITIONS", section); ey += 24;
+                    foreach (var r in expReports.Take(3))
+                    {
+                        GUI.Label(new Rect(ex, ey, ew, 22),
+                            $"{r.Status}: {r.Material} @ tile {r.Tile} (d={r.Distance}, crew {r.Crew}) · delivered {r.Delivered:F1} (loss {r.TransitLoss:F1}) · food {r.ProvisionFood:F1} (refund {r.RefundedFood:F1}) · {r.Reason}", small);
+                        ey += 22;
+                    }
+                }
+                else
+                {
+                    GUI.Label(new Rect(ex, ey, ew, 22), "Recent expeditions: none last generation.", small); ey += 24;
+                }
             }
             GUI.EndScrollView(); GUI.EndGroup();
             if (draft.Stamp != before) Queue(new Order(OrderKind.Economy, camp.Id) { Economy = draft });

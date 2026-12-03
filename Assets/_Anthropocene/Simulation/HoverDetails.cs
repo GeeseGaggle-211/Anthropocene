@@ -36,7 +36,13 @@ namespace Anthropocene.Simulation
             var occupants = new List<VisibleOccupant>();
             foreach (var c in o.Settlements.Where(c => c.Tile == tile)) occupants.Add(new VisibleOccupant(c.Id, c.Id, 0, c.IsVillage ? "settlement.village" : "entity.camp", (c.IsVillage ? "Your village: " : "Your camp: ") + c.Population + " people"));
             foreach (var c in o.Rivals.Where(c => c.Tile == tile)) occupants.Add(new VisibleOccupant(c.Id, -1, 0, "entity.rivalcamp", "Tribe " + (c.Player + 1) + " camp; population unknown"));
-            foreach (var h in o.Hunters.Where(h => h.Tile == tile)) occupants.Add(new VisibleOccupant(h.Id, h.Id, 1, "entity.hunter", "Hunters " + h.Id + ": " + h.Population + " people; " + (h.InSupply ? "supplied by camp" : "beyond supply; provisions " + Knowledge.Bands[h.Provisions])));
+            foreach (var h in o.Hunters.Where(h => h.Tile == tile))
+            {
+                string scoutNote = o.ExpeditionsEnabled && h.ScoutObjective != ScoutObjective.None
+                    ? "; scouting " + h.ScoutObjective + (h.ScoutHomeReturn ? " (returning)" : h.ScoutTargetTile >= 0 ? " toward tile " + h.ScoutTargetTile : "")
+                    : "";
+                occupants.Add(new VisibleOccupant(h.Id, h.Id, 1, "entity.hunter", "Hunters " + h.Id + ": " + h.Population + " people; " + (h.InSupply ? "supplied by camp" : "beyond supply; provisions " + Knowledge.Bands[h.Provisions]) + scoutNote));
+            }
             foreach (var h in o.ForeignHunters.Where(h => h.Tile == tile)) occupants.Add(new VisibleOccupant(h.Id, -1, 1, "entity.rivalhunter", "Tribe " + (h.Player + 1) + " hunters; population/provisions unknown"));
             foreach (var h in o.Herds.Where(h => h.Tile == tile))
             {
@@ -54,6 +60,92 @@ namespace Anthropocene.Simulation
             return o.KnownSettlements.Where(c => !c.Moved && c.Tile == tile).OrderBy(c => c.Camp)
                 .Select(c => "Tribe " + (c.Owner + 1) + " camp, last known turn " + c.Turn + " (" + c.Source + "); current state unknown").ToArray();
         }
+        private static string BandLabel(int band)
+            => Knowledge.Bands[Math.Max(0, Math.Min(Knowledge.Bands.Length - 1, band))];
+        private static string SurveyAgeLabel(AgentObservation o, double surveyedDays)
+        {
+            double daysPerYear = o.DaysPerYear > 0 ? o.DaysPerYear : 365.0;
+            double ageYears = Math.Max(0, (o.Days - surveyedDays) / daysPerYear);
+            return "surveyed " + ageYears.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " yr ago";
+        }
+        private static void AppendExpeditionTileKnowledge(StringBuilder b, AgentObservation o, int id)
+        {
+            if (!o.ExpeditionsEnabled) return;
+            if (o.DiscoveredDistantSources != null && o.DiscoveredDistantSources.Length > 0)
+            {
+                // Summarize per MaterialId deterministically (freshest survey, highest band, canonical Source tie-break)
+                // using only dated ObservedBand and SurveyedDays — never live unseen stock or DeepQuantity.
+                var bestByMaterial = new Dictionary<MaterialId, DiscoveredMaterialObservation>();
+                for (int i = 0; i < o.DiscoveredDistantSources.Length; i++)
+                {
+                    var m = o.DiscoveredDistantSources[i];
+                    if (m == null || m.Tile != id || m.Material == MaterialId.None) continue;
+                    if (!bestByMaterial.TryGetValue(m.Material, out var existing)
+                        || m.SurveyedDays > existing.SurveyedDays
+                        || (m.SurveyedDays == existing.SurveyedDays && m.ObservedBand > existing.ObservedBand)
+                        || (m.SurveyedDays == existing.SurveyedDays && m.ObservedBand == existing.ObservedBand
+                            && string.Compare(m.Source, existing.Source, StringComparison.Ordinal) < 0))
+                    {
+                        bestByMaterial[m.Material] = m;
+                    }
+                }
+                if (bestByMaterial.Count > 0)
+                {
+                    var parts = bestByMaterial.Values
+                        .OrderBy(m => (int)m.Material)
+                        .Select(m => m.DiscoveredDays <= 0 && m.SurveyedDays <= 0 && m.ObservedBand == 0
+                            ? m.Material + " (known, unsurveyed)"
+                            : m.Material + " (" + BandLabel(m.ObservedBand) + ", " + SurveyAgeLabel(o, m.SurveyedDays) + ")");
+                    b.AppendLine("DISCOVERED MATERIALS · " + string.Join(" · ", parts));
+                }
+            }
+            if (o.SurveyedTiles != null && o.SurveyedTiles.Length > 0)
+            {
+                TileSurveySnapshot snap = null;
+                for (int i = 0; i < o.SurveyedTiles.Length; i++)
+                {
+                    var s = o.SurveyedTiles[i];
+                    if (s != null && s.Tile == id) { snap = s; break; }
+                }
+                if (snap != null)
+                {
+                    string waterPart = snap.FreshwaterSource == FreshwaterSource.None
+                        ? "water none"
+                        : "water " + snap.FreshwaterSource + " (" + BandLabel(snap.FreshwaterBand) + ")";
+                    string foragePart = "pasture " + BandLabel(snap.PastureForageBand);
+                    string sitePart = "site support " + BandLabel(snap.SiteSupportBand);
+                    string wildlifePart = !string.IsNullOrEmpty(snap.WildHerdSpecies) && snap.WildHerdBand > 0
+                        ? " · wildlife " + snap.WildHerdSpecies + " (" + BandLabel(snap.WildHerdBand) + ")"
+                        : "";
+                    string claimPart = snap.HasObservedClaim ? " · observed claim" : "";
+                    b.AppendLine("SURVEY · " + SurveyAgeLabel(o, snap.SurveyedDays) + " · "
+                        + waterPart + " · " + foragePart + " · " + sitePart + wildlifePart + claimPart);
+                }
+            }
+        }
+        private static void AppendOwnSettlementExpedition(StringBuilder b, AgentObservation o, int id)
+        {
+            if (!o.ExpeditionsEnabled) return;
+            foreach (var own in o.Settlements.Where(s => s.Tile == id).OrderBy(s => s.Id))
+            {
+                var pol = own.ExpeditionPolicy;
+                string modeLabel = pol == null ? "Off"
+                    : pol.Mode == ExpeditionMode.Target
+                        ? "Target " + pol.TargetMaterial + " @ tile " + pol.TargetTile
+                        : pol.Mode.ToString();
+                string scoutLabel = pol != null && pol.AllowScouting ? "scouting on" : "scouting off";
+                int siteCount = own.ExpeditionSites?.Length ?? 0;
+                int needCount = own.InformationNeeds?.Length ?? 0;
+                var lastExp = own.ExpeditionReports != null && own.ExpeditionReports.Length > 0
+                    ? own.ExpeditionReports[0] : null;
+                string reportPart = lastExp == null ? ""
+                    : " · last " + lastExp.Status + " " + lastExp.Material + " @ tile " + lastExp.Tile
+                      + " (crew " + lastExp.Crew + ", delivered "
+                      + lastExp.Delivered.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + ")";
+                b.AppendLine("EXPEDITION · " + modeLabel + " · max crew " + (pol?.MaxCrewPercent ?? 0) + "% · "
+                    + scoutLabel + " · sites " + siteCount + " · needs " + needCount + reportPart);
+            }
+        }
         public static string DescribeRemembered(AgentObservation o, int id)
         {
             if (!IsRemembered(o, id)) return "";
@@ -64,6 +156,7 @@ namespace Anthropocene.Simulation
             b.AppendLine("WATER · " + (t.WaterBody == WaterKind.Saltwater ? "Saltwater" : t.WaterBody == WaterKind.Freshwater ? "Freshwater body" : "No standing water"));
             foreach (var river in t.Rivers) b.AppendLine("River edge " + river.Side + ": flow " + new[] { "", "small", "medium", "large" }[river.FlowBand] + ", width " + river.Width.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
             foreach (string settlement in KnownSettlementsAt(o, id)) b.AppendLine("KNOWN SETTLEMENT · " + settlement);
+            AppendExpeditionTileKnowledge(b, o, id);
             return b.ToString().TrimEnd();
         }
         public static string Describe(AgentObservation o, int id, IEnumerable<Order> queued)
@@ -105,6 +198,8 @@ namespace Anthropocene.Simulation
                         + " · Immigration " + own.ImmigrationPolicy);
                 }
             }
+            AppendExpeditionTileKnowledge(b, o, id);
+            AppendOwnSettlementExpedition(b, o, id);
             foreach (var order in (queued ?? Array.Empty<Order>()).OrderBy(p => p.Entity).ThenBy(p => (int)p.Kind))
             {
                 int origin = order.Entity == o.CampId ? o.CampTile

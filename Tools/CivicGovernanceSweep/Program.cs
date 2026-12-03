@@ -134,6 +134,7 @@ internal static class Program
         var config = JsonSerializer.Deserialize<SimulationConfig>(File.ReadAllText(Profile), J);
         config.Civic = null; // organic history is the PR #49 baseline in every arm
         config.Subsistence = null;
+        config.Expeditions = null;
         config.AnnualLandFoodEnabled = false;
         config.NeolithicFishingEnabled = config.CorrectedAquaticSeasonalPressureEnabled = false;
         config.Width = width; config.Height = height; config.Players = players; config.StartSeparation = 9;
@@ -154,6 +155,7 @@ internal static class Program
 
     private static void Main(string[] args)
     {
+        if (args.Contains("--expedition-audit")) { ExpeditionAudit.Run(args); return; }
         if (args.Contains("--livestock-audit")) { LivestockAudit.Run(args); return; }
         if (args.Contains("--pasture-audit")) { PastureAudit.Run(args); return; }
         if (args.Contains("--shared-food-audit")) { SharedFoodAudit.Run(args); return; }

@@ -973,6 +973,7 @@ namespace Anthropocene.Simulation
             PlanningIndex index)
         {
             if (!Enabled(w)) return;
+            using var profile = PhaseProfile.Scope("Expedition.Prepare");
             var cfg = w.Config;
             var expCfg = cfg.Expeditions;
             var horizon = prepared.Horizon;
@@ -1496,6 +1497,7 @@ namespace Anthropocene.Simulation
         {
             var deliveredByCamp = new Dictionary<int, (double Stone, double Clay, double Wood)>();
             if (!Enabled(w)) return deliveredByCamp;
+            using var profile = PhaseProfile.Scope("Expedition.Resolve");
 
             var active = new List<(Camp Camp, ExpeditionPlan Plan)>();
             foreach (var c in w.Camps.OrderBy(camp => camp.Id))
@@ -1806,6 +1808,7 @@ namespace Anthropocene.Simulation
             DemandController.Allocation alloc, CampProductionDemand d, PlanningIndex index = null)
         {
             if (!Enabled(w) || c == null || c.Population <= 0) return Array.Empty<InformationNeed>();
+            using var profile = PhaseProfile.Scope("InformationNeeds");
             var cfg = w.Config;
             var expCfg = cfg.Expeditions;
             var needs = new List<InformationNeed>(7);

@@ -41,12 +41,13 @@ internal static class Program
         return counts.OrderByDescending(item => item.Count).ThenBy(item => item.Name, StringComparer.Ordinal).First().Name;
     }
     private static int Percentile(IReadOnlyList<int> sorted, double fraction) => sorted.Count == 0 ? 0 : sorted[(int)Math.Round((sorted.Count - 1) * fraction)];
-    private static void RunNomadStandardAudit(int games)
+    private static void RunNomadStandardAudit(int games, bool enableExpeditions = false)
     {
         int totalNomads = 0, totalCultivation = 0, totalFishing = 0, totalTribes = 0;
         for (int seed = 1; seed <= games; seed++)
         {
             var config = new SimulationConfig { Players = 32 };
+            if (enableExpeditions) config.Expeditions = new ExpeditionSettings();
             var world = new WorldGenerator().Generate(seed, config);
             var resolver = new TurnResolver(); var policy = new HeuristicTribePolicy(); var builder = new AgentObservationBuilder();
             int illegal = 0;
@@ -500,7 +501,7 @@ internal static class Program
             if (filtered) return 0;
             int seeds = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? int.Parse(args[0]) : 20;
             var scaleArgument = args.FirstOrDefault(a => a.StartsWith("--scale=")); if (scaleArgument != null) { ExecutionChecks.Scale(int.Parse(scaleArgument.Substring(8))); return 0; }
-            if (args.Contains("--nomad-standard")) { RunNomadStandardAudit(seeds); return 0; }
+            if (args.Contains("--nomad-standard")) { RunNomadStandardAudit(seeds, args.Contains("--expeditions")); return 0; }
             int survivors = 0, total = 0, starvation = 0, growth = 0, illegal = 0;
             var habitatPaths = new Dictionary<string, HabitatPathStats>(StringComparer.Ordinal);
             int aridRiverCorridors = 0;
@@ -575,6 +576,7 @@ internal static class Program
                 // intended fixed cohort explicit instead of letting daughters
                 // enter dictionaries that only contain the founders.
                 var config = SimulationConfig.Small(); config.FissionEnabled = false;
+                if (args.Contains("--expeditions")) config.Expeditions = new ExpeditionSettings();
                 var w = new WorldGenerator().Generate(seed, config);
                 int startingWildHerds = w.Herds.Count(herd => herd.DomesticCamp < 0);
                 var startingHabitats = w.Camps.ToDictionary(camp => camp.Id, camp => StartingHabitat(w, camp));
@@ -683,7 +685,9 @@ internal static class Program
             Check(illegal == 0, "AI emitted illegal orders");
             if (args.Contains("--standard"))
             {
-                timer.Restart(); var standardConfig = new SimulationConfig { Players = 80 }; var world = new WorldGenerator().Generate(1729, standardConfig);
+                timer.Restart(); var standardConfig = new SimulationConfig { Players = 80 };
+                if (args.Contains("--expeditions")) standardConfig.Expeditions = new ExpeditionSettings();
+                var world = new WorldGenerator().Generate(1729, standardConfig);
                 Console.WriteLine("STANDARD tiles=" + world.Tiles.Length + " tribes=" + world.Camps.Count + " generation=" + timer.Elapsed + " memoryMB=" + GC.GetTotalMemory(false) / 1048576 + " land=" + world.Generation.LandTiles + " continents=" + world.Generation.Continents);
                 Check(world.Tiles.Length == 524288, "Standard dimensions");
                 Check(world.Camps.Count == 80, "Standard supports eighty separated viable starts");

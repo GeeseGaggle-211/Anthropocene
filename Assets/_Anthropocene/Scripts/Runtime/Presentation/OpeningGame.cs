@@ -56,7 +56,7 @@ namespace Anthropocene.Presentation
         private bool menu = true, help, debug, transitionDismissed;
         private readonly List<string> journal = new List<string>();
         private static readonly Color Ink = new Color(.035f, .044f, .043f), Panel = new Color(.075f, .086f, .082f), Paper = new Color(.86f, .86f, .78f), Gold = new Color(.91f, .69f, .33f);
-        private static readonly Color MoveColor = new Color(.30f, .78f, .58f), FishColor = new Color(.28f, .70f, .88f), InvalidColor = new Color(.88f, .28f, .24f);
+        private static readonly Color MoveColor = new Color(.30f, .78f, .58f), FishColor = new Color(.28f, .70f, .88f), ProspectColor = new Color(.86f, .64f, .24f), InvalidColor = new Color(.88f, .28f, .24f);
         private static readonly string[] Sizes = { "Standard  1024 x 512", "Small  96 x 48", "Tiny  48 x 24" };
         private static readonly int[][] TribeChoices = { new[] { 8, 16, 24, 32, 48, 64, 80 }, new[] { 2, 4, 6, 8, 12, 16 }, new[] { 2, 4, 6, 8 } };
         private string SavePath => Path.Combine(Application.persistentDataPath, "opening-v7.anthro");
@@ -139,8 +139,11 @@ namespace Anthropocene.Presentation
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Agriculture\"\\s*:\\s*\\{")) config.Agriculture = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"SmoothCalendar\"\\s*:\\s*\\{")) config.SmoothCalendar = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Civic\"\\s*:\\s*\\{")) config.Civic = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Expeditions\"\\s*:\\s*\\{")) config.Expeditions = null;
                 config.MigrateMissingPhysicalFoodHorizons();
             }
+            if (Array.IndexOf(args, "--expeditions") >= 0 || Array.IndexOf(args, "--anthropocene-expeditions") >= 0)
+                config.Expeditions ??= new ExpeditionSettings();
             var resourceOptions = new ResourceGenerationOptions();
             try
             {
@@ -252,9 +255,11 @@ namespace Anthropocene.Presentation
             {
                 tileRenderer.DrawFeatures(entry.Context);
                 tileRenderer.DrawFrame(entry.Context);
-                if (!entry.Visible) continue;
+                bool remembered = !entry.Visible && TileDetails.IsRemembered(observation, entry.Tile);
+                if (!entry.Visible && !remembered) continue;
                 float distance = (mouse - entry.Position).sqrMagnitude;
                 if (distance < nearest) { nearest = distance; hovered = entry.Tile; hoveredBounds = new Rect(entry.Bounds.x + area.x, entry.Bounds.y + area.y, entry.Bounds.width, entry.Bounds.height); }
+                if (!entry.Visible) continue;
                 for (int slot = 0; slot < Math.Min(6, entry.Context.Entities.Count); slot++)
                     if (LayeredTileRenderer.OccupantSlot(entry.Bounds, slot, entry.Context.Entities.Count).Contains(mouse)) hoveredOccupant = entry.Context.Entities[slot].Id;
                 DrawPlanningTile(entry.Bounds, entry.Tile);
@@ -330,9 +335,23 @@ namespace Anthropocene.Presentation
                     if (expedition.DeficitTurns > 0) supply += " Hungry for " + expedition.DeficitTurns + " generation" + (expedition.DeficitTurns == 1 ? "." : "s.");
                     supply += "\n" + PlannedSupplyWarning(expedition);
                     GUI.Label(new Rect(14, y, width, 72), supply, small); y += 76;
+                    if (observation.ExpeditionsEnabled && expedition.ScoutObjective != ScoutObjective.None)
+                    {
+                        string scoutState = "Scout: " + expedition.ScoutObjective + (expedition.ScoutHomeReturn ? " (returning)" : expedition.ScoutTargetTile >= 0 ? " -> tile " + expedition.ScoutTargetTile : "");
+                        GUI.Label(new Rect(14, y, width, 22), scoutState, small); y += 24;
+                    }
                 }
                 GUI.Label(new Rect(14, y, width, 38), "AUTO-HUNT  ·  End the generation on a wild herd tile.", small); y += 42;
                 if (Button(new Rect(14, y, width, 36), mode == "Fish" ? "◆ FISH [F]  ·  choose blue water" : "◇ FISH [F]  ·  preview targets", mode == "Fish")) BeginMode("Fish"); y += 42;
+                if (observation.ExpeditionsEnabled)
+                {
+                    int prospectRadius = world.Config.Expeditions?.ProspectRadius ?? 1;
+                    if (Button(new Rect(14, y, width, 36), mode == "Prospect" ? "◆ PROSPECT [P]  ·  choose tile (or self)" : "◇ PROSPECT [P]  ·  survey radius " + prospectRadius, mode == "Prospect")) BeginMode("Prospect"); y += 42;
+                    int priorDest = planned.TryGetValue(selected, out var priorHunterOrder) && priorHunterOrder.Destination >= 0 ? priorHunterOrder.Destination : -1;
+                    if (Button(new Rect(14, y, width, 34), priorDest >= 0 ? "PROSPECT AT TILE " + priorDest + "  ·  replaces hunt/fish" : "PROSPECT HERE  ·  replaces hunt/fish"))
+                        Queue(new Order(OrderKind.Prospect, selected, destination: priorDest));
+                    y += 40;
+                }
                 var reintegrate = new Order(OrderKind.Reintegrate, selected, camp.Id);
                 string reintegrateError = resolver.Validate(world, 0, reintegrate, new HashSet<int>(observation.Tiles.Keys));
                 bool controls = GUI.enabled; GUI.enabled = controls && reintegrateError == null;
@@ -410,7 +429,13 @@ namespace Anthropocene.Presentation
                 DrawStack(target, ref y, width);
                 if (debug) GUI.Label(new Rect(14, y, width, 75), "DEVELOPER: tile " + target + "\nFood " + LazyEcology.ProjectEcology(world, target, world.Days).Food.ToString("F2") + " / water " + LazyEcology.ProjectEcology(world, target, world.Days).Freshwater.ToString("F2"), small);
             }
-            else GUI.Label(new Rect(14, y, width, 50), "Hover or click a visible tile to inspect its resources and occupants.", text);
+            else if (target >= 0 && TileDetails.IsRemembered(observation, target))
+            {
+                string rememberedDetails = TileDetails.DescribeRemembered(observation, target);
+                float rememberedHeight = text.CalcHeight(new GUIContent(rememberedDetails), width) + 8;
+                GUI.Label(new Rect(14, y, width, rememberedHeight), rememberedDetails, text); y += rememberedHeight;
+            }
+            else GUI.Label(new Rect(14, y, width, 50), "Hover or click a visible or remembered tile to inspect its resources and occupants.", text);
             sidebarHeight = Mathf.Max(area.height, y + 100); GUI.EndScrollView(); GUI.EndGroup();
         }
         private void Footer(Rect area)
@@ -418,7 +443,7 @@ namespace Anthropocene.Presentation
             Fill(area, new Color(.065f, .078f, .071f));
             GUI.Label(new Rect(area.x + 16, area.y + 7, area.width - 32, 32), "SELECTED: " + SelectedName.ToUpperInvariant() + "    |    MODE: " + mode.ToUpperInvariant(), section);
             string feedback = status;
-            if (hovered >= 0 && (mode == "Move" || mode == "Fish"))
+            if (hovered >= 0 && (mode == "Move" || mode == "Fish" || mode == "Prospect"))
             {
                 if (TryTargetOrder(hovered, out _, out string error)) feedback = "Valid target: click to queue. The highlighted path is the route for this generation.";
                 else feedback = "Unavailable here: " + error;
@@ -458,14 +483,14 @@ namespace Anthropocene.Presentation
                     }
                 }
                 if (e.button == 1) Queue(new Order(OrderKind.Move, selected, destination: hovered));
-                else if (mode == "Move" || mode == "Fish")
+                else if (mode == "Move" || mode == "Fish" || mode == "Prospect")
                 {
                     if (TryTargetOrder(hovered, out var candidate, out string error)) Queue(candidate);
                     else status = "Unavailable: " + error;
                 }
                 else
                 {
-                    SelectOccupant(hovered, hoveredOccupant);
+                    if (observation.Tiles.ContainsKey(hovered)) SelectOccupant(hovered, hoveredOccupant);
                 }
                 e.Use();
             }
@@ -477,6 +502,7 @@ namespace Anthropocene.Presentation
                 case KeyCode.M: BeginMode("Move"); break;
                 case KeyCode.H: status = "Hunting is automatic when an established hunter group shares a tile with a wild herd."; break;
                 case KeyCode.F: BeginMode("Fish"); break;
+                case KeyCode.P: BeginMode("Prospect"); break;
                 case KeyCode.C: FocusCamp(); break;
                 case KeyCode.D: if (selected == observation.CampId) Queue(new Order(OrderKind.Dispatch, selected, population: dispatch)); else status = "Select the camp before dispatching a new group."; break;
                 case KeyCode.R: if (SelectedIsHunter) Queue(new Order(OrderKind.Reintegrate, selected, observation.CampId)); else status = "Select a hunter group to reintegrate."; break;
@@ -568,6 +594,8 @@ namespace Anthropocene.Presentation
                     bool success = record.Transfers.Any(t => t.Entity == ownOrder.Entity && t.Kind == "Fishing" && t.Food > 0);
                     outcomes.Add("Hunters " + ownOrder.Entity + (success ? " caught fish" : " caught no fish"));
                 }
+                if (ownOrder.Kind == OrderKind.Prospect)
+                    outcomes.Add("Hunters " + ownOrder.Entity + " prospected around tile " + (location >= 0 ? location.ToString() : "destination"));
                 if (ownOrder.Kind == OrderKind.Dispatch) { journal.Add("Turn " + turn + ": " + ownOrder.Population + " people formed a hunter group."); outcomes.Add(ownOrder.Population + " people formed a new hunter group at camp"); }
                 if (ownOrder.Kind == OrderKind.Reintegrate) outcomes.Add(world.Hunters.Any(h => h.Id == ownOrder.Entity) ? "Hunters " + ownOrder.Entity + " could not reintegrate" : "Hunters " + ownOrder.Entity + " rejoined the camp");
             }
@@ -582,6 +610,9 @@ namespace Anthropocene.Presentation
             bool gathered = ownTransfers.Any(t => t.Kind.Contains("gathering") || t.Kind == "Gathering");
             bool hunted = ownTransfers.Any(t => t.Kind == "Hunting" && t.Food > 0), fished = ownTransfers.Any(t => t.Kind == "Fishing" && t.Food > 0);
             var player = world.Camps.First(c => c.Player == 0);
+            if (record.ExpeditionReports != null)
+                foreach (var expRep in record.ExpeditionReports.Where(r => r != null && r.Camp == player.Id))
+                    journal.Add("Turn " + turn + ": Expedition (" + expRep.Status + ") " + expRep.Material + " @ tile " + expRep.Tile + ", crew " + expRep.Crew + ", delivered " + expRep.Delivered.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + ".");
             var discoveries = observation.TechnologyStatuses.Where(s => s.Acquired && !previousTechnologies.Contains(s.Technology)).Select(s => TechName(s.Technology)).ToArray();
             if (discoveries.Length > 0) journal.Add("Turn " + turn + ": Your people discovered " + string.Join(", ", discoveries) + ". These capabilities are available next generation.");
             int grown = record.PopulationChanges.Where(c => c.Camp == player.Id && c.Count > 0).Sum(c => c.Count);
@@ -634,7 +665,7 @@ namespace Anthropocene.Presentation
             TurnPlanner.Prewarm(committed);
             drafting = Task.Run(() => TurnPlanner.Draft(committed, 0, PhaseExecution.Desktop));
         }
-        private void Refresh() { observation = builder.Build(world, 0); RefreshTerrainPresentation(); if (!observation.Tiles.ContainsKey(inspected)) inspected = -1; }
+        private void Refresh() { observation = builder.Build(world, 0); RefreshTerrainPresentation(); if (!observation.Tiles.ContainsKey(inspected) && !TileDetails.IsRemembered(observation, inspected)) inspected = -1; }
         private void FocusCamp() { var camp = world.Camps.First(c => c.Player == 0); center = camp.Tile; selected = camp.Id; pan = Vector2.zero; mode = "Inspect"; }
         private void Save()
         {
@@ -704,7 +735,7 @@ namespace Anthropocene.Presentation
             Fill(r, new Color(.12f, .14f, .12f));
             GUI.Label(new Rect(r.x + 20, r.y + 15, width - 40, 38), "READING THE LAND", title);
             string helpText =
-                "Tent: camp (gold yours, red rival). Spear: hunters.\nHoofed silhouette: wild herd; tether badge: domestic herd.\nGround shows climate. Vegetation: Low = no trees; Medium = one tree; High = three trees.\nVegetation detail is hidden at distant zoom.\nTerrain [1] keeps gameplay elevation bands. Topography [2] uses continuous height contours and hillshade. Ruggedness [3] shows local departure from a fitted incline on a fixed 0–100 scale. G switches Normal/Fine contour density; K toggles contour context on Ruggedness. Zooming out removes minor detail without moving retained contours.\nMerged terrain contours: elevation 1-10; shared edges at equal height disappear; X Impassable peak; o Oasis; w Freshwater\nRivers follow tile edges and remain above map overlays. Sea tiles contain undrinkable saltwater.\n\nDots beneath symbols show food from Depleted (one) to Abundant (five). Select a tile for food, water, ruggedness and renewal bands.\n\nClick a unit slot or roster entry to select that exact unit. The selected slot has a gold frame. M or right-click enters movement planning: green tiles are valid this generation, a thick line previews the route, and red means the pointed tile is unavailable. Established hunter groups automatically hunt any wild herd sharing their final tile; fishing targets are blue.\n\nEach unit can queue one order. A new order for that unit replaces its previous order; Backspace or the Cancel button removes it. Gold paths and Q badges are committed previews. Enter resolves every queued order simultaneously. Units without orders hold position; camp gathering is automatic.\n\nD dispatches hunters. A dispatched group appears at camp after resolution and can first receive orders next generation. R reintegrates hunters already at their source camp. Escape leaves targeting without changing queued orders.\n\nWheel zooms; middle-drag or arrows pan; C centers camp.\nHunter tethers preview the planned camp connection: green is supplied, amber crosses unknown terrain, and red will be disconnected. Hunters outside supply forage locally for subsistence before consuming carried provisions. Return to deposit surplus food. V switches tilesets. Hold still on a visible tile for two seconds for details. Saltwater is undrinkable. Wild herd labels are estimates: fewer than 10, rounded tens (~40), then broad hundreds (100+). Your own livestock counts are exact.";
+                "Tent: camp (gold yours, red rival). Spear: hunters.\nHoofed silhouette: wild herd; tether badge: domestic herd.\nGround shows climate. Vegetation: Low = no trees; Medium = one tree; High = three trees.\nVegetation detail is hidden at distant zoom.\nTerrain [1] keeps gameplay elevation bands. Topography [2] uses continuous height contours and hillshade. Ruggedness [3] shows local departure from a fitted incline on a fixed 0–100 scale. G switches Normal/Fine contour density; K toggles contour context on Ruggedness. Zooming out removes minor detail without moving retained contours.\nMerged terrain contours: elevation 1-10; shared edges at equal height disappear; X Impassable peak; o Oasis; w Freshwater\nRivers follow tile edges and remain above map overlays. Sea tiles contain undrinkable saltwater.\n\nDots beneath symbols show food from Depleted (one) to Abundant (five). Select a tile for food, water, ruggedness and renewal bands.\n\nClick a unit slot or roster entry to select that exact unit. The selected slot has a gold frame. M or right-click enters movement planning: green tiles are valid this generation, a thick line previews the route, and red means the pointed tile is unavailable. Established hunter groups automatically hunt any wild herd sharing their final tile; fishing targets are blue.\n\nEach unit can queue one order. A new order for that unit replaces its previous order; Backspace or the Cancel button removes it. Gold paths and Q badges are committed previews. Enter resolves every queued order simultaneously. Units without orders hold position; camp gathering is automatic.\n\nD dispatches hunters. A dispatched group appears at camp after resolution and can first receive orders next generation. R reintegrates hunters already at their source camp. When expeditions are enabled, P enters Prospect mode for hunters to survey nearby materials and ecology instead of hunting or fishing. Escape leaves targeting without changing queued orders.\n\nWheel zooms; middle-drag or arrows pan; C centers camp.\nHunter tethers preview the planned camp connection: green is supplied, amber crosses unknown terrain, and red will be disconnected. Hunters outside supply forage locally for subsistence before consuming carried provisions. Return to deposit surplus food. V switches tilesets. Hold still on a visible or remembered tile for two seconds for details. Saltwater is undrinkable. Wild herd labels are estimates: fewer than 10, rounded tens (~40), then broad hundreds (100+). Your own livestock counts are exact.";
             float contentHeight = text.CalcHeight(new GUIContent(helpText), width - 62);
             helpScroll = GUI.BeginScrollView(new Rect(r.x + 20, r.y + 62, width - 40, r.height - 120), helpScroll, new Rect(0, 0, width - 62, contentHeight));
             GUI.Label(new Rect(0, 0, width - 62, contentHeight), helpText, text);
@@ -716,6 +747,7 @@ namespace Anthropocene.Presentation
             if (order.Kind == OrderKind.Dispatch) return "Dispatch " + order.Population + " people (spawns after resolution)";
             if (order.Kind == OrderKind.Hunt) return "Hunt herd " + order.Target + (order.Destination >= 0 ? " from tile " + order.Destination : "");
             if (order.Kind == OrderKind.Fish) return "Fish water tile " + order.Target + (order.Destination >= 0 ? " from tile " + order.Destination : " from current tile");
+            if (order.Kind == OrderKind.Prospect) return "Prospect" + (order.Destination >= 0 ? " at tile " + order.Destination : " around current tile");
             if (order.Kind == OrderKind.Move) return "Move to tile " + order.Destination;
             if (order.Kind == OrderKind.Reintegrate) return "Reintegrate at source camp";
             if (order.Kind == OrderKind.Economy) return "Update settlement economy";
