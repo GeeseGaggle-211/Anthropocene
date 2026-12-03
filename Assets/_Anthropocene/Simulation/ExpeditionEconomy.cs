@@ -246,13 +246,15 @@ namespace Anthropocene.Simulation
 
         public static ExpeditionPolicy Policy(Camp c) => c?.ExpeditionPolicy ?? new ExpeditionPolicy();
 
-        public static ExpeditionPolicy Policy(WorldState w, Camp c)
+        internal static ExpeditionPolicy DefaultPolicy(WorldState w)
         {
-            if (c?.ExpeditionPolicy != null) return c.ExpeditionPolicy;
             var policy = new ExpeditionPolicy();
             if (Enabled(w)) policy.MaxCrewPercent = Math.Min(policy.MaxCrewPercent, MaxCrewPercent(w));
             return policy;
         }
+
+        public static ExpeditionPolicy Policy(WorldState w, Camp c)
+            => c?.ExpeditionPolicy ?? DefaultPolicy(w);
 
         internal static ExpeditionPolicy SanitizePolicy(ExpeditionPolicy policy, bool enabled, int maxCrewPercent, ExpeditionSite[] legalSites)
         {
@@ -990,9 +992,11 @@ namespace Anthropocene.Simulation
                 int residents = Math.Max(0, camp.Population - departing);
                 if (residents <= 0) continue;
 
-                var effectiveEconomy = acceptedEconomy.TryGetValue(camp.Id, out var economyOrder)
-                    ? economyOrder.Economy : EconomicIntent.From(camp);
-                var policy = effectiveEconomy?.Expedition ?? camp.ExpeditionPolicy ?? Policy(w, camp);
+                bool hasAcceptedEconomy = acceptedEconomy.TryGetValue(camp.Id, out var economyOrder);
+                var effectiveEconomy = hasAcceptedEconomy ? economyOrder.Economy : EconomicIntent.From(camp);
+                var policy = hasAcceptedEconomy
+                    ? (effectiveEconomy?.Expedition ?? DefaultPolicy(w))
+                    : (effectiveEconomy?.Expedition ?? camp.ExpeditionPolicy ?? Policy(w, camp));
                 if (policy == null || policy.Mode == ExpeditionMode.Off) continue;
 
                 if (policy.Mode == ExpeditionMode.Automatic)
@@ -1635,6 +1639,13 @@ namespace Anthropocene.Simulation
                     {
                         for (int i = 0; i < members.Length; i++) realized[i] = members[i].Plan.RequestedGross;
                     }
+                }
+
+                for (int i = 0; i < members.Length; i++)
+                {
+                    double g = realized[i];
+                    if (g <= 1e-12 || g * (1.0 - members[i].Plan.LossRate) <= 1e-12)
+                        realized[i] = 0;
                 }
 
                 var sortedFinal = (double[])realized.Clone();
@@ -2761,6 +2772,8 @@ namespace Anthropocene.Simulation
                 foreach (var society in w.Societies)
                 {
                     if (society?.SurveyMemory == null) continue;
+                    if (w.Config?.Expeditions != null && society.SurveyMemory.Count > w.Config.Expeditions.MaxSurveyEntriesPerSociety)
+                        throw new InvalidOperationException("Society survey memory exceeds configured maximum.");
                     var seenTiles = new HashSet<int>();
                     foreach (var snapshot in society.SurveyMemory)
                     {
@@ -2779,6 +2792,7 @@ namespace Anthropocene.Simulation
 
             if (w.MaterialKnowledge != null)
             {
+                var seenKnowledge = new HashSet<(int, string, int)>();
                 foreach (var entry in w.MaterialKnowledge)
                 {
                     if (entry == null
@@ -2789,6 +2803,34 @@ namespace Anthropocene.Simulation
                         || entry.ObservedBand < 0
                         || (entry.Material != 0 && !Enum.IsDefined(typeof(MaterialId), entry.Material)))
                         throw new InvalidOperationException("Invalid material knowledge entry.");
+                    if (!seenKnowledge.Add((entry.Society, entry.Source, entry.Tile)))
+                        throw new InvalidOperationException("Duplicate material knowledge entry.");
+                }
+            }
+
+            if (w.History != null)
+            {
+                foreach (var turn in w.History)
+                {
+                    if (turn?.ExpeditionReports == null) continue;
+                    foreach (var r in turn.ExpeditionReports)
+                    {
+                        if (r == null
+                            || r.Tile < 0 || r.Tile >= tileCount
+                            || !Enum.IsDefined(typeof(MaterialId), r.Material)
+                            || r.Distance < 0
+                            || r.Crew < 0
+                            || !ExpeditionSettings.Finite(r.EffectiveDistance) || r.EffectiveDistance < 0
+                            || !ExpeditionSettings.Finite(r.RequestedGross) || r.RequestedGross < 0
+                            || !ExpeditionSettings.Finite(r.RealizedGross) || r.RealizedGross < 0
+                            || !ExpeditionSettings.Finite(r.Delivered) || r.Delivered < 0
+                            || !ExpeditionSettings.Finite(r.TransitLoss) || r.TransitLoss < 0
+                            || !ExpeditionSettings.Finite(r.ProvisionFood) || r.ProvisionFood < 0
+                            || !ExpeditionSettings.Finite(r.RefundedFood) || r.RefundedFood < 0
+                            || !ExpeditionSettings.Finite(r.HazardMortalityAdded) || r.HazardMortalityAdded < 0
+                            || !ExpeditionSettings.Finite(r.WorkFraction) || r.WorkFraction < 0.0 || r.WorkFraction > 1.0 + 1e-8)
+                            throw new InvalidOperationException("Invalid expedition report.");
+                    }
                 }
             }
         }

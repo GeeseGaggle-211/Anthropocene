@@ -2280,7 +2280,7 @@ namespace Anthropocene.Simulation
 
             // ---- Execute single-pass (disabled / Off / Target) or bounded 2-pass (Automatic) ----
             bool expEnabled = allowExpeditionPlan && ExpeditionEconomy.Enabled(w);
-            var expPolicy = expEnabled ? (e.Expedition ?? ExpeditionEconomy.Policy(w, c)) : null;
+            var expPolicy = expEnabled ? (e.Expedition ?? ExpeditionEconomy.DefaultPolicy(w)) : null;
             PhaseResult chosenPhase;
             if (!expEnabled || expPolicy == null || expPolicy.Mode == ExpeditionMode.Off)
             {

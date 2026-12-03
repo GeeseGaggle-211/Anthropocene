@@ -9,8 +9,10 @@ bit-identical PR #64 behavior.
 
 ## Controlled acceptance
 
-All `81` fixed headless suites pass (`Tools/Headless`). The focused `ExpeditionChecks`
-suite (`--expeditions-only`) passes `1,213` assertions covering:
+All `81` fixed headless suites pass (`Tools/Headless`), and the standalone opaque-box
+`Tools/ExpeditionE2E/` suite passes `163/163` tests across Tiers 1–4 with bit-identical
+`--jobs=1` vs `--jobs=4` parity. The focused `ExpeditionChecks` suite
+(`--expeditions-only`) passes `1,349` assertions covering:
 
 - **Compatibility, schema & persistence (WP0):** absent-config bit-identity against PR #64,
   `ExpeditionSettings.Validate()` bounds, save/load round-trip of `MaterialKnowledge`,
@@ -51,6 +53,24 @@ suite (`--expeditions-only`) passes `1,213` assertions covering:
   `ExpeditionPolicy` inspector/order validation. (The UI-only sentinel formatting fix in
   `HoverDetails.cs` and `OpeningVillageInspector.cs` does not alter simulation or Sweep
   experiment logic.)
+- **M6 E2E & Tier 5 white-box adversarial hardening:** The standalone opaque-box
+  `Tools/ExpeditionE2E/` suite passes `163/163` tests across Tiers 1–4 with bit-identical
+  `--jobs=1` vs `--jobs=4` parity and zero `CS0122` two-assembly compliance violations,
+  alongside `10` appended Tier 5 white-box regression suites (`+136` assertions in
+  `ExpeditionChecks.cs`). M6 hardening applied `6` surgical post-native-run edge-case and
+  validation fixes: (1) explicit `OrderKind.Economy { Expedition = null }` clears stale
+  `Camp.ExpeditionPolicy` (`ExpeditionEconomy.cs`, `DemandControl.cs`); (2)
+  `Logistics.Supply.MaxCapacity`/`CommittedCapacity` gate the Pottery carry bonus on
+  `NeolithicTech.Pottery` (`Logistics.cs`); (3) sub-`1e-12` per-camp contention remainders
+  are zeroed before debiting `MaterialSourceState` (`ExpeditionEconomy.cs`); and (4–6)
+  `ExpeditionEconomy.Validate` rejects duplicate `(Society, Source, Tile)` entries in
+  `MaterialKnowledge`, enforces `MaxSurveyEntriesPerSociety`, and validates
+  `TurnRecord.ExpeditionReports`. The six matched 80-founder 2,000-year native runs in
+  `HunterExpeditions80-20261203.{json,csv}` executed on the frozen M5 binary
+  `dbc49ede5891aa465e6396c65b1842391498df51bf1ffd9a3005f33b801cf383` prior to these six
+  edge-case/validation fixes; disabled-config PR #64 parity (`Expeditions == null`, full
+  85-suite Headless run plus 20-seed benchmark `survivors=80/80 starvationDeaths=24217
+  netGrowth=30353 illegalOrders=0 techs=0,17,48,15`) remains exact after all M6 fixes.
 
 The synthetic [scale and conservation probe](Experiments/HunterExpeditionsScale-20261203.json)
 exercises `80`, `320`, and `1,280` camps at `20`- and `100`-year horizons in both `target`
@@ -221,4 +241,9 @@ python3 Tools/CivicGovernanceSweep/SummarizeExpeditions.py \
   TestResults/HunterExpeditions Docs/Experiments/HunterExpeditions80-20261203 \
   --pr64-reference Docs/Experiments/LivestockTraction80-20261130.json
 python3 Tools/Docs/Check-CurrentContract.py
+
+# 6. Build and run standalone opaque-box ExpeditionE2E suite (Tiers 1-4, determinism check)
+dotnet build Tools/ExpeditionE2E/Anthropocene.ExpeditionE2E.csproj -c Release --no-incremental --nologo
+dotnet run --project Tools/ExpeditionE2E/Anthropocene.ExpeditionE2E.csproj -c Release --no-build -- --tier=all --jobs=1
+dotnet run --project Tools/ExpeditionE2E/Anthropocene.ExpeditionE2E.csproj -c Release --no-build -- --tier=all --jobs=4
 ```

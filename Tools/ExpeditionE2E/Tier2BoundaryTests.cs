@@ -1123,37 +1123,61 @@ namespace Anthropocene.ExpeditionE2E
             Assert.False(string.IsNullOrEmpty(rep.Reason), "Cancelled MinimumCamp expedition must set non-empty Reason.");
             TurnResolver.Invariants(w);
 
-            // Sub-case B: pop > MinimumCamp where ALL workers above MinimumCamp are locked specialists (0 uncommitted Gatherers above MinimumCamp)
+            // Sub-case B: pop > MinimumCamp where ALL workers are locked as manual specialists (0 uncommitted Gatherers)
             var wSpec = WorldFixtures.BuildScarcityWorld(out var cSpec, out int stoneSpec, out _, distantHexOffset: 3, population: 20, startingStone: 0, startingTools: 0);
             cSpec.EconomyAutomationTurns = 0; // manual economy so specialists stay locked
-            int lockedFarmers = cSpec.Population - wSpec.Config.MinimumCamp;
+            int lockedFarmers = cSpec.Population;
             cSpec.Workforce.Assign(WorkforceRoles.Farmer, lockedFarmers, cSpec.Population);
             WorldFixtures.ValidateWorld(wSpec);
 
             var obsSpec = new AgentObservationBuilder().Build(wSpec, cSpec.Player);
-            int uncommittedAboveMin = obsSpec.Settlements[0].Gatherers - wSpec.Config.MinimumCamp;
-            Assert.Equal(uncommittedAboveMin, 0, "Sub-case B precondition: uncommitted Gatherers above MinimumCamp must be 0.");
+            Assert.Equal(obsSpec.Settlements[0].Gatherers, 0, "Sub-case B precondition: uncommitted Gatherers must be 0 when all workers are locked specialists.");
 
             var recSpec = WorldFixtures.StepTurn(wSpec, new Dictionary<int, List<Order>>
             {
                 [0] = new List<Order> { WorldFixtures.EconomyOrder(cSpec, new ExpeditionPolicy { Mode = ExpeditionMode.Target, TargetTile = stoneSpec, TargetMaterial = MaterialId.Stone, MaxCrewPercent = 25, AllowScouting = false }, automationTurns: 0) }
             });
             var repSpec = recSpec.ExpeditionReports?.FirstOrDefault(r => r.Camp == cSpec.Id);
-            Assert.NotNull(repSpec, "Targeted expedition with all spare workers locked as specialists must emit an explicit cancelled ExpeditionReport.");
-            Assert.Equal(repSpec.Crew, 0, "Expedition must commit Crew == 0 when all workers above MinimumCamp are locked specialists.");
+            Assert.NotNull(repSpec, "Targeted expedition with all workers locked as specialists must emit an explicit cancelled ExpeditionReport.");
+            Assert.Equal(repSpec.Crew, 0, "Expedition must commit Crew == 0 when all workers are locked specialists.");
+            Assert.False(string.IsNullOrEmpty(repSpec.Status), "Cancelled zero-gatherer expedition must set non-empty Status.");
+            Assert.False(string.IsNullOrEmpty(repSpec.Reason), "Cancelled zero-gatherer expedition must set non-empty Reason.");
             Assert.AtLeast(cSpec.Population, wSpec.Config.MinimumCamp, "Camp population must remain >= MinimumCamp.");
             int farmersAfter = cSpec.Workforce.Assignments.FirstOrDefault(a => a.Role == WorkforceRoles.Farmer)?.Population ?? 0;
             Assert.Equal(farmersAfter, lockedFarmers, "Expedition must not steal locked specialist assignments.");
             TurnResolver.Invariants(wSpec);
+
+            // Sub-case C: pop = 20, manual economy, 18 locked Farmers -> 2 uncommitted Gatherers (< policyCap = 5)
+            var wPartial = WorldFixtures.BuildScarcityWorld(out var cPartial, out int stonePartial, out _, distantHexOffset: 3, population: 20, startingStone: 0, startingTools: 0);
+            cPartial.EconomyAutomationTurns = 0;
+            int lockedPartial = 18;
+            cPartial.Workforce.Assign(WorkforceRoles.Farmer, lockedPartial, cPartial.Population);
+            WorldFixtures.ValidateWorld(wPartial);
+
+            var obsPartial = new AgentObservationBuilder().Build(wPartial, cPartial.Player);
+            Assert.Equal(obsPartial.Settlements[0].Gatherers, 2, "Sub-case C precondition: uncommitted Gatherers must be 2.");
+
+            var recPartial = WorldFixtures.StepTurn(wPartial, new Dictionary<int, List<Order>>
+            {
+                [0] = new List<Order> { WorldFixtures.EconomyOrder(cPartial, new ExpeditionPolicy { Mode = ExpeditionMode.Target, TargetTile = stonePartial, TargetMaterial = MaterialId.Stone, MaxCrewPercent = 25, AllowScouting = false }, automationTurns: 0) }
+            });
+            var repPartial = recPartial.ExpeditionReports?.FirstOrDefault(r => r.Camp == cPartial.Id);
+            Assert.NotNull(repPartial, "Sub-case C: partial-gatherer expedition must emit an ExpeditionReport.");
+            Assert.Equal(repPartial.Crew, 2, "Sub-case C: partial uncommitted Gatherers (2 < policyCap 5) must cap crew at 2.");
+            Assert.AtLeast(cPartial.Population, wPartial.Config.MinimumCamp, "Sub-case C: camp population must remain >= MinimumCamp.");
+            int farmersAfterPartial = cPartial.Workforce.Assignments.FirstOrDefault(a => a.Role == WorkforceRoles.Farmer)?.Population ?? 0;
+            Assert.Equal(farmersAfterPartial, lockedPartial, "Sub-case C: partial-gatherer expedition must not steal locked specialist assignments.");
+            TurnResolver.Invariants(wPartial);
         }
 
         private static void T2_E15_01()
         {
             var w = WorldFixtures.BuildScarcityWorld(out var camp, out int stoneTile, out _, distantHexOffset: 3, startingStone: 0, startingTools: 0, startingPots: 5.0, goodsStorage: true);
             camp.Inventory.HandTools = 0.0;
-            // Fill existing finished goods close to Pot capacity
-            camp.Inventory.Cloth = camp.Population * 2.5;
+            // Exceed Pot + base finished-goods capacity (RoomUnits < 0) so GoodsStorage is genuinely over capacity.
+            camp.Inventory.Cloth = camp.Population * 4.0;
             double clothBefore = camp.Inventory.Cloth;
+            double animalBefore = camp.Inventory.AnimalFabric;
             WorldFixtures.ValidateWorld(w);
 
             var wOff = SaveRoundTrip.Clone(w);
@@ -1163,7 +1187,7 @@ namespace Anthropocene.ExpeditionE2E
             {
                 [0] = new List<Order> { WorldFixtures.EconomyOrder(camp, new ExpeditionPolicy { Mode = ExpeditionMode.Target, TargetTile = stoneTile, TargetMaterial = MaterialId.Stone, MaxCrewPercent = 20, AllowScouting = false }) }
             });
-            WorldFixtures.StepTurn(wOff, new Dictionary<int, List<Order>>
+            var recOff = WorldFixtures.StepTurn(wOff, new Dictionary<int, List<Order>>
             {
                 [0] = new List<Order> { WorldFixtures.EconomyOrder(campOff, new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 20, AllowScouting = false }) }
             });
@@ -1173,11 +1197,37 @@ namespace Anthropocene.ExpeditionE2E
             Assert.Greater(rep.Delivered, 0.0, "Expedition under GoodsStorageEnabled must deliver Stone > 0.");
             Assert.AtLeast(camp.Inventory.Stone, 0.0, "Stone inventory non-negative.");
             Assert.True(camp.Inventory.Cloth >= 0.0 && clothBefore > 0.0, "GoodsStorage must never destroy existing stock into negative values.");
-            Assert.AtLeast(camp.Inventory.Cloth, campOff.Inventory.Cloth - 1e-6, "Expedition under GoodsStorage must never destroy pre-existing Cloth relative to Mode=Off baseline.");
+
+            double clothCrafted = rec.Production?.Where(p => p.Camp == camp.Id && p.Good == CraftGood.Cloth).Sum(p => p.Output) ?? 0.0;
+            double animalCrafted = rec.Production?.Where(p => p.Camp == camp.Id && p.Good == CraftGood.AnimalFabric).Sum(p => p.Output) ?? 0.0;
+            double animalUsedInCraft = rec.Production?.Where(p => p.Camp == camp.Id).Sum(p => p.AnimalFabric) ?? 0.0;
+            Assert.NearAbs(
+                camp.Inventory.Cloth + camp.Inventory.AnimalFabric + camp.FabricConsumed + animalUsedInCraft,
+                clothBefore + animalBefore + clothCrafted + animalCrafted,
+                1e-6,
+                "Expedition under over-capacity GoodsStorage must conserve textiles exactly (zero pre-existing stock destroyed).");
+
+            double stoneUsed = rec.Production?.Where(p => p.Camp == camp.Id).Sum(p => p.Stone) ?? 0.0;
+            Assert.NearAbs(
+                camp.Inventory.Stone + stoneUsed,
+                rep.Delivered,
+                1e-6,
+                "GoodsStorage must conserve expedition-delivered raw Stone exactly.");
+
+            double clothCraftedOff = recOff.Production?.Where(p => p.Camp == campOff.Id && p.Good == CraftGood.Cloth).Sum(p => p.Output) ?? 0.0;
+            double animalCraftedOff = recOff.Production?.Where(p => p.Camp == campOff.Id && p.Good == CraftGood.AnimalFabric).Sum(p => p.Output) ?? 0.0;
+            double animalUsedOff = recOff.Production?.Where(p => p.Camp == campOff.Id).Sum(p => p.AnimalFabric) ?? 0.0;
+            Assert.NearAbs(
+                campOff.Inventory.Cloth + campOff.Inventory.AnimalFabric + campOff.FabricConsumed + animalUsedOff,
+                clothBefore + animalBefore + clothCraftedOff + animalCraftedOff,
+                1e-6,
+                "Mode=Off baseline under over-capacity GoodsStorage must conserve textiles exactly.");
+
             double finishedTools = camp.Inventory.Tools + camp.Inventory.HandTools + camp.Inventory.FarmTools;
             Assert.Finite(finishedTools, "Finished tools under GoodsStorage must remain finite.");
             Assert.AtLeast(finishedTools, 0.0, "Finished tools under GoodsStorage must remain non-negative.");
             TurnResolver.Invariants(w);
+            TurnResolver.Invariants(wOff);
         }
 
         private static void T2_E16_01()

@@ -7520,6 +7520,1234 @@ internal static class ExpeditionChecks
         }
     }
 
+    private static void Tier5EconomyOrderClearingExpeditionNullRegression()
+    {
+        var resolver = new TurnResolver();
+        var builder = new AgentObservationBuilder();
+
+        // (a) Manual Target -> null: clearing Expedition = null must NOT execute the stale Target policy,
+        //     and must commit camp.ExpeditionPolicy == null.
+        {
+            var w = SmallFixture(true);
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            var s0 = w.Societies[0];
+            c0.Population = 40;
+            c0.EconomyAutomationTurns = 0;
+            c0.PlantFood = 5000;
+            c0.Inventory.Cloth = 200;
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+
+            int targetTile = w.Map.At(7, 4);
+            ExploreTiles(w, s0, new[] { w.Map.At(5, 4), w.Map.At(6, 4), targetTile });
+            AddSurfaceResourceAndKnowledge(w, s0, targetTile, MaterialId.Stone, 500);
+            c0.ExpeditionPolicy = new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Target,
+                TargetTile = targetTile,
+                TargetMaterial = MaterialId.Stone,
+                MaxCrewPercent = 25,
+                AllowScouting = true
+            };
+
+            var clearIntent = EconomicIntent.From(c0);
+            clearIntent.AutomationTurns = 0;
+            clearIntent.Expedition = null;
+            var clearOrder = new Order(OrderKind.Economy, c0.Id) { Economy = clearIntent };
+            var obs = builder.Build(w, 0);
+            Check(OrderRules.Validate(obs, clearOrder) == null,
+                "T5-1 manual Target->null: clearing Expedition=null validates cleanly");
+
+            var rec = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, new List<Order> { clearOrder } } });
+            Check(!rec.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-1 manual Target->null: zero rejected orders");
+            Check(c0.ExpeditionPolicy == null, "T5-1 manual Target->null: camp.ExpeditionPolicy cleared to null");
+            Check(rec.ExpeditionReports == null || !rec.ExpeditionReports.Any(r => r.Camp == c0.Id),
+                "T5-1 manual Target->null: stale Target expedition did NOT execute");
+            Check(c0.Inventory.Stone < 1e-9, "T5-1 manual Target->null: zero Stone delivered from stale Target");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+        }
+
+        // (b) Automated Off -> null AND Automated Target -> null: both must match a fresh ExpeditionPolicy == null
+        //     reference world bit-for-bit, actually executing DemandControl's automatic Stone expedition.
+        {
+            WorldState BuildAutoWorld(ExpeditionPolicy savedPolicy)
+            {
+                var w = SmallFixture(true);
+                w.Config.FissionEnabled = false;
+                w.Config.TradeEnabled = false;
+                w.Resources = CreateTestResources(w);
+                var c0 = w.Camps[0];
+                var s0 = w.Societies[0];
+                s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+                s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+                c0.Population = 40;
+                c0.EconomyAutomationTurns = -1;
+                c0.PlantFood = 5000;
+                c0.AnimalFood = 500;
+                c0.AquaticFood = 500;
+                c0.Inventory.Cloth = 200;
+                c0.Inventory.Stone = 0;
+                c0.Inventory.HandTools = 0;
+                c0.Inventory.Tools = 0;
+                c0.Inventory.FarmTools = 0;
+                MakeSustainableVillageFood(w, c0, cultivate: true);
+
+                // Local Clay + Wood only; zero local Stone; distant discovered Stone at d=2 and Clay at d=3.
+                w.Resources.Clay[c0.Tile] = 500;
+                w.Resources.Wood[c0.Tile] = 500;
+                int stoneTile = w.Map.At(6, 4);
+                int clayTile = w.Map.At(7, 4);
+                ExploreTiles(w, s0, new[] { w.Map.At(5, 4), stoneTile, clayTile });
+                AddSurfaceResourceAndKnowledge(w, s0, stoneTile, MaterialId.Stone, 500);
+                AddSurfaceResourceAndKnowledge(w, s0, clayTile, MaterialId.Clay, 500);
+                c0.ExpeditionPolicy = savedPolicy?.Copy();
+                Ownership.Bind(w);
+                return w;
+            }
+
+            int stoneTarget = SmallFixture(true).Map.At(6, 4);
+            int staleClayTarget = SmallFixture(true).Map.At(7, 4);
+
+            var wFresh = BuildAutoWorld(null);
+            var wFromOff = BuildAutoWorld(new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = true });
+            var wFromTarget = BuildAutoWorld(new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Target,
+                TargetTile = staleClayTarget,
+                TargetMaterial = MaterialId.Clay,
+                MaxCrewPercent = 25,
+                AllowScouting = true
+            });
+
+            TurnRecord ResolveClear(WorldState w, string tag)
+            {
+                var c0 = w.Camps[0];
+                var intent = EconomicIntent.From(c0);
+                intent.AutomationTurns = -1;
+                intent.Expedition = null;
+                var order = new Order(OrderKind.Economy, c0.Id) { Economy = intent };
+                var obs = builder.Build(w, 0);
+                Check(OrderRules.Validate(obs, order) == null, tag + ": Economy order clearing Expedition=null validates cleanly");
+                var rec = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, new List<Order> { order } } });
+                Check(!rec.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), tag + ": zero rejections");
+                TurnResolver.Invariants(w);
+                return rec;
+            }
+
+            var rFresh = ResolveClear(wFresh, "T5-1 fresh null");
+            var rFromOff = ResolveClear(wFromOff, "T5-1 auto Off->null");
+            var rFromTarget = ResolveClear(wFromTarget, "T5-1 auto Target->null");
+
+            var repFresh = rFresh.ExpeditionReports?.SingleOrDefault(r => r.Camp == wFresh.Camps[0].Id);
+            var repFromOff = rFromOff.ExpeditionReports?.SingleOrDefault(r => r.Camp == wFromOff.Camps[0].Id);
+            var repFromTarget = rFromTarget.ExpeditionReports?.SingleOrDefault(r => r.Camp == wFromTarget.Camps[0].Id);
+
+            Check(repFresh != null && repFresh.Status == "Completed" && repFresh.Crew > 0 && repFresh.Delivered > 0
+                && repFresh.Material == MaterialId.Stone && repFresh.Tile == stoneTarget,
+                "T5-1 fresh null baseline executes automatic Stone expedition non-vacuously");
+            Check(repFromOff != null && repFromOff.Status == "Completed" && repFromOff.Crew == repFresh.Crew
+                && Math.Abs(repFromOff.Delivered - repFresh.Delivered) < 1e-12
+                && repFromOff.Material == MaterialId.Stone && repFromOff.Tile == stoneTarget
+                && wFromOff.Camps[0].ExpeditionPolicy == null,
+                "T5-1 auto Off->null executes identical automatic Stone expedition and clears camp.ExpeditionPolicy");
+            Check(repFromTarget != null && repFromTarget.Status == "Completed" && repFromTarget.Crew == repFresh.Crew
+                && Math.Abs(repFromTarget.Delivered - repFresh.Delivered) < 1e-12
+                && repFromTarget.Material == MaterialId.Stone && repFromTarget.Tile == stoneTarget
+                && wFromTarget.Camps[0].ExpeditionPolicy == null,
+                "T5-1 auto Target(Clay)->null drops stale Target and executes identical automatic Stone expedition");
+            Check(SaveCodec.Fingerprint(wFromOff) == SaveCodec.Fingerprint(wFresh)
+                && SaveCodec.Fingerprint(wFromTarget) == SaveCodec.Fingerprint(wFresh),
+                "T5-1 auto Off->null and Target->null are bit-identical to fresh ExpeditionPolicy==null reference");
+
+            // Also verify Draft vs Prepare parity when an automated camp already has ExpeditionPolicy == null.
+            var wDraft = BuildAutoWorld(null);
+            var wNoDraft = SaveCodec.Load(SaveCodec.Save(wDraft));
+            var draft = TurnPlanner.Draft(wDraft, excludedPlayer: -1);
+            var prepWithDraft = TurnPlanner.Prepare(wDraft, new Dictionary<int, List<Order>>(), null, null, draft);
+            var prepNoDraft = TurnPlanner.Prepare(wNoDraft, new Dictionary<int, List<Order>>());
+            resolver.Resolve(wDraft, prepWithDraft);
+            resolver.Resolve(wNoDraft, prepNoDraft);
+            Check(SaveCodec.Fingerprint(wDraft) == SaveCodec.Fingerprint(wNoDraft),
+                "T5-1 Draft vs Prepare parity preserved for ExpeditionPolicy == null");
+        }
+    }
+
+    private static void Tier5PrePotteryHunterSmoothCalendarCarryCapRegression()
+    {
+        var resolver = new TurnResolver();
+
+        foreach (var model in new[] { DemographicModel.LegacyQoLNetGrowth, DemographicModel.PhysicalMortalityV1 })
+        {
+            string tag = "T5-2 pre-Pottery (" + model + ")";
+            var w = SmallFixture(true);
+            w.Config.DemographicModel = model;
+            w.Config.SupplyRange = 1;
+            w.Config.FissionEnabled = false;
+            w.Config.SmoothCalendar = new SmoothCalendarSettings
+            {
+                Curve = SmoothCalendarCurve.HistoricalExponential,
+                NeolithicStartYear = 1000,
+                Started = true,
+                EpochDays = 0
+            };
+            // Pick startDays right on the steep industrial-join shrink (D_0 > D_1 > D_2).
+            w.Days = 750 * 365;
+            for (int i = 0; i < w.Tiles.Length; i++)
+            {
+                w.Tiles[i].LastEcologyUpdateDays = w.Days;
+                w.Tiles[i].Food = 200;
+                w.Tiles[i].PotentialFood = 400;
+                for (int si = 0; si < 4; si++)
+                {
+                    w.Tiles[i].Seasons[si].MaxFood = 200;
+                    w.Tiles[i].Seasons[si].MaxPotentialFood = 400;
+                }
+            }
+            SmoothCalendar.CommitNextBoundary(w);
+
+            var s0 = w.Societies[0];
+            s0.Progression.Era = Era.Paleolithic;
+            s0.Technology = Technology.None;
+            Array.Clear(s0.Technologies, 0, s0.Technologies.Length);
+            s0.NeolithicTechnologies.Clear();
+            var c0 = w.Camps[0];
+            c0.IsVillage = false;
+            c0.Population = 40;
+            c0.Inventory.Pots = 0;
+            c0.PlantFood = 500000;
+            c0.AnimalFood = 100000;
+            c0.AquaticFood = 50000;
+
+            var h0 = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = c0.Tile,
+                Population = 10,
+                CarriedFood = 0
+            };
+            w.Hunters.Add(h0);
+            Ownership.Bind(w);
+
+            // Verify MaxCapacity == Capacity == 1.0x BaseCapacity (zero phantom 1.50x Pottery bonus).
+            Check(Math.Abs(Supply.MaxCapacity(w, h0) - Supply.Capacity(w, h0)) < 1e-9,
+                tag + ": MaxCapacity equals 1.0x Capacity for Paleolithic pre-Pottery hunter");
+
+            double d0 = w.Config.TurnDays;
+            int tOut1 = w.Map.At(6, 4);
+            int tOut2 = w.Map.At(7, 4);
+
+            // Turn 1: depart out of supply carrying full d0 BaseCapacity.
+            var r1 = resolver.Resolve(w, new Dictionary<int, List<Order>>
+            {
+                { 0, new List<Order> { new Order(OrderKind.Move, h0.Id, destination: tOut1) } }
+            });
+            Check(!r1.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), tag + " Turn 1: zero rejections");
+            double d1 = w.Config.TurnDays;
+            Check(d1 < d0 - 1e-6, tag + ": SmoothCalendar shrinks TurnDays (" + d1 + " < " + d0 + ")");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+
+            // Turn 2: move further out of supply during shrunk TurnDays d1.
+            // Supply.Finish MUST clamp CarriedFood to 1.0x d1 Capacity (NOT 1.50x!).
+            var r2 = resolver.Resolve(w, new Dictionary<int, List<Order>>
+            {
+                { 0, new List<Order> { new Order(OrderKind.Move, h0.Id, destination: tOut2) } }
+            });
+            Check(!r2.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), tag + " Turn 2: zero rejections");
+            Check(h0.Population > 0 && !Supply.Connected(w, h0), tag + " Turn 2: hunter stays alive out of supply");
+            // Check against Turn 2's actual physical duration (d1) capacity (no phantom +50% Pottery carry).
+            double turn2LegalCap = h0.Population * Math.Max(w.Config.CarryingCapacityPerHunter,
+                w.Config.Consumption * d1 / w.Config.BaseDays * w.Config.HunterCarryGenerations);
+            Check(h0.CarriedFood <= turn2LegalCap + 1e-8,
+                tag + " Turn 2: pre-Pottery CarriedFood (" + h0.CarriedFood + ") never exceeds 1.0x turn-duration capacity (" + turn2LegalCap + ")");
+            Check(Math.Abs(Supply.MaxCapacity(w, h0) - Supply.Capacity(w, h0)) < 1e-9,
+                tag + " Turn 2: MaxCapacity remains strictly equal to 1.0x Capacity");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+
+            // Also verify casualties while detached clamp CarriedFood to 1.0x post-casualty Capacity (not 1.50x).
+            int shrunkPop = Math.Max(2, h0.Population - 4);
+            h0.Population = shrunkPop;
+            double overCap = Supply.Capacity(w, h0) * 1.40;
+            h0.CarriedFood = overCap;
+            var dummyRecord = new TurnRecord { Turn = w.Turn, StartDays = w.Days, Duration = w.Config.TurnDays };
+            Supply.Finish(w, dummyRecord);
+            Check(Math.Abs(h0.CarriedFood - Supply.Capacity(w, h0)) < 1e-8,
+                tag + " casualties: Supply.Finish clamps detached pre-Pottery hunter to exact 1.0x Capacity");
+        }
+
+        // Verify Pottery-unlocked camp whose Pots decay completely still retains (1 + PotteryCarryBonus) headroom in
+        // MaxCapacity/CommittedCapacity and passes TurnResolver.Invariants cleanly.
+        {
+            var wPot = SmallFixture(true);
+            wPot.Config.SupplyRange = 1;
+            wPot.Config.Neolithic.PotDecayPerReferenceTurn = 0.999999;
+            var s0 = wPot.Societies[0];
+            s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            var c0 = wPot.Camps[0];
+            c0.Population = 40;
+            c0.Inventory.Pots = 100;
+            c0.PlantFood = 500000;
+            var h0 = new Hunter
+            {
+                Id = wPot.NextId++,
+                Player = 0,
+                SocietyId = s0.Id,
+                SourceCamp = c0.Id,
+                Tile = c0.Tile,
+                Population = 8,
+                CarriedFood = 0
+            };
+            wPot.Hunters.Add(h0);
+            Ownership.Bind(wPot);
+
+            double baseCap = h0.Population * Math.Max(wPot.Config.CarryingCapacityPerHunter,
+                wPot.Config.Consumption * wPot.Config.GenerationIntervals * wPot.Config.HunterCarryGenerations);
+            Check(Supply.MaxCapacity(wPot, h0) > baseCap * 1.49,
+                "T5-2 Pottery camp: MaxCapacity includes PotteryCarryBonus");
+            resolver.Resolve(wPot, new Dictionary<int, List<Order>>
+            {
+                { 0, new List<Order> { new Order(OrderKind.Move, h0.Id, destination: wPot.Map.At(6, 4)) } }
+            });
+            Check(c0.Inventory.Pots < 1.0, "T5-2 Pottery camp: home Pots decayed heavily");
+            Check(Supply.MaxCapacity(wPot, h0) > baseCap * 1.49,
+                "T5-2 Pottery camp: monotonic Pottery tech preserves MaxCapacity headroom after Pot decay");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(wPot)));
+        }
+    }
+
+    private static void Tier5SubEpsilonPerCampContentionRemainderRegression()
+    {
+        var w = SmallFixture(true);
+        w.Config.FissionEnabled = false;
+        w.Config.TradeEnabled = false;
+        w.Resources = CreateTestResources(w);
+
+        // Add a 3rd society + camp so 3 distant camps split Remaining = 2e-12 (~6.67e-13 each < 1e-12).
+        var s2 = new Society { Id = 3, Player = 2, Technology = Technology.Cultivation, Memory = new ContactMemory(w.Config.Width) };
+        s2.Technologies[(int)Technology.Cultivation] = true;
+        s2.Progression.Era = Era.Neolithic;
+        var c2 = new Camp
+        {
+            Id = 12,
+            Player = 2,
+            SocietyId = s2.Id,
+            Tile = w.Map.At(11, 10),
+            Population = 40,
+            IsVillage = true,
+            PlantFood = 5000,
+            AnimalFood = 500,
+            AquaticFood = 500
+        };
+        c2.Bind(s2);
+        w.Societies.Add(s2);
+        w.Camps.Add(c2);
+        w.PlayerCount = 3;
+
+        int stoneTile = w.Map.At(8, 7);
+        var camps = new[] { w.Camps[0], w.Camps[1], c2 };
+        int[] homes = new[] { w.Map.At(5, 7), w.Map.At(11, 7), w.Map.At(8, 10) };
+
+        for (int i = 0; i < camps.Length; i++)
+        {
+            camps[i].Tile = homes[i];
+            camps[i].Population = 40;
+            camps[i].PlantFood = 5000;
+            camps[i].AnimalFood = 500;
+            camps[i].AquaticFood = 500;
+            camps[i].Inventory.Cloth = 200;
+            camps[i].Inventory.Stone = 0;
+            camps[i].EconomyAutomationTurns = 0;
+            MakeSustainableVillageFood(w, camps[i], cultivate: true);
+            Check(w.Map.Distance(homes[i], stoneTile) == 3, "T5-3 camp " + i + " sits at exact distance 3 from stoneTile");
+            foreach (int t in w.Map.Radius(stoneTile, 3))
+                camps[i].People.Memory.Explored.Add(t);
+            AddSurfaceResourceAndKnowledge(w, camps[i].People, stoneTile, MaterialId.Stone, 500);
+        }
+
+        string sourceId = "surface:" + stoneTile + ":" + (int)MaterialId.Stone;
+        var state = new MaterialSourceState
+        {
+            Id = sourceId,
+            Material = MaterialId.Stone,
+            Initial = 500,
+            Remaining = 2e-12,
+            LastDays = 0
+        };
+        w.MaterialSources.Add(state);
+        MaterialEconomy.RegisterSourceState(w, state);
+        Ownership.Bind(w);
+
+        var orders = new Dictionary<int, List<Order>>();
+        for (int i = 0; i < camps.Length; i++)
+            orders[camps[i].Player] = new List<Order> { TargetExpeditionOrder(camps[i], stoneTile, MaterialId.Stone, 25) };
+
+        var rec = new TurnResolver().Resolve(w, orders);
+        Check(!rec.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-3 sub-epsilon contention: zero rejected orders");
+        Check(Math.Abs(state.Remaining - 2e-12) < 1e-24,
+            "T5-3 sub-epsilon contention: state.Remaining preserved at exact 2e-12 (not silently debited to 0)");
+        Check(rec.ExpeditionReports != null && rec.ExpeditionReports.Count == 3,
+            "T5-3 sub-epsilon contention: all 3 camps emit ExpeditionReports");
+        for (int i = 0; i < camps.Length; i++)
+        {
+            var rep = rec.ExpeditionReports.Single(r => r.Camp == camps[i].Id);
+            Check(rep.Status == "Exhausted", "T5-3 camp " + i + ": Status is Exhausted");
+            Check(rep.RealizedGross == 0 && rep.Delivered == 0 && rep.TransitLoss == 0,
+                "T5-3 camp " + i + ": RealizedGross, Delivered, and TransitLoss are all exactly 0");
+            Check(rep.ProvisionFood > 0 && Math.Abs(rep.RefundedFood - rep.ProvisionFood) < 1e-9,
+                "T5-3 camp " + i + ": 100% of ProvisionFood refunded");
+            Check(camps[i].Inventory.Stone == 0, "T5-3 camp " + i + ": Inventory.Stone remains 0");
+        }
+        Check(!rec.MaterialTransfers.Any(m => m.Source == sourceId && m.Role == "Expedition"),
+            "T5-3 sub-epsilon contention: zero Expedition MaterialTransfers recorded");
+        TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+    }
+
+    private static void Tier5ThreeStepBarrierBystanderParityAndTradeGoodsStorageRegression()
+    {
+        var resolver = new TurnResolver();
+
+        // (a) 3-step material barrier bystander parity: Camp B & Camp C must be bit-identical whether
+        //     distant Camp A triggers the 3-step barrier (hasActiveExpeditions == true) or not (false),
+        //     with BOTH GoodsStorageEnabled = true and TradeEnabled = true.
+        {
+            WorldState BuildParityWorld(bool enableCampAExpedition)
+            {
+                var w = SmallFixture(true);
+                w.Config.FissionEnabled = false;
+                w.Config.TradeEnabled = true;
+                w.Config.GoodsStorageEnabled = true;
+                w.Resources = CreateTestResources(w);
+
+                // Add Camp C (Player 2, Society 3) near Camp B (Player 1) so B and C are active bystanders with local production + storage + trade.
+                var s2 = new Society { Id = 3, Player = 2, Technology = Technology.Cultivation, Memory = new ContactMemory(w.Config.Width) };
+                s2.Technologies[(int)Technology.Cultivation] = true;
+                s2.Progression.Era = Era.Neolithic;
+                var c2 = new Camp
+                {
+                    Id = 12,
+                    Player = 2,
+                    SocietyId = s2.Id,
+                    Tile = w.Map.At(16, 10),
+                    Population = 36,
+                    IsVillage = true,
+                    PlantFood = 3000,
+                    AnimalFood = 400,
+                    AquaticFood = 400
+                };
+                c2.Bind(s2);
+                w.Societies.Add(s2);
+                w.Camps.Add(c2);
+                w.PlayerCount = 3;
+
+                var cA = w.Camps[0]; // (4, 4), far from B(14, 10) and C(16, 10)
+                var cB = w.Camps[1]; // (14, 10)
+                var cC = c2;         // (16, 10)
+
+                foreach (var c in new[] { cA, cB, cC })
+                {
+                    c.People.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+                    c.People.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+                    c.People.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+                    c.People.NeolithicTechnologies.Add(NeolithicTech.Construction);
+                    c.Population = 36;
+                    c.PlantFood = 3000;
+                    c.AnimalFood = 400;
+                    c.AquaticFood = 400;
+                    c.Inventory.Pots = 25;
+                    c.Inventory.Cloth = 80;
+                    c.EconomyAutomationTurns = -1;
+                    MakeSustainableVillageFood(w, c, cultivate: true);
+                }
+
+                // Local resources for B and C (independent of A).
+                w.Resources.Stone[cB.Tile] = 400;
+                w.Resources.Clay[cB.Tile] = 400;
+                w.Resources.Wood[cB.Tile] = 400;
+                w.Resources.Stone[cC.Tile] = 400;
+                w.Resources.Clay[cC.Tile] = 400;
+                w.Resources.Wood[cC.Tile] = 400;
+                cB.Inventory.Cloth = 240;
+                cC.Inventory.Cloth = 20;
+                cC.Inventory.HousingMaterial = 120;
+                cB.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+                cC.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+
+                // Mutual contact knowledge between B and C so Trade.Plan evaluates them.
+                foreach (int t in w.Map.Radius(cC.Tile, 2)) cB.People.Memory.Explored.Add(t);
+                foreach (int t in w.Map.Radius(cB.Tile, 2)) cC.People.Memory.Explored.Add(t);
+                cB.People.Memory.Contacts.Add(new SettlementContact { Camp = cC.Id, Owner = cC.Player, Tile = cC.Tile, Turn = w.Turn, Source = ContactSource.Sighting });
+                cC.People.Memory.Contacts.Add(new SettlementContact { Camp = cB.Id, Owner = cB.Player, Tile = cB.Tile, Turn = w.Turn, Source = ContactSource.Sighting });
+
+                int distStoneA = w.Map.At(7, 4);
+                ExploreTiles(w, cA.People, new[] { w.Map.At(5, 4), w.Map.At(6, 4), distStoneA });
+                AddSurfaceResourceAndKnowledge(w, cA.People, distStoneA, MaterialId.Stone, 500);
+                cA.ExpeditionPolicy = enableCampAExpedition
+                    ? new ExpeditionPolicy { Mode = ExpeditionMode.Target, TargetTile = distStoneA, TargetMaterial = MaterialId.Stone, MaxCrewPercent = 25, AllowScouting = false }
+                    : new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+
+                Ownership.Bind(w);
+                return w;
+            }
+
+            var wExp = BuildParityWorld(enableCampAExpedition: true);
+            var wNoExp = BuildParityWorld(enableCampAExpedition: false);
+
+            var rExp = resolver.Resolve(wExp, new Dictionary<int, List<Order>>());
+            var rNoExp = resolver.Resolve(wNoExp, new Dictionary<int, List<Order>>());
+
+            var repA = rExp.ExpeditionReports?.SingleOrDefault(r => r.Camp == wExp.Camps[0].Id);
+            Check(repA != null && repA.Status == "Completed" && repA.Delivered > 0,
+                "T5-4a barrier bystander parity: Camp A genuinely triggers 3-step barrier with completed expedition");
+            Check(rNoExp.ExpeditionReports == null || rNoExp.ExpeditionReports.Count == 0,
+                "T5-4a barrier bystander parity: control world takes single-loop path with zero expeditions");
+
+            string CampSig(Camp c) => string.Join("|",
+                c.Population, c.PlantFood.ToString("R"), c.AnimalFood.ToString("R"), c.AquaticFood.ToString("R"),
+                c.Inventory.Stone.ToString("R"), c.Inventory.Clay.ToString("R"), c.Inventory.Wood.ToString("R"),
+                c.Inventory.Cloth.ToString("R"), c.Inventory.AnimalFabric.ToString("R"),
+                c.Inventory.HousingMaterial.ToString("R"), c.Inventory.Pots.ToString("R"),
+                c.Inventory.HandTools.ToString("R"), c.Inventory.Tools.ToString("R"),
+                c.Inventory.FarmTools.ToString("R"), c.Inventory.HousingUnits.ToString("R"),
+                c.QoL.ToString("R"));
+
+            Check(CampSig(wExp.Camps[1]) == CampSig(wNoExp.Camps[1]),
+                "T5-4a barrier bystander parity: Camp B is bit-identical across 3-step barrier vs single-loop");
+            Check(CampSig(wExp.Camps[2]) == CampSig(wNoExp.Camps[2]),
+                "T5-4a barrier bystander parity: Camp C is bit-identical across 3-step barrier vs single-loop");
+            TurnResolver.Invariants(wExp);
+            TurnResolver.Invariants(wNoExp);
+        }
+
+        // (b) Simultaneous Trade.SettleAfterProduction + GoodsStorageEnabled + active expedition on trading AI camp.
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Config.TradeEnabled = true;
+            w.Config.TradeFoodEnabled = true;
+            w.Config.GoodsStorageEnabled = true;
+            w.Resources = CreateTestResources(w);
+
+            // Player 1 (Camp 11) and Player 2 (Camp 12) are AI players so Trade.Plan runs between them.
+            var s2 = new Society { Id = 3, Player = 2, Technology = Technology.Cultivation, Memory = new ContactMemory(w.Config.Width) };
+            s2.Technologies[(int)Technology.Cultivation] = true;
+            s2.Progression.Era = Era.Neolithic;
+            var c2 = new Camp
+            {
+                Id = 12,
+                Player = 2,
+                SocietyId = s2.Id,
+                Tile = w.Map.At(16, 10),
+                Population = 40,
+                IsVillage = true,
+                PlantFood = 4000,
+                AnimalFood = 400,
+                AquaticFood = 400
+            };
+            c2.Bind(s2);
+            w.Societies.Add(s2);
+            w.Camps.Add(c2);
+            w.PlayerCount = 3;
+
+            var c1 = w.Camps[1]; // (14, 10)
+            foreach (var c in new[] { c1, c2 })
+            {
+                c.People.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+                c.People.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+                c.People.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+                c.People.NeolithicTechnologies.Add(NeolithicTech.Construction);
+                c.Population = 40;
+                c.PlantFood = 4000;
+                c.AnimalFood = 400;
+                c.AquaticFood = 400;
+                c.Inventory.Pots = 30;
+                c.EconomyAutomationTurns = -1;
+                MakeSustainableVillageFood(w, c, cultivate: true);
+            }
+
+            // Asymmetric goods to induce a real post-production goods trade between c1 (Cloth rich) and c2 (HousingMaterial rich).
+            c1.Inventory.Cloth = 300;
+            c1.Inventory.HousingMaterial = 0;
+            c2.Inventory.Cloth = 0;
+            c2.Inventory.HousingMaterial = 200;
+            c2.Inventory.HousingUnits = 20;
+            c1.Inventory.HousingUnits = 0;
+            w.Resources.Clay[c1.Tile] = 400;
+            w.Resources.Wood[c1.Tile] = 400;
+            w.Resources.Stone[c2.Tile] = 400;
+            w.Resources.Clay[c2.Tile] = 400;
+            w.Resources.Wood[c2.Tile] = 400;
+
+            foreach (int t in w.Map.Radius(c2.Tile, 2)) c1.People.Memory.Explored.Add(t);
+            foreach (int t in w.Map.Radius(c1.Tile, 2)) c2.People.Memory.Explored.Add(t);
+            c1.People.Memory.Contacts.Add(new SettlementContact { Camp = c2.Id, Owner = c2.Player, Tile = c2.Tile, Turn = w.Turn, Source = ContactSource.Sighting });
+            c2.People.Memory.Contacts.Add(new SettlementContact { Camp = c1.Id, Owner = c1.Player, Tile = c1.Tile, Turn = w.Turn, Source = ContactSource.Sighting });
+
+            int distStone1 = w.Map.At(11, 10);
+            ExploreTiles(w, c1.People, new[] { w.Map.At(13, 10), w.Map.At(12, 10), distStone1 });
+            AddSurfaceResourceAndKnowledge(w, c1.People, distStone1, MaterialId.Stone, 500);
+            c1.ExpeditionPolicy = new ExpeditionPolicy
+            {
+                Mode = ExpeditionMode.Target,
+                TargetTile = distStone1,
+                TargetMaterial = MaterialId.Stone,
+                MaxCrewPercent = 25,
+                AllowScouting = false
+            };
+            Ownership.Bind(w);
+
+            var rec = resolver.Resolve(w, new Dictionary<int, List<Order>>());
+            var rep1 = rec.ExpeditionReports?.SingleOrDefault(r => r.Camp == c1.Id);
+            Check(rep1 != null && rep1.Status == "Completed" && rep1.Delivered > 0,
+                "T5-4b Trade+GoodsStorage+Expedition: trading camp completes distant Stone expedition");
+            Check(rec.Trades != null && rec.Trades.Count > 0,
+                "T5-4b Trade+GoodsStorage+Expedition: simultaneous Trade.SettleAfterProduction executes at least one trade");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+        }
+    }
+
+    private static void Tier5SimultaneousPastureAndExpeditionDrinkingWaterRegression()
+    {
+        var w = SmallFixture(true);
+        w.Config.Agriculture = new AgriculturalTechnologySettings();
+        w.Config.Pastures = new PastureSettings();
+        var c0 = w.Camps[0];
+        int homeTile = w.Map.At(4, 6);
+        int pastureTile = w.Map.At(4, 9);
+        int expTile = w.Map.At(7, 6);
+        c0.Tile = homeTile;
+        c0.Population = 40;
+        c0.Workforce.Assignments = new List<PopulationAssignment>
+        {
+            new PopulationAssignment { Role = WorkforceRoles.Herder, Population = 10 },
+            new PopulationAssignment { Role = WorkforceRoles.Gatherer, Population = 30 }
+        };
+        c0.PastureRuntime = new PasturePlan { Camp = c0.Id, Home = homeTile, Tile = pastureTile, AwayFraction = 0.6 };
+        c0.ExpeditionRuntime = new ExpeditionPlan { Camp = c0.Id, Home = homeTile, Tile = expTile, Crew = 10, AwayFraction = 0.5 };
+
+        double years = 20.0;
+        double rate = w.Config.Agriculture.AnnualDrinkingPerPerson * years;
+        var claims = IrrigationEconomy.DrinkingClaims(w, years).Where(d => d.Entity == c0.Id).ToArray();
+        Check(claims.Length == 3, "T5-5 3-way water: home + pasture + expedition emit 3 distinct DrinkingClaims");
+        double total = claims.Sum(d => d.Freshwater);
+        Check(Math.Abs(total - 40.0 * rate) < 1e-9,
+            "T5-5 3-way water: total drinking water conserved exactly (" + total + " == " + (40.0 * rate) + ")");
+        Check(claims.Any(d => d.Tile == FreshwaterAccess.Source(w, homeTile) && !d.SeasonalPasture && Math.Abs(d.Freshwater - 29.0 * rate) < 1e-9),
+            "T5-5 3-way water: home residents claim exact 29-person drinking demand");
+        Check(claims.Any(d => d.Tile == FreshwaterAccess.Source(w, pastureTile) && d.SeasonalPasture && Math.Abs(d.Freshwater - 6.0 * rate) < 1e-9),
+            "T5-5 3-way water: away pasture herders claim exact 6-person drinking demand on pasture tile");
+        Check(claims.Any(d => d.Tile == FreshwaterAccess.Source(w, expTile) && !d.SeasonalPasture && Math.Abs(d.Freshwater - 5.0 * rate) < 1e-9),
+            "T5-5 3-way water: away expedition crew claim exact 5-person drinking demand on expedition tile");
+
+        // Clamp check: away (9.0) + AwayCrew (6.0) > Population (12) -> expeditionAway clamped to 3.0, home = 0.0.
+        c0.Population = 12;
+        c0.PastureRuntime.AwayFraction = 0.9; // 9.0 away herders
+        c0.ExpeditionRuntime.Crew = 6;
+        c0.ExpeditionRuntime.AwayFraction = 1.0; // raw 6.0 -> clamped to 3.0
+        var clamped = IrrigationEconomy.DrinkingClaims(w, years).Where(d => d.Entity == c0.Id).ToArray();
+        Check(clamped.All(d => d.Freshwater >= -1e-12), "T5-5 clamp: zero negative drinking water claims");
+        Check(Math.Abs(clamped.Sum(d => d.Freshwater) - 12.0 * rate) < 1e-9,
+            "T5-5 clamp: exact conservation when away herders + expedition crew exceed camp population");
+        Check(clamped.Any(d => d.Tile == FreshwaterAccess.Source(w, expTile) && Math.Abs(d.Freshwater - 3.0 * rate) < 1e-9),
+            "T5-5 clamp: expedition drinking claim clamped cleanly to remaining (Population - away) = 3");
+
+        // Dry distant expedition tile safety: FreshwaterSource == None, Freshwater == 0.
+        var wDry = SmallFixture(true);
+        wDry.Config.Agriculture = new AgriculturalTechnologySettings();
+        wDry.Config.FissionEnabled = false;
+        wDry.Resources = CreateTestResources(wDry);
+        var cDry = wDry.Camps[0];
+        cDry.Tile = wDry.Map.At(4, 6);
+        cDry.Population = 40;
+        cDry.PlantFood = 5000;
+        cDry.Inventory.Cloth = 200;
+        MakeSustainableVillageFood(wDry, cDry, cultivate: true);
+        int dryTile = wDry.Map.At(7, 6);
+        foreach (int t in wDry.Map.Radius(dryTile, 1))
+        {
+            wDry.Tiles[t].FreshwaterSource = FreshwaterSource.None;
+            wDry.Tiles[t].Freshwater = 0;
+            for (int si = 0; si < 4; si++) { wDry.Tiles[t].Seasons[si].AccessibleFreshwater = 0; wDry.Tiles[t].Seasons[si].MaxFreshwater = 0; }
+        }
+        ExploreTiles(wDry, cDry.People, new[] { wDry.Map.At(5, 6), wDry.Map.At(6, 6), dryTile });
+        AddSurfaceResourceAndKnowledge(wDry, cDry.People, dryTile, MaterialId.Stone, 500);
+        var rDry = new TurnResolver().Resolve(wDry, new Dictionary<int, List<Order>>
+        {
+            { 0, new List<Order> { TargetExpeditionOrder(cDry, dryTile, MaterialId.Stone, 25) } }
+        });
+        var repDry = rDry.ExpeditionReports?.SingleOrDefault(r => r.Camp == cDry.Id);
+        Check(repDry != null && repDry.Status == "Completed" && repDry.Delivered > 0,
+            "T5-5 dry distant tile: expedition completes safely without crashing water resolver");
+        TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(wDry)));
+    }
+
+    private static void Tier5RenewableWoodMultiCampContentionAndRegrowthRegression()
+    {
+        var w = SmallFixture(true);
+        w.Config.FissionEnabled = false;
+        w.Config.TradeEnabled = false;
+        w.Resources = CreateTestResources(w);
+
+        // Add 3rd society + camp so we have 1 local camp (Step 4a) + 2 competing distant camps (Step 4b).
+        var s2 = new Society { Id = 3, Player = 2, Technology = Technology.Cultivation, Memory = new ContactMemory(w.Config.Width) };
+        s2.Technologies[(int)Technology.Cultivation] = true;
+        s2.Progression.Era = Era.Neolithic;
+        var c2 = new Camp
+        {
+            Id = 12,
+            Player = 2,
+            SocietyId = s2.Id,
+            Tile = w.Map.At(11, 7),
+            Population = 40,
+            IsVillage = true,
+            PlantFood = 5000,
+            AnimalFood = 500,
+            AquaticFood = 500
+        };
+        c2.Bind(s2);
+        w.Societies.Add(s2);
+        w.Camps.Add(c2);
+        w.PlayerCount = 3;
+
+        int woodTile = w.Map.At(8, 7);
+        w.Tiles[woodTile].Environment = EnvironmentKind.Temperate;
+        w.Tiles[woodTile].NaturalVegetationPotential = VegetationTier.High;
+        w.Tiles[woodTile].CurrentVegetation = VegetationTier.High;
+        for (int si = 0; si < 4; si++) w.Tiles[woodTile].Seasons[si].BiomassRecoveryPerDay = 0.04f;
+
+        var cLocal = w.Camps[0];
+        var cDist1 = w.Camps[1];
+        var cDist2 = c2;
+        cLocal.Tile = w.Map.At(7, 7); // distance 1 from woodTile (local Step 4a!)
+        cDist1.Tile = w.Map.At(5, 7); // distance 3 from woodTile (distant Step 4b!)
+        cDist2.Tile = w.Map.At(11, 7); // distance 3 from woodTile (distant Step 4b!)
+
+        // Place finite opening renewable Wood capacity = 100 units (local Step 4a debits first, leaving < 2x distant demand so D1 & D2 strictly contend!).
+        w.Resources.Wood[woodTile] = (ushort)Math.Round(100.0 / Math.Max(1, w.Resources.SurfaceUnit));
+        w.MaterialIndex = null;
+
+        foreach (var c in new[] { cLocal, cDist1, cDist2 })
+        {
+            c.Population = 40;
+            c.PlantFood = 5000;
+            c.AnimalFood = 500;
+            c.AquaticFood = 500;
+            c.Inventory.Cloth = 200;
+            c.Inventory.Wood = 0;
+            c.EconomyAutomationTurns = 0;
+            MakeSustainableVillageFood(w, c, cultivate: true);
+        }
+        // Keep woodTile itself uncultivated forest so renewable Wood is intact for both local and distant harvesting.
+        w.Tiles[woodTile].CultivationCapital = 0;
+        w.Tiles[woodTile].CultivationOperator = -1;
+        w.Tiles[woodTile].Environment = EnvironmentKind.Temperate;
+        w.Tiles[woodTile].NaturalVegetationPotential = VegetationTier.High;
+        w.Tiles[woodTile].CurrentVegetation = VegetationTier.High;
+        for (int si = 0; si < 4; si++) w.Tiles[woodTile].Seasons[si].BiomassRecoveryPerDay = 0.04f;
+
+        // Give cLocal HandTools + Farmer + Carpenter + Woodcutter + Carpentry so FarmTools actively harvests local Wood in Step 4a.
+        cLocal.People.NeolithicTechnologies.Add(NeolithicTech.Carpentry);
+        cLocal.Inventory.HandTools = 50;
+        cLocal.CraftingPriorities.FarmTools = 1;
+        cLocal.FarmToolsTarget = 30;
+        cLocal.WoodPriority = 1;
+        cLocal.Workforce.Assignments = new List<PopulationAssignment>
+        {
+            new PopulationAssignment { Role = WorkforceRoles.Farmer, Population = 6 },
+            new PopulationAssignment { Role = WorkforceRoles.Woodcutter, Population = 1 },
+            new PopulationAssignment { Role = WorkforceRoles.Carpenter, Population = 2 }
+        };
+        cLocal.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+
+        string woodSourceId = "surface:" + woodTile + ":" + (int)MaterialId.Wood;
+        foreach (var c in new[] { cDist1, cDist2 })
+        {
+            foreach (int t in w.Map.Radius(woodTile, 3)) c.People.Memory.Explored.Add(t);
+            w.MaterialKnowledge.Add(new MaterialKnowledge
+            {
+                Society = c.SocietyId,
+                Source = woodSourceId,
+                Tile = woodTile,
+                Material = MaterialId.Wood,
+                DiscoveredDays = w.Days,
+                SurveyedDays = w.Days,
+                ObservedBand = 2
+            });
+        }
+        MaterialAccessIndex.For(w).RefreshKnowledge(w);
+        Ownership.Bind(w);
+
+        double openingWood = w.Resources.Wood[woodTile] * Math.Max(1, w.Resources.SurfaceUnit);
+        var resolver = new TurnResolver();
+        var r1 = resolver.Resolve(w, new Dictionary<int, List<Order>>
+        {
+            { cDist1.Player, new List<Order> { TargetExpeditionOrder(cDist1, woodTile, MaterialId.Wood, 25) } },
+            { cDist2.Player, new List<Order> { TargetExpeditionOrder(cDist2, woodTile, MaterialId.Wood, 25) } }
+        });
+
+        double localExtracted = r1.MaterialTransfers
+            .Where(m => m.Source == woodSourceId && m.Role != "Expedition")
+            .Sum(m => m.Amount);
+        var repD1 = r1.ExpeditionReports.Single(r => r.Camp == cDist1.Id);
+        var repD2 = r1.ExpeditionReports.Single(r => r.Camp == cDist2.Id);
+        double distExtracted = repD1.RealizedGross + repD2.RealizedGross;
+        var woodState = MaterialEconomy.SourceState(w, woodSourceId);
+        double remainingAfterT1 = woodState != null ? woodState.Remaining : openingWood;
+
+        Check(localExtracted > 0, "T5-6 Wood contention: local camp harvests Wood first in Step 4a (" + localExtracted + ")");
+        Check(repD1.Status == "Contested" && repD2.Status == "Contested",
+            "T5-6 Wood contention: competing distant camps both report Contested");
+        Check(repD1.RealizedGross > 0 && repD2.RealizedGross > 0 && Math.Abs(repD1.RealizedGross - repD2.RealizedGross) < 1e-9,
+            "T5-6 Wood contention: symmetric distant camps receive equal proportional Wood shares");
+        Check(Math.Abs(localExtracted + distExtracted + remainingAfterT1 - openingWood) < 1e-6,
+            "T5-6 Wood contention: exact Wood conservation (local + distant + remaining == opening)");
+        Check(Math.Abs(cDist1.Inventory.Wood - repD1.Delivered) < 1e-8 && Math.Abs(cDist2.Inventory.Wood - repD2.Delivered) < 1e-8,
+            "T5-6 Wood contention: distant Inventory.Wood matches Delivered");
+        TurnResolver.Invariants(w);
+
+        // Turn 2: turn off extraction on all camps and verify renewable Wood regrows strictly.
+        cLocal.Workforce.Assignments.Clear();
+        cDist1.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+        cDist2.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 25, AllowScouting = false };
+        resolver.Resolve(w, new Dictionary<int, List<Order>>());
+        double regrown = ExpeditionEconomy.ProjectSurfaceWoodAvailable(w, woodTile, openingWood, w.Days);
+        Check(regrown > remainingAfterT1 + 1e-3,
+            "T5-6 Wood regrowth: renewable Wood stock regrows on subsequent turn (" + remainingAfterT1 + " -> " + regrown + ")");
+        TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+    }
+
+    private static void Tier5WrappingSeamAndNarrowMapRoutingZeroOmniscienceRegression()
+    {
+        // (a) Standard map wrapping longitude seam (x = 0 <-> x = Width - 1): Distance == 3,
+        //     ruggedness elevation scaling across seam, and unseen-elevation zero-omniscience across seam.
+        WorldState BuildWrapWorld(int width, int height, int campX, int campY, int targetX, int targetY,
+            bool ruggedSeam, bool mutateUnseen)
+        {
+            var cfg = new SimulationConfig
+            {
+                Width = width,
+                Height = height,
+                Players = 1,
+                StartSeparation = 2,
+                Expeditions = new ExpeditionSettings()
+            };
+            var w = new WorldState
+            {
+                Seed = 17,
+                Config = cfg,
+                PlayerCount = 1,
+                NextId = 100,
+                Generation = new GenerationReport { GeneratorVersion = WorldState.GeneratorVersion },
+                Tiles = new Tile[width * height]
+            };
+            for (int i = 0; i < w.Tiles.Length; i++)
+            {
+                var t = new Tile
+                {
+                    Id = i,
+                    Environment = EnvironmentKind.Grassland,
+                    NaturalVegetationPotential = VegetationTier.Medium,
+                    CurrentVegetation = VegetationTier.Medium,
+                    Elevation = 0.50f,
+                    ElevationLevel = 2,
+                    Relief = Relief.Lowland,
+                    WaterBody = WaterKind.None,
+                    FreshwaterSource = FreshwaterSource.River,
+                    Food = 80,
+                    PotentialFood = 160,
+                    Freshwater = 80,
+                    LandCondition = 1,
+                    AquaticCondition = 1
+                };
+                for (int s = 0; s < 4; s++)
+                    t.Seasons[s] = new SeasonData { Temperature = 16, Rain = 0.4f, Moisture = 0.5f, RegionalMoisture = 0.5f, AccessibleFreshwater = 80, MaxFood = 80, MaxPotentialFood = 160, MaxFreshwater = 80, FoodRecoveryPerDay = 0.02f, BiomassRecoveryPerDay = 0.02f, WaterRecoveryPerDay = 0.2f, Habitat = 0.8f };
+                w.Tiles[i] = t;
+            }
+            var soc = new Society { Id = 1, Player = 0, Technology = Technology.Cultivation, Memory = new ContactMemory(width) };
+            soc.Technologies[(int)Technology.Cultivation] = true;
+            soc.Progression.Era = Era.Neolithic;
+            var camp = new Camp { Id = 10, Player = 0, SocietyId = 1, Tile = w.Map.At(campX, campY), Population = 40, IsVillage = true, PlantFood = 1000 };
+            camp.Bind(soc);
+            w.Societies.Add(soc);
+            w.Camps.Add(camp);
+            w.Resources = CreateTestResources(w);
+
+            int target = w.Map.At(targetX, targetY);
+            // Explore wrapping corridor across x=0 <-> x=width-1.
+            var explored = new HashSet<int> { camp.Tile, w.Map.At(0, campY), w.Map.At(width - 1, campY), target };
+            // Also include live vision of camp so we know the exact known set.
+            foreach (int t in w.Map.Radius(camp.Tile, cfg.VisionRadius)) explored.Add(t);
+            ExploreTiles(w, soc, explored);
+            AddSurfaceResourceAndKnowledge(w, soc, target, MaterialId.Stone, 400);
+
+            if (ruggedSeam)
+            {
+                w.Tiles[w.Map.At(0, campY)].Elevation = 0.95f;
+                w.Tiles[w.Map.At(0, campY)].ElevationLevel = 5;
+                w.Tiles[w.Map.At(width - 1, campY)].Elevation = 0.20f;
+                w.Tiles[w.Map.At(width - 1, campY)].ElevationLevel = 1;
+            }
+
+            if (mutateUnseen)
+            {
+                for (int i = 0; i < w.Tiles.Length; i++)
+                {
+                    if (explored.Contains(i)) continue;
+                    w.Tiles[i].Elevation = (i % 2 == 0) ? 0.99f : 0.05f;
+                    w.Tiles[i].ElevationLevel = (i % 2 == 0) ? 6 : 1;
+                }
+            }
+
+            Ownership.Bind(w);
+            return w;
+        }
+
+        // Standard width=24 seam: (1, 6) -> (0, 6) -> (23, 6) -> (22, 6), Distance == 3.
+        {
+            var wFlat = BuildWrapWorld(24, 16, 1, 6, 22, 6, ruggedSeam: false, mutateUnseen: false);
+            var wFlatMut = BuildWrapWorld(24, 16, 1, 6, 22, 6, ruggedSeam: false, mutateUnseen: true);
+            var wRugged = BuildWrapWorld(24, 16, 1, 6, 22, 6, ruggedSeam: true, mutateUnseen: false);
+            var wRuggedMut = BuildWrapWorld(24, 16, 1, 6, 22, 6, ruggedSeam: true, mutateUnseen: true);
+
+            int target = wFlat.Map.At(22, 6);
+            var rFlat = ExpeditionEconomy.ReachableKnownCosts(wFlat, wFlat.Camps[0]);
+            var rFlatMut = ExpeditionEconomy.ReachableKnownCosts(wFlatMut, wFlatMut.Camps[0]);
+            var rRug = ExpeditionEconomy.ReachableKnownCosts(wRugged, wRugged.Camps[0]);
+            var rRugMut = ExpeditionEconomy.ReachableKnownCosts(wRuggedMut, wRuggedMut.Camps[0]);
+
+            Check(rFlat.TryGetValue(target, out var costFlat) && costFlat.Distance == 3,
+                "T5-7a wrap seam: ReachableKnownCosts routes across x=0<->x=23 with Distance==3");
+            Check(rRug.TryGetValue(target, out var costRug) && costRug.Distance == 3 && costRug.EffectiveDistance > costFlat.EffectiveDistance + 1e-6,
+                "T5-7a wrap seam: known elevation gradient across seam increases EffectiveDistance (" + costFlat.EffectiveDistance + " -> " + costRug.EffectiveDistance + ")");
+            Check(rFlatMut.TryGetValue(target, out var costFlatMut) && BitConverter.DoubleToInt64Bits(costFlat.EffectiveDistance) == BitConverter.DoubleToInt64Bits(costFlatMut.EffectiveDistance),
+                "T5-7a wrap seam: unseen-elevation mutation yields bit-identical EffectiveDistance (flat)");
+            Check(rRugMut.TryGetValue(target, out var costRugMut) && BitConverter.DoubleToInt64Bits(costRug.EffectiveDistance) == BitConverter.DoubleToInt64Bits(costRugMut.EffectiveDistance),
+                "T5-7a wrap seam: unseen-elevation mutation yields bit-identical EffectiveDistance (rugged)");
+            var sites = ExpeditionEconomy.LegalSites(wFlat, wFlat.Camps[0]);
+            Check(sites.Any(s => s.Tile == target && s.Material == MaterialId.Stone && s.Distance == 3),
+                "T5-7a wrap seam: LegalSites surfaces distant target across longitude seam at Distance==3");
+        }
+
+        // (b) Narrow map Width=6 (< 2*TerrainMetrics.NeighborhoodRadius+1 = 9 -> triggers narrowIds != null branch).
+        {
+            Check(6 < 2 * TerrainMetrics.NeighborhoodRadius + 1, "T5-7b narrow map: Width=6 genuinely enters narrowIds != null branch");
+            var wNarrow = BuildWrapWorld(6, 10, 1, 4, 4, 4, ruggedSeam: true, mutateUnseen: false);
+            var wNarrowMut = BuildWrapWorld(6, 10, 1, 4, 4, 4, ruggedSeam: true, mutateUnseen: true);
+            int target = wNarrow.Map.At(4, 4);
+            var rN = ExpeditionEconomy.ReachableKnownCosts(wNarrow, wNarrow.Camps[0]);
+            var rNMut = ExpeditionEconomy.ReachableKnownCosts(wNarrowMut, wNarrowMut.Camps[0]);
+            Check(rN.TryGetValue(target, out var cN) && cN.Distance == 3 && ExpeditionSettings.Finite(cN.EffectiveDistance) && cN.EffectiveDistance >= 3.0,
+                "T5-7b narrow map: ReachableKnownCosts routes across narrow wrap seam with Distance==3");
+            Check(rNMut.TryGetValue(target, out var cNMut) && BitConverter.DoubleToInt64Bits(cN.EffectiveDistance) == BitConverter.DoubleToInt64Bits(cNMut.EffectiveDistance),
+                "T5-7b narrow map: unseen-elevation zero-omniscience holds bit-identically with narrowIds != null");
+            var sitesN = ExpeditionEconomy.LegalSites(wNarrow, wNarrow.Camps[0]);
+            Check(sitesN.Any(s => s.Tile == target && s.Material == MaterialId.Stone && s.Distance == 3),
+                "T5-7b narrow map: LegalSites succeeds cleanly on narrow wrapping map");
+        }
+    }
+
+    private static void Tier5MultiSettlementSinglePlayerSecondaryScoutDispatchRegression()
+    {
+        var w = SmallFixture(true);
+        w.Config.FissionEnabled = false;
+        w.Config.TradeEnabled = false;
+        w.Resources = CreateTestResources(w);
+
+        // Give Player 0 (Society 1) TWO settlements: primary c0 (rich local Stone/Clay/Wood) and secondary cSec (zero Stone -> acute MaterialSearch).
+        var s0 = w.Societies[0];
+        s0.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+        s0.NeolithicTechnologies.Add(NeolithicTech.Weaving);
+
+        var cPrimary = w.Camps[0];
+        cPrimary.Tile = w.Map.At(4, 4);
+        cPrimary.Population = 45;
+        cPrimary.PlantFood = 6000;
+        cPrimary.AnimalFood = 600;
+        cPrimary.AquaticFood = 600;
+        cPrimary.Inventory.Cloth = 200;
+        cPrimary.Inventory.Stone = 50;
+        cPrimary.Inventory.Clay = 50;
+        cPrimary.Inventory.Wood = 50;
+        cPrimary.EconomyAutomationTurns = -1;
+        MakeSustainableVillageFood(w, cPrimary, cultivate: true);
+        w.Resources.Stone[cPrimary.Tile] = 500;
+        w.Resources.Clay[cPrimary.Tile] = 500;
+        w.Resources.Wood[cPrimary.Tile] = 500;
+
+        var cSecondary = new Camp
+        {
+            Id = 15,
+            Player = 0,
+            SocietyId = s0.Id,
+            Tile = w.Map.At(16, 4),
+            Population = 45,
+            IsVillage = true,
+            PlantFood = 6000,
+            AnimalFood = 600,
+            AquaticFood = 600,
+            EconomyAutomationTurns = -1
+        };
+        cSecondary.Inventory.Cloth = 200;
+        cSecondary.Inventory.Stone = 0;
+        cSecondary.Inventory.HandTools = 0;
+        cSecondary.Inventory.Tools = 0;
+        cSecondary.Inventory.FarmTools = 0;
+        cSecondary.Bind(s0);
+        w.Camps.Add(cSecondary);
+        MakeSustainableVillageFood(w, cSecondary, cultivate: true);
+        // Local Clay + Wood at cSecondary, ZERO local Stone -> acute MaterialSearch(Stone) on secondary camp only.
+        w.Resources.Clay[cSecondary.Tile] = 500;
+        w.Resources.Wood[cSecondary.Tile] = 500;
+        w.MaterialIndex = null;
+        Ownership.Bind(w);
+
+        var builder = new AgentObservationBuilder();
+        var policy = new HeuristicTribePolicy();
+        var obs1 = builder.Build(w, 0);
+        Check(obs1.Settlements.Count == 2 && obs1.CampId == cPrimary.Id,
+            "T5-8 multi-settlement single-player: observation exposes primary + secondary settlement");
+
+        var decision1 = policy.Decide(obs1, cPrimary.Mandate);
+        var secDispatch = decision1.Orders.FirstOrDefault(o => o.Entity == cSecondary.Id && o.Kind == OrderKind.Dispatch);
+        Check(secDispatch != null && secDispatch.ScoutObjective == ScoutObjective.MaterialSearch
+            && secDispatch.RequestAutomaticEconomy,
+            "T5-8 multi-settlement single-player: secondary camp dispatches bounded MaterialSearch scout with RequestAutomaticEconomy");
+        foreach (var o in decision1.Orders)
+            Check(OrderRules.Validate(obs1, o) == null, "T5-8 Turn 1 order validates cleanly: " + o);
+
+        var resolver = new TurnResolver();
+        var rec1 = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, decision1.Orders } });
+        Check(!rec1.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-8 Turn 1: zero rejected orders");
+        int secScouts1 = w.Hunters.Count(h => h.SourceCamp == cSecondary.Id && h.ScoutObjective != ScoutObjective.None);
+        Check(secScouts1 == 1, "T5-8 Turn 1: secondary camp has exactly 1 active scout");
+
+        // Turn 2: secondary camp must NOT dispatch a second scout (<= 1 scout per camp cap).
+        var obs2 = builder.Build(w, 0);
+        var decision2 = policy.Decide(obs2, cPrimary.Mandate);
+        Check(!decision2.Orders.Any(o => o.Entity == cSecondary.Id && o.Kind == OrderKind.Dispatch),
+            "T5-8 Turn 2: secondary camp respects <= 1 active scout per camp cap");
+        foreach (var o in decision2.Orders)
+            Check(OrderRules.Validate(obs2, o) == null, "T5-8 Turn 2 order validates cleanly: " + o);
+        var rec2 = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, decision2.Orders } });
+        Check(!rec2.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-8 Turn 2: zero rejected orders");
+        TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+    }
+
+    private static void Tier5ZeroPopCampRevivalScoutAndStrandedIslandScoutRegression()
+    {
+        var builder = new AgentObservationBuilder();
+        var policy = new HeuristicTribePolicy();
+        var resolver = new TurnResolver();
+
+        // (a) Returning active scout reviving a 0-population home camp (camp.Population == 0 && LinkedPopulation > 0).
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(4, 4);
+            c0.Population = 0;
+            c0.PlantFood = 500;
+            c0.AnimalFood = 100;
+            c0.AquaticFood = 100;
+            var scout = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = c0.SocietyId,
+                SourceCamp = c0.Id,
+                Tile = w.Map.At(6, 4),
+                Population = 6,
+                CarriedFood = 200,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = w.Map.At(8, 4),
+                ScoutHomeReturn = false,
+                ScoutExcursionTurns = 1
+            };
+            w.Hunters.Add(scout);
+            ExploreTiles(w, c0.People, new[] { c0.Tile, w.Map.At(5, 4), w.Map.At(6, 4) });
+            Ownership.Bind(w);
+
+            bool revived = false;
+            for (int turn = 0; turn < 5; turn++)
+            {
+                var obs = builder.Build(w, 0);
+                var dec = policy.Decide(obs, c0.Mandate);
+                foreach (var o in dec.Orders)
+                    Check(OrderRules.Validate(obs, o) == null, "T5-9a revival turn " + turn + " order valid: " + o);
+                var rec = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, dec.Orders } });
+                Check(!rec.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-9a revival turn " + turn + ": zero rejections");
+                TurnResolver.Invariants(w);
+                if (c0.Population > 0 && !w.Hunters.Any(h => h.Id == scout.Id))
+                {
+                    revived = true;
+                    break;
+                }
+            }
+            Check(revived, "T5-9a revival: returning active scout cleanly reintegrates into and revives 0-population home camp");
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+        }
+
+        // (b) Stranded multi-tile island scout with ScoutHomeReturn == true: emits zero rejected orders across 3 turns.
+        {
+            var w = SmallFixture(true);
+            w.Config.FissionEnabled = false;
+            w.Resources = CreateTestResources(w);
+            var c0 = w.Camps[0];
+            c0.Tile = w.Map.At(4, 4);
+            c0.Population = 40;
+            c0.PlantFood = 5000;
+            MakeSustainableVillageFood(w, c0, cultivate: true);
+
+            // Make a 3-tile land island at (14, 6), (15, 6), (14, 7) completely surrounded by impassable Ocean.
+            var island = new HashSet<int> { w.Map.At(14, 6), w.Map.At(15, 6), w.Map.At(14, 7) };
+            foreach (int t in island)
+            {
+                foreach (int nb in w.Map.Neighbors(t))
+                {
+                    if (island.Contains(nb)) continue;
+                    w.Tiles[nb].WaterBody = WaterKind.Saltwater;
+                    w.Tiles[nb].Environment = EnvironmentKind.Ocean;
+                    w.Tiles[nb].Elevation = 0.05f;
+                    w.Tiles[nb].ElevationLevel = 0;
+                    w.Tiles[nb].FreshwaterSource = FreshwaterSource.None;
+                    w.Tiles[nb].Freshwater = 0;
+                    for (int si = 0; si < 4; si++) { w.Tiles[nb].Seasons[si].AccessibleFreshwater = 0; w.Tiles[nb].Seasons[si].MaxFreshwater = 0; }
+                }
+            }
+            int startIsland = w.Map.At(14, 6);
+            var stranded = new Hunter
+            {
+                Id = w.NextId++,
+                Player = 0,
+                SocietyId = c0.SocietyId,
+                SourceCamp = c0.Id,
+                Tile = startIsland,
+                Population = 6,
+                CarriedFood = 2000,
+                ScoutObjective = ScoutObjective.MaterialSearch,
+                ScoutTargetTile = c0.Tile,
+                ScoutHomeReturn = true,
+                ScoutExcursionTurns = 5
+            };
+            w.Hunters.Add(stranded);
+            ExploreTiles(w, c0.People, island);
+            Ownership.Bind(w);
+
+            for (int turn = 0; turn < 3; turn++)
+            {
+                var obs = builder.Build(w, 0);
+                var dec = policy.Decide(obs, c0.Mandate);
+                foreach (var o in dec.Orders)
+                    Check(OrderRules.Validate(obs, o) == null, "T5-9b stranded turn " + turn + " order valid: " + o);
+                var rec = resolver.Resolve(w, new Dictionary<int, List<Order>> { { 0, dec.Orders } });
+                Check(!rec.Events.Any(e => e.StartsWith("Rejected", StringComparison.Ordinal)), "T5-9b stranded turn " + turn + ": zero rejected orders");
+                TurnResolver.Invariants(w);
+            }
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+        }
+    }
+
+    private static void Tier5CorruptedSaveValidationRejectionRegression()
+    {
+        void ExpectSaveAndInvariantsReject(WorldState bad, string label)
+        {
+            ExpectThrows<InvalidOperationException>(() => TurnResolver.Invariants(bad),
+                label + " rejected by TurnResolver.Invariants");
+            byte[] saved = SaveCodec.Save(bad);
+            ExpectThrows<InvalidOperationException>(() => SaveCodec.Load(saved),
+                label + " rejected by SaveCodec.Load");
+        }
+
+        // 1. Duplicate (Society, Source, Tile) in WorldState.MaterialKnowledge.
+        {
+            var w = SmallFixture(true);
+            int tile = w.Map.At(7, 4);
+            string src = "surface:" + tile + ":1";
+            w.MaterialKnowledge.Add(new MaterialKnowledge { Society = w.Societies[0].Id, Source = src, Tile = tile, Material = MaterialId.Stone, DiscoveredDays = 0, SurveyedDays = 0, ObservedBand = 3 });
+            w.MaterialKnowledge.Add(new MaterialKnowledge { Society = w.Societies[0].Id, Source = src, Tile = tile, Material = MaterialId.Stone, DiscoveredDays = 10, SurveyedDays = 100, ObservedBand = 4 });
+            ExpectSaveAndInvariantsReject(w, "T5-10 duplicate (Society, Source, Tile) in MaterialKnowledge");
+
+            // Distinct Society on same (Source, Tile) must remain valid.
+            w.MaterialKnowledge[1].Society = w.Societies[1].Id;
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+            Check(true, "T5-10 distinct Society on same (Source, Tile) remains valid");
+        }
+
+        // 2. Society.SurveyMemory.Count > MaxSurveyEntriesPerSociety.
+        {
+            var w = SmallFixture(true);
+            w.Config.Expeditions.MaxSurveyEntriesPerSociety = 3;
+            for (int i = 0; i < 3; i++)
+                w.Societies[0].SurveyMemory.Add(new TileSurveySnapshot { Tile = w.Map.At(5 + i, 4), SurveyedDays = 10 * i, FreshwaterSource = FreshwaterSource.River });
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(w)));
+            Check(true, "T5-10 SurveyMemory.Count == MaxSurveyEntriesPerSociety passes validation");
+
+            w.Societies[0].SurveyMemory.Add(new TileSurveySnapshot { Tile = w.Map.At(8, 4), SurveyedDays = 30, FreshwaterSource = FreshwaterSource.River });
+            ExpectSaveAndInvariantsReject(w, "T5-10 SurveyMemory.Count > MaxSurveyEntriesPerSociety");
+        }
+
+        // 3. Corrupted TurnRecord.ExpeditionReports (null, out-of-range Tile, invalid Material, negative Distance/Crew/ProvisionFood,
+        //    NaN Delivered, Inf EffectiveDistance, WorkFraction > 1 or < 0), plus valid Source==null preflight cancelled report.
+        {
+            WorldState WorldWithReport(ExpeditionReport report)
+            {
+                var w = SmallFixture(true);
+                w.History.Add(new TurnRecord
+                {
+                    Turn = 0,
+                    StartDays = 0,
+                    Duration = w.Config.TurnDays,
+                    ExpeditionReports = new List<ExpeditionReport> { report }
+                });
+                return w;
+            }
+
+            int validTile = SmallFixture(true).Map.At(7, 4);
+            int tileCount = SmallFixture(true).Tiles.Length;
+
+            // Valid preflight cancelled report with Source == null must pass cleanly.
+            var wValidNullSource = WorldWithReport(new ExpeditionReport
+            {
+                Camp = 10,
+                Source = null,
+                Tile = validTile,
+                Material = MaterialId.Stone,
+                Distance = 0,
+                Crew = 0,
+                WorkFraction = 0,
+                Status = "Cancelled",
+                Reason = "Camp is relocating or abandoning"
+            });
+            TurnResolver.Invariants(SaveCodec.Load(SaveCodec.Save(wValidNullSource)));
+            Check(true, "T5-10 valid cancelled ExpeditionReport with Source == null passes validation");
+
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = -1, Material = MaterialId.Stone }),
+                "T5-10 ExpeditionReport negative Tile");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = tileCount, Material = MaterialId.Stone }),
+                "T5-10 ExpeditionReport out-of-bounds Tile");
+            ExpectThrows<InvalidOperationException>(
+                () => TurnResolver.Invariants(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = (MaterialId)999 })),
+                "T5-10 ExpeditionReport undefined MaterialId rejected by TurnResolver.Invariants");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, Distance = -1 }),
+                "T5-10 ExpeditionReport negative Distance");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, Crew = -2 }),
+                "T5-10 ExpeditionReport negative Crew");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, ProvisionFood = -10 }),
+                "T5-10 ExpeditionReport negative ProvisionFood");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, Delivered = double.NaN }),
+                "T5-10 ExpeditionReport NaN Delivered");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, EffectiveDistance = double.PositiveInfinity }),
+                "T5-10 ExpeditionReport Infinity EffectiveDistance");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, WorkFraction = 1.5 }),
+                "T5-10 ExpeditionReport WorkFraction > 1");
+            ExpectSaveAndInvariantsReject(WorldWithReport(new ExpeditionReport { Camp = 10, Tile = validTile, Material = MaterialId.Stone, WorkFraction = -0.1 }),
+                "T5-10 ExpeditionReport negative WorkFraction");
+        }
+    }
+
     public static int Run()
     {
         checks = 0;
@@ -7589,6 +8817,17 @@ internal static class ExpeditionChecks
         Wp4Iter5F13ClayWoodDisplacementNoOverhaulRegression();
         // WP5 (F14) hover details, remembered hover, privacy & presentation contracts
         Wp5HoverDetailsAndPresentationContractChecks();
+        // M6 Tier 5 white-box adversarial regressions (10 tests covering Bugs 1–6 & coverage gaps)
+        Tier5EconomyOrderClearingExpeditionNullRegression();
+        Tier5PrePotteryHunterSmoothCalendarCarryCapRegression();
+        Tier5SubEpsilonPerCampContentionRemainderRegression();
+        Tier5ThreeStepBarrierBystanderParityAndTradeGoodsStorageRegression();
+        Tier5SimultaneousPastureAndExpeditionDrinkingWaterRegression();
+        Tier5RenewableWoodMultiCampContentionAndRegrowthRegression();
+        Tier5WrappingSeamAndNarrowMapRoutingZeroOmniscienceRegression();
+        Tier5MultiSettlementSinglePlayerSecondaryScoutDispatchRegression();
+        Tier5ZeroPopCampRevivalScoutAndStrandedIslandScoutRegression();
+        Tier5CorruptedSaveValidationRejectionRegression();
         Console.WriteLine("PASS: " + checks + " expedition assertions");
         return checks;
     }

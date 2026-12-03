@@ -14,9 +14,11 @@ namespace Anthropocene.Simulation
         internal static double MaxCapacity(WorldState w, Hunter h)
         {
             double baseCapacity = BaseCapacity(w, h);
-            return w.Config.Expeditions == null
-                ? baseCapacity
-                : baseCapacity * (1.0 + w.Config.Expeditions.PotteryCarryBonus);
+            if (w.Config.Expeditions == null) return baseCapacity;
+            var camp = w.Camps.FirstOrDefault(c => c.Id == h.SourceCamp);
+            return camp?.People != null && camp.People.HasTech(NeolithicTech.Pottery)
+                ? baseCapacity * (1.0 + w.Config.Expeditions.PotteryCarryBonus)
+                : baseCapacity;
         }
         public static double Capacity(WorldState w, Hunter h)
         {
@@ -38,8 +40,11 @@ namespace Anthropocene.Simulation
             double baseCommitted = h.Population * Math.Max(w.Config.CarryingCapacityPerHunter,
                 w.Config.Consumption * days / w.Config.BaseDays * w.Config.HunterCarryGenerations);
             if (w.Config.Expeditions == null) return baseCommitted;
+            var camp = w.Camps.FirstOrDefault(c => c.Id == h.SourceCamp);
             // Jars loaded at departure remain in the detached party's hands even if home-camp Pots decay or are traded.
-            return baseCommitted * (1.0 + w.Config.Expeditions.PotteryCarryBonus);
+            return camp?.People != null && camp.People.HasTech(NeolithicTech.Pottery)
+                ? baseCommitted * (1.0 + w.Config.Expeditions.PotteryCarryBonus)
+                : baseCommitted;
         }
 
         private static LogisticsRecord Entry(TurnRecord record, Hunter h)
