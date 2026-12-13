@@ -690,7 +690,7 @@ namespace Anthropocene.Simulation
                     // Pots: the reserve the desired storage needs beyond natural storage, less the pots
                     // that survive this turn's decay; Quantity is the existing gap.
                     double potNeed = NeolithicProduction.TargetPots(w, d.Preview, years);
-                    double potValue = PotValue(n, ExpansionValuation.FoodValue(cfg, c)) * PriorityMultiplier(claim);
+                    double potValue = PotValue(n, ExpansionValuation.FoodValue(cfg, c)) * FoodPreservation.StorageMultiplier(w, c) * PriorityMultiplier(claim);
                     if (!(potNeed > 0) || !(potValue > 0)) continue;
                     double potLabour = Labour(claim.Recipe);
                     if (!(potLabour > 0)) continue;

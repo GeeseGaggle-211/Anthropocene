@@ -223,10 +223,15 @@ namespace Anthropocene.Simulation
             w.Hunters.RemoveAll(h => h.Population <= 0);
             Ownership.Bind(w);
             foreach (var camp in w.Camps.OrderBy(c => c.Id)) BreakthroughBound(w, camp, record);
-            using (PhaseProfile.Scope("Technology")) TechnologyDiscovery.Resolve(w, record);
+            using (PhaseProfile.Scope("Technology"))
+            {
+                TechnologyDiscovery.Resolve(w, record);
+                SecondTierTechnology.Resolve(w, record);
+            }
             AgriculturalTechnology.Close(w, record);
             SubsistenceTechnology.Close(w, record);
             KilnEconomy.Close(w, record); WeirEconomy.Close(w, record);
+            FoodPreservation.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
             using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
             if (ExpeditionEconomy.Enabled(w))
