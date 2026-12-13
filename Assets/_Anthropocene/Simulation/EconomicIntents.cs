@@ -34,6 +34,8 @@ namespace Anthropocene.Simulation
             return copy;
         }
         public IEnumerable<double> Values() => new[] { MaterialGatherers, ExpansionFarmers, EquipmentTarget };
+        // Explicitly clears any turn-local [NonSerialized] labor authority fields at TurnResolver Close.
+        internal void ClearTurnLocalState() { }
     }
     [Serializable]
     public sealed class EconomicIntent

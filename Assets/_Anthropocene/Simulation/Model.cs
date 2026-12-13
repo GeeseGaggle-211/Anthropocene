@@ -36,6 +36,10 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public ExpeditionSettings Expeditions;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         [System.Runtime.Serialization.OptionalField] public FoodPreservationSettings Preservation;
+        // Opt-in one-time settling grace and plant-cloth tents (SaveCodec v16 XML header).
+        [System.Runtime.Serialization.OptionalField] public bool SettlingGraceOnce;
+        [System.Runtime.Serialization.OptionalField] public bool PlantTentsEnabled;
+        public bool UsesSave16Extensions() => SettlingGraceOnce || PlantTentsEnabled || (Neolithic != null && Neolithic.SubsistenceNeedsCovered);
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -52,6 +56,9 @@ namespace Anthropocene.Simulation
             SmoothCalendar = null;
             Civic = null;
             Expeditions = null;
+            Preservation = null;
+            SettlingGraceOnce = false;
+            PlantTentsEnabled = false;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -526,12 +533,18 @@ namespace Anthropocene.Simulation
         {
             // Deserializers do not run field initializers. Values present in the save,
             // including legitimate zeros, overwrite these absent-field defaults.
+            ParentCampId = -1;
+            PhysicalClothingPerCapita = null;
+            SettledExpectationEstablished = false;
+            SettlingYears = SiteYears = 0;
             CultivationFocusTile = -1; StonePriority = ClayPriority = WoodPriority = 1;
             QoL = FoodNeedsMetRatio = WaterNeedsMetRatio = ClothPerCapita = HousingPerCapita = 1;
             DemographicGrowthMultiplier = 1;
             LastSelectedFishingGrounds = null;
         }
         public int Id, Player, SocietyId, Tile, Population, DeficitTurns;
+        // Founding settlement ID recorded in Fission.Found; -1 for founding camps and older saves.
+        [System.Runtime.Serialization.OptionalField] public int ParentCampId = -1;
         public double PlantFood, AnimalFood, AquaticFood;
         public double Food
         {
@@ -556,7 +569,10 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double KilnServiceUsed;
         [System.Runtime.Serialization.OptionalField] public int CultivationFocusTile = -1;
         [System.Runtime.Serialization.OptionalField] public double QoL = 1.0, FoodNeedsMetRatio = 1.0, ClothPerCapita = 1.0, HousingPerCapita = 1.0;
+        [System.Runtime.Serialization.OptionalField] public double? PhysicalClothingPerCapita;
         [System.Runtime.Serialization.OptionalField] public double StationaryYears, RudimentaryExpectation, WaterNeedsMetRatio = 1;
+        [System.Runtime.Serialization.OptionalField] public bool SettledExpectationEstablished;
+        [System.Runtime.Serialization.OptionalField] public double SettlingYears, SiteYears;
         [System.Runtime.Serialization.OptionalField] public double FabricConsumed, HousingDemand, HousingReplacementDemand, HousingGrowthDemand;
         // Turn-local provenance of FabricConsumed. Physical demography may reconcile the finite textile envelope after
         // needs resolve; these values are never authoritative save state.

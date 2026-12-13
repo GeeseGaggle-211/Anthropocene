@@ -264,6 +264,7 @@ namespace Anthropocene.Simulation
             WelfareDiagnostics.Capture(w, record);
             foreach (var change in touched.Values.OrderBy(t => t.Tile))
             { change.AfterFood = w.Tiles[change.Tile].Food; change.AfterPotentialFood = w.Tiles[change.Tile].PotentialFood; change.AfterFreshwater = w.Tiles[change.Tile].Freshwater; change.AfterLandCondition = w.Tiles[change.Tile].LandCondition; change.AfterAquaticCondition = w.Tiles[change.Tile].AquaticCondition; record.Changes.Add(change); }
+            ClearTurnLocalState(w, touched.Keys);
             // Untouched tiles follow the recorded configuration/clock regeneration rule; replay does not need world-sized snapshots each turn.
             using (PhaseProfile.Scope("Invariants")) Invariants(w, peopleBefore + record.Growth - record.Deaths, touched.Keys.Select(id => w.Tiles[id]));
             // Per-claim pressure and numerical balances are transient phase diagnostics.
@@ -311,6 +312,74 @@ namespace Anthropocene.Simulation
             }
             SmoothCalendar.CommitNextBoundary(w);
             LastMetrics.TotalMilliseconds = resolutionTimer.Elapsed.TotalMilliseconds; return record;
+        }
+
+        // Explicitly resets allowlisted turn-local [NonSerialized] runtime fields at the TurnResolver Close
+        // boundary so live worlds match SaveCodec.Load(SaveCodec.Save(world)) bit-for-bit without reflection hacks.
+        // Structural references and persistent caches (Camp.people, WorldState.map, terrainMetrics,
+        // MaterialIndex, HousingIndex, PendingTechnologyUnlocks, Diagnostics) are explicitly EXCLUDED.
+        public static void ClearTurnLocalState(WorldState world, IEnumerable<int> tileScope = null)
+        {
+            if (world == null) return;
+            if (world.Camps != null)
+            {
+                for (int i = 0; i < world.Camps.Count; i++)
+                {
+                    var camp = world.Camps[i];
+                    if (camp == null) continue;
+                    camp.KilnServiceUsed = 0;
+                    camp.ResolvedClothConsumed = 0;
+                    camp.ResolvedAnimalFabricConsumed = 0;
+                    camp.DemographicDeficitMergeWeight = 0;
+                    camp.DraftRuntime = null;
+                    camp.LivestockSavingsTarget = 0;
+                    camp.PastureRuntime = null;
+                    camp.ExpeditionRuntime = null;
+                    camp.SanitationWaterDelivered = 0;
+                    camp.ActiveSanitationCapital = 0;
+                    camp.UseActiveSanitationCapital = false;
+                    camp.TradeExports = null;
+                    camp.TradeOwed = null;
+                    camp.TradeImports = null;
+                    camp.GoodsStorage = null;
+                    camp.EconomicLabor?.ClearTurnLocalState();
+                }
+            }
+            if (world.Hunters != null)
+            {
+                for (int i = 0; i < world.Hunters.Count; i++)
+                {
+                    var hunter = world.Hunters[i];
+                    if (hunter != null) hunter.DemographicDeficitMergeWeight = 0;
+                }
+            }
+            if (world.Tiles != null)
+            {
+                if (tileScope != null)
+                {
+                    foreach (int id in tileScope)
+                        if (id >= 0 && id < world.Tiles.Length && world.Tiles[id].CultivationOperatingFraction != 0)
+                            world.Tiles[id].CultivationOperatingFraction = 0;
+                    if (world.Camps != null && world.Config != null)
+                    {
+                        var map = world.Map;
+                        for (int i = 0; i < world.Camps.Count; i++)
+                        {
+                            var camp = world.Camps[i];
+                            if (camp == null || camp.Tile < 0 || camp.Tile >= world.Tiles.Length) continue;
+                            foreach (int id in map.Radius(camp.Tile, 1))
+                                if (world.Tiles[id].CultivationOperatingFraction != 0)
+                                    world.Tiles[id].CultivationOperatingFraction = 0;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < world.Tiles.Length; i++)
+                        if (world.Tiles[i] != null && world.Tiles[i].CultivationOperatingFraction != 0)
+                            world.Tiles[i].CultivationOperatingFraction = 0;
+                }
+            }
         }
 
         public static int HerdDestination(WorldState w, Herd herd, PlanningIndex index = null, FieldDomestication fields = null)

@@ -290,11 +290,12 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 32;
-        public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
+        public const int SchemaVersion = 33;
+        public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed, Season;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
+        public readonly double NextIntervalYears, PreviousIntervalYears, SeasonPhase;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, SmoothCalendarActive;
         internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn;
         internal readonly int ProspectRadius;
         public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
@@ -337,6 +338,12 @@ namespace Anthropocene.Simulation
                 Settlements = Array.AsReadOnly(index.OwnCamps(camp.Player).Select(c => new SettlementObservation(c, index, recommendEconomy, forValidation)).ToArray());
             SmoothCalendar.RequireCurrentBoundary(w);
             Days = w.Days;
+            NextIntervalYears = w.Config.DaysPerYear > 0 ? w.Config.TurnDays / w.Config.DaysPerYear : 0;
+            PreviousIntervalYears = w.Config.DaysPerYear > 0 && w.History != null && w.History.Count > 0
+                ? w.History[w.History.Count - 1].Duration / w.Config.DaysPerYear : 0;
+            Season = w.Season;
+            SeasonPhase = w.Config.DaysPerYear > 0 ? (w.Days % w.Config.DaysPerYear) / w.Config.DaysPerYear : 0;
+            SmoothCalendarActive = w.Config.SmoothCalendar != null;
             var preferences = camp.People.Policy; HuntingInclination = preferences.HuntingInclination; GatheringInclination = preferences.GatheringInclination; FishingInclination = preferences.FishingInclination;
             Player = camp.Player; CampId = camp.Id; CampTile = camp.Tile; CampPopulation = camp.Population; GathererPopulation = camp.GathererPopulation; LinkedPopulation = index.Population(camp);
             FoodCondition = Knowledge.Band(camp.Food, Math.Max(1, LinkedPopulation * w.Config.Consumption * w.Config.GenerationIntervals), w.Config);
@@ -363,7 +370,7 @@ namespace Anthropocene.Simulation
             {
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
                     : index.Remembered(camp.People, Player).ToDictionary(t => t.Id));
-                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(camp.People));
+                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(w, camp.People));
                 DiscoveredDistantSources = forValidation || !ExpeditionsEnabled || w.MaterialKnowledge == null
                     ? Array.Empty<DiscoveredMaterialObservation>()
                     : MaterialAccessIndex.For(w).KnownBySociety(camp.SocietyId)

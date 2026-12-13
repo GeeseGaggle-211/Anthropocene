@@ -124,7 +124,7 @@ namespace Anthropocene.Simulation
     }
     public sealed class SettlementObservation
     {
-        public readonly int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
+        public readonly int Id, ParentCampId, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
         public readonly double FishingTools, DairyFood, MilkingWorkerYears, KilnCapacity;
         public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
         public readonly string[] LivestockSpecies;
@@ -166,10 +166,13 @@ namespace Anthropocene.Simulation
         public readonly string[] CivicPrecedents;
         public readonly CivicPolicyOption[] CivicPolicyOptions;
         public readonly MaterialSourceObservation[] MaterialSources;
+        public readonly CanalObservation[] OwnedCanals;
+        public readonly IrrigatedFieldObservation[] OwnedIrrigatedFields;
+        public readonly IrrigationCandidateObservation[] IrrigationOpportunity;
         // forValidation (order validation only): MaterialSources is empty and FixedHousing 0; OrderRules.Validate reads neither.
         public SettlementObservation(Camp c, PlanningIndex index, bool recommendEconomy = false, bool forValidation = false)
         {
-            Id = c.Id; Tile = c.Tile; Population = c.Population; Gatherers = c.GathererPopulation; LinkedPopulation = index.Population(c);
+            Id = c.Id; ParentCampId = c.ParentCampId; Tile = c.Tile; Population = c.Population; Gatherers = c.GathererPopulation; LinkedPopulation = index.Population(c);
             FisherPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
             StewardPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
             FishingTools = c.Inventory.FishingTools;
@@ -227,6 +230,9 @@ namespace Anthropocene.Simulation
             Technologies = c.People.NeolithicTechnologies.ToArray(); Economy = EconomicIntent.From(c);
             RecommendedEconomy = recommendEconomy && (Agriculture || Husbandry || FishingEnabled) ? EconomicIntents.Automatic(index.World, c, true, index) : Economy.Copy();
             MaterialSources = !forValidation && (Agriculture || Husbandry || FishingEnabled) ? MaterialEconomy.Observe(index.World, c, index.World.Days) : Array.Empty<MaterialSourceObservation>();
+            OwnedCanals = !forValidation && IrrigationEconomy.Enabled(index.World) ? IrrigationEconomy.ObserveOwnedCanals(index.World, c) : Array.Empty<CanalObservation>();
+            OwnedIrrigatedFields = !forValidation && IrrigationEconomy.Enabled(index.World) ? IrrigationEconomy.ObserveOwnedIrrigatedFields(index.World, c) : Array.Empty<IrrigatedFieldObservation>();
+            IrrigationOpportunity = !forValidation && IrrigationEconomy.Enabled(index.World) ? IrrigationEconomy.ObserveOpportunities(index.World, c) : Array.Empty<IrrigationCandidateObservation>();
         }
     }
 }

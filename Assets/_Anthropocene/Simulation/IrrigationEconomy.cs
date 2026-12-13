@@ -52,6 +52,39 @@ namespace Anthropocene.Simulation
         public double Withdrawal, Delivery, Loss;
         public readonly List<IrrigationWaterReceipt> Receipts = new List<IrrigationWaterReceipt>();
     }
+    [Serializable]
+    public sealed class CanalObservation
+    {
+        public int Id, Source, From, Tile, Parent = -1;
+        public double Construction, ActiveDays, LastUpdatedDays, Throughput, Condition, FundedYears, CommissioningYears;
+        public CanalObservation Copy() => (CanalObservation)MemberwiseClone();
+    }
+    [Serializable]
+    public sealed class IrrigatedFieldObservation
+    {
+        public int Tile, Endpoint;
+        public double Area, Soil, LastUpdatedDays, WaterService;
+        public IrrigatedFieldObservation Copy() => (IrrigatedFieldObservation)MemberwiseClone();
+    }
+    [Serializable]
+    public sealed class IrrigationCandidateObservation
+    {
+        public int Source, Target;
+        public int[] Route = Array.Empty<int>();
+        public double Remaining, AnnualFoodGain, SupplyFraction, MoistureDeficit;
+        public bool FertileGateMet;
+        public IrrigationCandidateObservation Copy() => new IrrigationCandidateObservation
+        {
+            Source = Source,
+            Target = Target,
+            Route = Route == null ? Array.Empty<int>() : (int[])Route.Clone(),
+            Remaining = Remaining,
+            AnnualFoodGain = AnnualFoodGain,
+            SupplyFraction = SupplyFraction,
+            MoistureDeficit = MoistureDeficit,
+            FertileGateMet = FertileGateMet
+        };
+    }
 
     public static class IrrigationEconomy
     {
@@ -325,6 +358,310 @@ namespace Anthropocene.Simulation
                     - FoodHorizonForecast.InvestmentSupply(w, field.Tile, before);
             }
             return Math.Max(0, gain) / years;
+        }
+        internal static CanalObservation[] ObserveOwnedCanals(WorldState w, Camp c)
+        {
+            if (!Enabled(w) || c == null) return Array.Empty<CanalObservation>();
+            return Owned(w, c).Select(s => new CanalObservation
+            {
+                Id = s.Id,
+                Source = s.Source,
+                From = s.From,
+                Tile = s.Tile,
+                Parent = s.Parent,
+                Construction = s.Construction,
+                ActiveDays = s.ActiveDays,
+                LastUpdatedDays = s.LastUpdatedDays,
+                Throughput = s.Throughput,
+                Condition = s.Condition,
+                FundedYears = s.FundedYears,
+                CommissioningYears = s.CommissioningYears
+            }).ToArray();
+        }
+        internal static IrrigatedFieldObservation[] ObserveOwnedIrrigatedFields(WorldState w, Camp c)
+        {
+            if (!Enabled(w) || c == null || w.IrrigatedFields == null || w.IrrigatedFields.Count == 0)
+                return Array.Empty<IrrigatedFieldObservation>();
+            return w.IrrigatedFields.Where(f => f != null && f.Operator == c.Id).OrderBy(f => f.Tile)
+                .Select(f => new IrrigatedFieldObservation
+                {
+                    Tile = f.Tile,
+                    Endpoint = f.Endpoint,
+                    Area = f.Area,
+                    Soil = f.Soil,
+                    LastUpdatedDays = f.LastUpdatedDays,
+                    WaterService = f.WaterService
+                }).ToArray();
+        }
+        // Fog-safe, zero-rival-leak bounded local irrigation candidates (<= 7 footprint targets) for Schema 33.
+        internal static IrrigationCandidateObservation[] ObserveOpportunities(WorldState w, Camp c)
+        {
+            if (!Enabled(w) || c == null || !CultivationEconomy.Enabled(c) || c.Population <= 0)
+                return Array.Empty<IrrigationCandidateObservation>();
+            bool localAllVisible = w.Config.VisionRadius >= 2;
+            HashSet<int> visible = localAllVisible ? null : Knowledge.Visible(w, c.Player);
+            bool IsVisible(int id) => localAllVisible ? w.Map.Distance(c.Tile, id) <= w.Config.VisionRadius : visible.Contains(id);
+            var footprint = CultivationEconomy.Footprint(w, c).Where(id => IsVisible(id) &&
+                (w.Tiles[id].CultivationOperator < 0 || w.Tiles[id].CultivationOperator == c.Id)).ToArray();
+            if (footprint.Length == 0) return Array.Empty<IrrigationCandidateObservation>();
+            var allowed = new HashSet<int>(footprint);
+            var sources = footprint.SelectMany(id => w.Map.Radius(id, 1)).Distinct()
+                .Where(id => IsVisible(id) && FreshSource(w.Tiles[id]) && w.Tiles[id].Seasons.Any(s => s.MaxFreshwater > 0 && s.WaterRecoveryPerDay > 0))
+                .OrderBy(id => id).ToArray();
+            if (sources.Length == 0) return Array.Empty<IrrigationCandidateObservation>();
+
+            var ownedBySourceTile = new Dictionary<(int Source, int Tile), CanalSegment>();
+            var ownedCanalsBySource = new Dictionary<int, List<CanalSegment>>();
+            foreach (var s in Owned(w, c))
+            {
+                if (!ownedBySourceTile.ContainsKey((s.Source, s.Tile)))
+                    ownedBySourceTile[(s.Source, s.Tile)] = s;
+                if (!ownedCanalsBySource.TryGetValue(s.Source, out var list))
+                    ownedCanalsBySource[s.Source] = list = new List<CanalSegment>();
+                list.Add(s);
+            }
+            var ownedFieldsAll = (w.IrrigatedFields ?? new List<IrrigatedField>()).Where(f => f != null && f.Operator == c.Id).ToList();
+            var ownedFieldTiles = new HashSet<int>(ownedFieldsAll.Select(f => f.Tile));
+            double years = w.Config.TurnDays / w.Config.DaysPerYear;
+            bool fertileGate = FertileGate(w, c);
+            var ownCampLookup = new Dictionary<int, Camp> { [c.Id] = c };
+            Dictionary<int, List<Demand>> essentialBySource = null;
+            var bestByTarget = new Dictionary<int, IrrigationCandidateObservation>();
+
+            foreach (int source in sources)
+            {
+                var bestCost = new Dictionary<int, (double Remaining, int Hops)>();
+                var frontier = new List<(double Remaining, int Hops, int[] Route)> { (0, 0, Array.Empty<int>()) };
+                var bestRoutes = new Dictionary<int, (double Remaining, int[] Route)>();
+                while (frontier.Count > 0)
+                {
+                    int pick = 0;
+                    for (int i = 1; i < frontier.Count; i++)
+                    {
+                        int cmp = frontier[i].Remaining.CompareTo(frontier[pick].Remaining);
+                        if (cmp == 0) cmp = frontier[i].Hops.CompareTo(frontier[pick].Hops);
+                        if (cmp == 0 && frontier[i].Route.Length > 0 && frontier[pick].Route.Length > 0)
+                            cmp = frontier[i].Route[frontier[i].Route.Length - 1].CompareTo(frontier[pick].Route[frontier[pick].Route.Length - 1]);
+                        if (cmp < 0) pick = i;
+                    }
+                    var current = frontier[pick];
+                    frontier.RemoveAt(pick);
+                    int last = current.Route.Length == 0 ? source : current.Route[current.Route.Length - 1];
+                    if (current.Route.Length >= 7) continue;
+                    foreach (int id in w.Map.Radius(last, 1).Where(id => allowed.Contains(id)).OrderBy(id => id))
+                    {
+                        if (id == source || Array.IndexOf(current.Route, id) >= 0) continue;
+                        var route = new int[current.Route.Length + 1];
+                        Array.Copy(current.Route, route, current.Route.Length);
+                        route[current.Route.Length] = id;
+                        if (!RouteValid(w, source, route) || !CompatibleRoute(ownedBySourceTile, source, route)) continue;
+                        double stepRem = 1 - (ownedBySourceTile.TryGetValue((source, id), out var existing) ? existing.Construction : 0);
+                        double rem = current.Remaining + Math.Max(0, stepRem);
+                        int hops = route.Length;
+                        if (bestCost.TryGetValue(id, out var prior) &&
+                            (rem > prior.Remaining + 1e-9 || (Math.Abs(rem - prior.Remaining) <= 1e-9 && hops >= prior.Hops)))
+                            continue;
+                        bestCost[id] = (rem, hops);
+                        bestRoutes[id] = (rem, route);
+                        frontier.Add((rem, hops, route));
+                    }
+                }
+                List<Demand> essential = null;
+                List<CanalSegment> sourceCanals = null;
+                List<IrrigatedField> sourceFields = null;
+                IrrigationAllocation beforeWater = null;
+                foreach (var entry in bestRoutes.OrderBy(p => p.Key))
+                {
+                    int id = entry.Key;
+                    double remaining = entry.Value.Remaining;
+                    int[] route = entry.Value.Route;
+                    if (remaining <= 1e-9) continue;
+                    if (!w.Tiles[id].Seasons.Any(s => s.Moisture < w.Config.Agriculture.TargetMoisture - 1e-9)) continue;
+                    if (w.Tiles[id].Irrigated || ownedFieldTiles.Contains(id)) continue;
+                    if (essential == null)
+                    {
+                        if (essentialBySource == null)
+                        {
+                            var ownLocal = ObserveOwnEssentialClaimsForSources(w, c, years, sources, IsVisible);
+                            essentialBySource = new Dictionary<int, List<Demand>>();
+                            foreach (var d in ownLocal)
+                            {
+                                if (!essentialBySource.TryGetValue(d.Tile, out var bucket))
+                                    essentialBySource[d.Tile] = bucket = new List<Demand>();
+                                bucket.Add(d);
+                            }
+                        }
+                        essential = essentialBySource.TryGetValue(source, out var srcClaims) ? srcClaims : new List<Demand>();
+                        sourceCanals = ownedCanalsBySource.TryGetValue(source, out var list) ? list : new List<CanalSegment>();
+                        var segmentIds = new HashSet<int>(sourceCanals.Select(s => s.Id));
+                        sourceFields = segmentIds.Count == 0 ? new List<IrrigatedField>()
+                            : ownedFieldsAll.Where(f => segmentIds.Contains(f.Endpoint)).ToList();
+                        var beforeWorld = w.WithIrrigationNetwork(sourceCanals.ToList(), sourceFields.ToList());
+                        beforeWater = Allocate(beforeWorld, essential, w.Days, w.Config.TurnDays, ownCampLookup, operatingFraction: 1);
+                    }
+                    var canals = new List<CanalSegment>(sourceCanals);
+                    var fields = new List<IrrigatedField>(sourceFields);
+                    int parent = -1, from = source, next = w.NextId;
+                    foreach (int tile in route)
+                    {
+                        var priorSeg = canals.FirstOrDefault(s => s.Operator == c.Id && s.Tile == tile);
+                        if (priorSeg != null) canals.Remove(priorSeg);
+                        var segment = new CanalSegment
+                        {
+                            Id = priorSeg?.Id ?? next++,
+                            Operator = c.Id,
+                            Source = source,
+                            From = from,
+                            Tile = tile,
+                            Parent = parent,
+                            Construction = 1,
+                            ActiveDays = w.Days,
+                            FundedYears = Math.Max(years, priorSeg?.FundedYears ?? 0),
+                            Throughput = priorSeg?.Throughput ?? w.Config.Agriculture.AnnualThroughput
+                        };
+                        canals.Add(segment); parent = segment.Id; from = tile;
+                    }
+                    fields.Add(new IrrigatedField { Tile = id, Operator = c.Id, Endpoint = parent });
+                    fields.Sort((a, b) => a.Tile.CompareTo(b.Tile));
+                    var prospective = w.WithIrrigationNetwork(canals, fields);
+                    var afterWater = Allocate(prospective, essential, w.Days, w.Config.TurnDays, ownCampLookup, operatingFraction: 1);
+                    double supplyFraction = afterWater.Fields.TryGetValue(id, out var targetWater) ? targetWater.Water : 0;
+                    double gain = 0;
+                    if (years > 0 && LazyEcology.ProjectEcology(w, id, w.Days).CultivationCapital > 0)
+                    {
+                        foreach (var field in fields.Where(f => f.Operator == c.Id))
+                        {
+                            var old = beforeWater.Fields.TryGetValue(field.Tile, out var opening) ? opening : new IrrigationOverlay(0, field.Soil, field.Area);
+                            var supplied = afterWater.Fields[field.Tile];
+                            var before = FoodHorizonForecast.Tile(w, field.Tile, w.Days, w.Config.TurnDays, operatingFraction: 1, irrigationOverlay: old);
+                            var after = FoodHorizonForecast.Tile(w, field.Tile, w.Days, w.Config.TurnDays, operatingFraction: 1, irrigationOverlay: supplied);
+                            gain += FoodHorizonForecast.InvestmentSupply(w, field.Tile, after)
+                                - FoodHorizonForecast.InvestmentSupply(w, field.Tile, before);
+                        }
+                        gain = Math.Max(0, gain) / years;
+                    }
+                    double moistureDeficit = Math.Max(0, w.Config.Agriculture.TargetMoisture - w.Tiles[id].Seasons.Average(s => s.Moisture));
+                    var candidate = new IrrigationCandidateObservation
+                    {
+                        Source = source,
+                        Target = id,
+                        Route = (int[])route.Clone(),
+                        Remaining = remaining,
+                        AnnualFoodGain = gain,
+                        SupplyFraction = supplyFraction,
+                        MoistureDeficit = moistureDeficit,
+                        FertileGateMet = fertileGate
+                    };
+                    if (!bestByTarget.TryGetValue(id, out var prev) || BetterCandidate(candidate, prev))
+                        bestByTarget[id] = candidate;
+                }
+            }
+            return bestByTarget.Values
+                .OrderByDescending(x => x.AnnualFoodGain > 0 ? 1 : 0)
+                .ThenByDescending(x => x.Remaining > 1e-9 ? x.AnnualFoodGain / x.Remaining : 0)
+                .ThenBy(x => x.Remaining)
+                .ThenBy(x => x.Target)
+                .ThenBy(x => x.Source)
+                .Take(7)
+                .ToArray();
+        }
+        private static bool BetterCandidate(IrrigationCandidateObservation a, IrrigationCandidateObservation b)
+        {
+            double scoreA = a.Remaining > 1e-9 ? a.AnnualFoodGain / a.Remaining : 0;
+            double scoreB = b.Remaining > 1e-9 ? b.AnnualFoodGain / b.Remaining : 0;
+            if (scoreA > scoreB + 1e-9) return true;
+            if (scoreB > scoreA + 1e-9) return false;
+            if (a.Remaining < b.Remaining - 1e-9) return true;
+            if (b.Remaining < a.Remaining - 1e-9) return false;
+            if (a.Route.Length != b.Route.Length) return a.Route.Length < b.Route.Length;
+            return a.Source < b.Source;
+        }
+        // Fog-safe essential claims for observation: uses only own-society camps/hunters/domestic herds
+        // and public banded counts for visible wild herds (zero rival population or exact wild-count leak).
+        private static List<Demand> ObserveOwnEssentialClaimsForSources(WorldState w, Camp observer, double years,
+            IReadOnlyCollection<int> sources, Func<int, bool> tileKnown)
+        {
+            var claims = new List<Demand>();
+            if (sources == null || sources.Count == 0 || years <= 0) return claims;
+            var sourceSet = sources as HashSet<int> ?? new HashSet<int>(sources);
+            var neighborTiles = new HashSet<int>();
+            foreach (int s in sourceSet) foreach (int n in w.Map.Radius(s, 1)) neighborTiles.Add(n);
+            var visibleNeighbors = new HashSet<int>();
+            foreach (int n in neighborTiles) if (tileKnown(n)) visibleNeighbors.Add(n);
+            double intervals = years * w.Config.DaysPerYear / w.Config.BaseDays;
+            var ownCamps = new Dictionary<int, Camp>();
+            foreach (var camp in w.Camps)
+            {
+                if (camp.SocietyId != observer.SocietyId) continue;
+                if (!neighborTiles.Contains(camp.Tile) || !tileKnown(camp.Tile)) continue;
+                ownCamps[camp.Id] = camp;
+            }
+            var wildLocal = new List<Herd>();
+            var domesticLocal = new List<(Herd Herd, int Tile)>();
+            foreach (var herd in w.Herds)
+            {
+                if (herd.Animals <= 0) continue;
+                if (herd.DomesticCamp < 0)
+                {
+                    if (!neighborTiles.Contains(herd.Tile) || !tileKnown(herd.Tile)) continue;
+                    wildLocal.Add(herd);
+                }
+                else if (herd.OwnerSociety == observer.SocietyId && ownCamps.TryGetValue(herd.DomesticCamp, out var owner))
+                    domesticLocal.Add((herd, owner.Tile));
+            }
+            wildLocal.Sort((a, b) => a.Id.CompareTo(b.Id));
+            foreach (var herd in wildLocal)
+            {
+                int src = FreshwaterAccess.Source(w, herd.Tile);
+                if (!sourceSet.Contains(src)) continue;
+                int visibleCount = HerdCountKnowledge.Observe(herd.Animals, w.Config, false).Representative;
+                claims.Add(new Demand
+                {
+                    Tile = src,
+                    Entity = herd.Id,
+                    Kind = "Herd",
+                    Freshwater = visibleCount * w.Config.GetSpecies(herd.Species).FreshwaterConsumption * intervals
+                });
+            }
+            domesticLocal.Sort((a, b) => a.Herd.Id.CompareTo(b.Herd.Id));
+            foreach (var pair in domesticLocal)
+            {
+                var herdClaims = new List<Demand>();
+                PastureEconomy.Append(w, ownCamps.TryGetValue(pair.Herd.DomesticCamp, out var owner) ? owner : null,
+                    pair.Tile, pair.Herd.Id, 0,
+                    pair.Herd.Animals * w.Config.GetSpecies(pair.Herd.Species).FreshwaterConsumption * intervals,
+                    years * w.Config.DaysPerYear, herdClaims, visibleNeighbors, claims);
+                foreach (var d in herdClaims) if (sourceSet.Contains(d.Tile)) claims.Add(d);
+            }
+            if (w.Config.Agriculture != null)
+            {
+                foreach (var camp in ownCamps.Values.Where(x => x.Population > 0).OrderBy(x => x.Id))
+                {
+                    int src = FreshwaterAccess.Source(w, camp.Tile);
+                    if (sourceSet.Contains(src))
+                        claims.Add(new Demand
+                        {
+                            Tile = src,
+                            Entity = camp.Id,
+                            Kind = "Drinking",
+                            Freshwater = camp.Population * w.Config.Agriculture.AnnualDrinkingPerPerson * years
+                        });
+                }
+                foreach (var h in w.Hunters.Where(x => x.SocietyId == observer.SocietyId && x.Population > 0).OrderBy(x => x.Id))
+                {
+                    if (!neighborTiles.Contains(h.Tile) || !tileKnown(h.Tile)) continue;
+                    int src = FreshwaterAccess.Source(w, h.Tile);
+                    if (sourceSet.Contains(src))
+                        claims.Add(new Demand
+                        {
+                            Tile = src,
+                            Entity = h.Id,
+                            Kind = "Drinking",
+                            Freshwater = h.Population * w.Config.Agriculture.AnnualDrinkingPerPerson * years
+                        });
+                }
+            }
+            return claims;
         }
         internal static HashSet<int> LocalSources(WorldState w, HashSet<int> localTiles)
         {

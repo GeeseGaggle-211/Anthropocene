@@ -562,7 +562,7 @@ internal static class ExpeditionChecks
         string fpBefore = SaveCodec.Fingerprint(w);
         var builder = new AgentObservationBuilder();
         var obs0 = builder.Build(w, 0);
-        Check(AgentObservation.SchemaVersion == 32, "SchemaVersion bumped to 32");
+        Check(AgentObservation.SchemaVersion == 33, "SchemaVersion bumped to 33");
         Check(obs0.ExpeditionsEnabled, "obs0 exposes ExpeditionsEnabled");
         Check(obs0.DiscoveredDistantSources.Length == 1 && obs0.DiscoveredDistantSources[0].Tile == distantTile0 && obs0.DiscoveredDistantSources[0].ObservedBand == 3,
             "obs0 exposes only owner society MaterialKnowledge");
@@ -587,18 +587,18 @@ internal static class ExpeditionChecks
         string json = ObservationContract.Serialize(obs0, c0.Mandate);
         Check(!json.Contains("SecretRivalReport") && !json.Contains("99.5"), "foreign expedition reports never leak into JSON DTO");
         var dto = ObservationContract.Deserialize(json);
-        Check(dto.Schema == 32 && dto.ExpeditionsEnabled && dto.DiscoveredDistantSources.Length == 1 && dto.SurveyedTiles.Length == 1,
-            "Schema 32 DTO round-trips top-level expedition fields");
+        Check(dto.Schema == 33 && dto.ExpeditionsEnabled && dto.DiscoveredDistantSources.Length == 1 && dto.SurveyedTiles.Length == 1,
+            "Schema 33 DTO round-trips top-level expedition fields");
         var dtoCamp = dto.Settlements.Single(c => c.Id == c0.Id);
         Check(dtoCamp.ExpeditionEnabled && dtoCamp.MaxExpeditionCrewPercent == 25 && dtoCamp.ExpeditionPolicy.TargetTile == distantTile0
             && dtoCamp.ExpeditionSites.Length == 1 && dtoCamp.ExpeditionReports.Length == 1,
-            "Schema 32 DTO round-trips settlement expedition fields");
+            "Schema 33 DTO round-trips settlement expedition fields");
         var dtoForeign = dto.ForeignHunters.Single(h => h.Id == foreignHunter.Id);
         Check(dtoForeign.ScoutObjective == ScoutObjective.None && dtoForeign.ScoutTargetTile == -1 && !dtoForeign.ScoutHomeReturn,
-            "Schema 32 DTO redacts foreign hunter scout fields");
+            "Schema 33 DTO redacts foreign hunter scout fields");
 
-        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":32", "\"Schema\":31")),
-            "ObservationContract.Deserialize rejects mismatched Schema 31");
+        ExpectThrows<InvalidDataException>(() => ObservationContract.Deserialize(json.Replace("\"Schema\":33", "\"Schema\":32")),
+            "ObservationContract.Deserialize rejects mismatched Schema 32");
 
         // Detached mutation purity
         obs0.DiscoveredDistantSources[0].ObservedBand = 99;

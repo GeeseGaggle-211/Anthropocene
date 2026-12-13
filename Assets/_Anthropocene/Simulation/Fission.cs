@@ -1067,7 +1067,7 @@ namespace Anthropocene.Simulation
                 ParentSociety = ps.Id, KinAffinity = Kinship.PolicyAffinity(parent.FissionPolicy)
             };
             w.Societies.Add(society);
-            var camp = new Camp { Id = w.NextId++, Tile = e.Tile, Population = n, DemographicGrowthMultiplier = parent.DemographicGrowthMultiplier };
+            var camp = new Camp { Id = w.NextId++, ParentCampId = parent.Id, Tile = e.Tile, Population = n, DemographicGrowthMultiplier = parent.DemographicGrowthMultiplier };
             if (PhysicalDemography.Enabled(w.Config))
             {
                 // Settlement formation transfers people; physical survival and welfare history cannot be reset by fission.
@@ -1089,6 +1089,10 @@ namespace Anthropocene.Simulation
                 camp.StarvationMortalityRate = parent.StarvationMortalityRate;
                 camp.FissionEligibleTurn = checked(w.Turn + 1 + w.Config.FissionDaughterCooldownTurns);
             }
+            camp.SettledExpectationEstablished = parent.SettledExpectationEstablished;
+            camp.SettlingYears = parent.SettlingYears;
+            camp.SiteYears = 0;
+            if (camp.SettledExpectationEstablished && camp.RudimentaryExpectation > 0) camp.RudimentaryExpectation = 1;
             camp.Bind(society); w.Camps.Add(camp);
             // A daughter has no newly resolved needs until her first turn; her committed QoL is the estimate that justified the split
             // (never the unset 1.0). It remains a welfare/planning signal and is not a mortality input.
