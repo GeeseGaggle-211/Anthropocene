@@ -166,8 +166,60 @@ internal static class HostChecks
         }
     }
 
+    private static void ScheduleChecks()
+    {
+        var w = Scenarios.Village(11);
+        var camp = w.Camps.Single();
+        ContactKnowledge.MemoryOf(w, camp.People);
+        var price = new TradeValueSchedule { Good = TradeGood.Clay, Exponential = true, V = 3, N = 1, K = 1 };
+        var labor = new EconomicLaborPlan { TradeValues = new List<TradeValueSchedule> { price } };
+        var plan = new ElderPlan { Camp = camp.Id, Intent = new EconomicIntent { Labor = labor } };
+        var prepared = ElderDecision.Prepare(w, new Dictionary<int, List<Order>>(),
+            new Dictionary<int, ElderPlan[]> { [0] = new[] { plan } });
+        Check(Trade.Published(camp) == null && prepared.Trade.Summary.Eligible == 1,
+            "pending schedule absent at opening handshake");
+        price.V = 7;
+        new TurnResolver().Resolve(w, prepared);
+        var restored = SaveCodec.Load(SaveCodec.Save(w));
+        Check(Trade.Published(restored.Camps.Single())["Clay"].V == 3,
+            "frozen schedule reaches next boundary through save");
+        var view = ElderObservation.Build(restored, 0);
+        Check(view.Entities.Single(e => e.Concept == "valuation").Fields.Single(f => f.Name == "V").Value == 3,
+            "next public decision sees committed terms");
+    }
+
+    private static void GraphChecks()
+    {
+        var w = Scenarios.Village(11, 2);
+        w.Config.TradeEnabled = true;
+        var camp = w.Camps[0];
+        var quote = new TradeValueSchedule { Good = TradeGood.Clay, Ends = new[] { 4d, 8d }, Values = new[] { 2d, 1d } };
+        w.Camps[1].EconomicLabor.TradeValues = new List<TradeValueSchedule> { quote };
+        var view = ElderObservation.Build(w, camp.Player);
+        Check(view.Minor == 1 && !view.Entities.Any(e => e.Concept == "valuation"), "foreign schedule isolated");
+        Check(view.Edges.Where(e => e.Kind == ElderRelation.Neighbors).Select(e =>
+            e.Fields.Single(f => f.Name == "direction").Value).Distinct().Count() == 6, "six directions");
+        camp.EconomicLabor.TradeValues = new List<TradeValueSchedule> { quote };
+        view = ElderObservation.Build(w, camp.Player);
+        Check(view.Entities.Count(e => e.Concept == "valuation") == 1 &&
+            view.Entities.Count(e => e.Concept == "band") == 2, "committed valuation bands");
+        w.Config.TradeFoodEnabled = false;
+        var shared = quote.Copy();
+        shared.Good = TradeGood.Cloth;
+        camp.EconomicLabor.TradeValues.Add(shared);
+        var market = ElderObservation.Build(w, camp.Player);
+        Check(!market.Candidates.Any(c => c.Family == "value" && c.Target.EndsWith("/Food")), "disabled food");
+        var clothing = market.Entities.Single(e => e.Concept == "valuation" && e.Key.EndsWith("/Clothing"));
+        Check(market.Edges.Count(e => e.From == clothing.Key && e.Kind == ElderRelation.Targets) == 2, "shared clothing curve");
+        quote.Values[0] = 3;
+        Check(view.Entities.Where(e => e.Concept == "band").Max(e =>
+            e.Fields.Single(f => f.Name == "price").Value) == 2, "detached price");
+    }
+
     public static int Run()
     {
+        ScheduleChecks();
+        GraphChecks();
         SessionChecks();
         ControlledActions();
         foreach (string profile in new[] { "opening", "annual", "civic", "smooth" }) NativeParity(profile);

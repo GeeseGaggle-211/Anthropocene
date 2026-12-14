@@ -53,3 +53,16 @@ The self-test runs real JSON requests, replay and rollback checks, verifies priv
 ## Measure the reference observation path
 
 Run `dotnet Tools/DecisionHost/bin/Release/net8.0/DecisionHost.dll --measure` for a one-village warmup and three synthetic sweeps. Each sweep builds one shared planning index, projects all 64 owners in order and converts each view to an independent UTF-8 byte array. It reports aggregate counts, payload bytes, managed allocation, clock times and process peak working set. The peak includes prior sweeps. These are cultivated villages with known irrigation and short routes on a uniform grid. Generation, save/restore, actual resolution, framing, pipe transfer, Python conversion and model inference are outside the timed sweep. See the [profile and measurement notes](../../Docs/DecisionInterface/Direct_Elder_v1.md).
+
+## Three-Graph Elder projection
+
+The JSON session protocol stays at 1. The public observation is now 1.1. Use the matching Python decoder, which accepts both 1.0 and 1.1. Older strict decoders reject 1.1.
+
+* Directed visible-neighbor edges carry the HexMap direction from 0 through 5. They wrap with the map. Remembered tiles acquire no new connectivity.
+* An owner sees the already committed valuation curves on its own active goods. A curve has exponential terms or explicit band endpoints and prices. One Clothing curve links to both Cloth and AnimalFabric. A missing curve leaves the provisional valuation private. A proposed schedule cannot change the opening handshake. The next direct plan must republish terms to continue them.
+* A trade receipt can link to its goods and an already known contact. No new partner, inventory, rival schedule, pending order or ranking is revealed. Native eligibility, consent, transport, matching and payment remain authoritative. This projection adds no bilateral transfer verb.
+* Only the privileged coordinator may query the opening society, parent, population and QoL through `critic` or the closed interval's demographic report through `history`. Join by camp in the opening frame. Integrate person-years once. Reported QoL is an interval proxy. Never train on the world fingerprint or pass this stream to an actor.
+
+The read path adds work proportional to visible adjacency, active goods, published bands and matching receipt links. History already scans the last turn. Private summaries cost one pass over camps or reported outcomes. There is no per-year loop, save change or gameplay change. Multisettlement scale still depends on JSON materialization and global scans.
+
+On .NET 8 the self-test passes 74 checks including schedule visibility, mutation isolation, shared curves, disabled Food, save/restore and next-boundary publication. The five Elder suites in the headless runner also pass. No new claim about trade prices increasing welfare or guaranteeing fulfillment follows from the schedule test.

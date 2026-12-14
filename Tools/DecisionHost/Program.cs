@@ -214,7 +214,8 @@ internal sealed class DecisionSession
                 int turn = q.GetProperty("turn").GetInt32();
                 var r = readView.History.SingleOrDefault(t => t.Turn == turn);
                 Require(r != null, "unknown_turn");
-                return Reply(new { ok = true, record = new { r.Turn, r.StartDays, r.Duration, r.Orders, r.Deaths, r.Growth, r.Fissions, r.Migrations, r.Trades, r.TradeActivity } });
+                return Reply(new { ok = true, record = new { r.Turn, r.StartDays, r.Duration, r.Orders, r.Deaths, r.Growth, r.Fissions, r.Migrations, r.Trades, r.TradeActivity,
+                    Demographics = r.Demographics.Select(d => new { d.Camp, d.PersonYears, d.QoL, d.GrossBirths, d.GrossDeaths }) } });
             case "observe":
                 Fields(q, "frame", "player");
                 int owner = Owner(q);
@@ -253,7 +254,7 @@ internal sealed class DecisionSession
         w.Turn, w.Days, WorldFingerprint = SaveCodec.Fingerprint(w),
         Settlements = w.Camps.OrderBy(c => c.Id).Select(c => new
         {
-            Camp = c.Id, c.Player, c.Tile, Society = c.SocietyId, c.Population,
+            Camp = c.Id, c.Player, c.Tile, Society = c.SocietyId, c.People.ParentSociety, c.Population, c.QoL,
             c.PlantFood, c.AnimalFood, c.AquaticFood, c.CivicCapital, c.CivicStratification, c.Inventory
         })
     };
