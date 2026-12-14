@@ -1,6 +1,8 @@
 # Anthropocene · Common simulator decision interface
 
-**Design review · 14 December 2026 · Documentation only**
+**Implementation update · 14 December 2026**
+
+The [direct Elder profile](Direct_Elder_v1.md) records the accepted decisions, implemented controls, paired tests and remaining gaps. Start there for the executable interface. The original design review below describes the pre-implementation revisions pinned in PR #67. Its remaining-choice column records the questions asked at review time.
 
 The integration target is the open [Neolithic expedition PR #65](https://github.com/GeeseGaggle-211/Anthropocene/pull/65) at `b39ce249ad1cf36586191748c8135770d32d4b38`. The [audit](Current_System_Audit.md) pins the simulator and learner references and distinguishes stacked features from siblings. No branch was merged, no game rule or learner changed and no training or provisioning was performed.
 
@@ -32,7 +34,7 @@ Other consequential findings follow.
 
 **Evidence convention.** N, R and L are immutable source keys defined in document 1. The audit and current-behavior columns describe verified source paths and attributed historical measurements. Proposed changes, worked arithmetic, interface signatures and performance thresholds are review material. No future acceptance gate is claimed to have passed.
 
-## Decision register
+## Decision register at design review
 
 | ID and decision owner | Recommended starting position | Remaining choice and consequence |
 |---|---|---|

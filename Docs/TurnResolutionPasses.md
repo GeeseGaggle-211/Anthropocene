@@ -1,5 +1,18 @@
 # Turn-resolution pass contract
 
+## Direct Elder profile v1
+
+The optional [direct profile](DecisionInterface/Direct_Elder_v1.md) joins the same
+WEGO passes. Controlled economic orders fix the workforce, idle time, material
+reservations, expansion labor, project sites, quantities and priority at Prepare.
+Controlled player zero participates in the opening trade handshake. Quotes come
+from the prior boundary. Movement and dispatch retain prior staffing without an
+automatic replan. The resolver honors named hunting, fishing and extraction
+requests and uses the ordinary stock, rights, service and payment ledgers.
+Explicit manufacturing targets can exceed internal useful demand. The surplus
+receives no extra non-capital craft practice. The following native descriptions
+apply unchanged to controllers outside the direct profile.
+
 ## Kiln capital
 
 With optional `Kilns`, installed opening capacity supplies an analytically
