@@ -699,6 +699,11 @@ namespace Anthropocene.Simulation
     }
     public sealed class HeuristicTribePolicy : IAgentPolicy
     {
+        private readonly bool boundFieldCapitalByService;
+        public HeuristicTribePolicy(bool boundFieldCapitalByService = true)
+        {
+            this.boundFieldCapitalByService = boundFieldCapitalByService;
+        }
         private sealed class Candidate
         {
             public Order Order;

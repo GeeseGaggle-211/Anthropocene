@@ -59,7 +59,7 @@ namespace Anthropocene.Simulation
     {
         public CraftGood Good;
         public string Specialist, Track;
-        public double Rate, Stone, Clay, Wood, PlantFood, AnimalFood, AnimalFabric, ConstructionMaterial, HousingMaterial;
+        public double Rate, Stone, Clay, Wood, PlantFood, AnimalFood, AnimalFabric, Cloth, ConstructionMaterial, HousingMaterial;
         public bool Equipment, SpecialistOnly, HusbandryOnly, AgricultureOnly, AgricultureOrFishing, FishingOnly;
     }
     [Serializable]
@@ -73,6 +73,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double AnimalFood, AnimalFabric;
         // Portable Housing Material consumed by a Housing assembly receipt.
         [System.Runtime.Serialization.OptionalField] public double HousingMaterial;
+        [NonSerialized] public double Cloth;
+        [NonSerialized] public string RequestId;
     }
     // Opt-in, transient explanation of one production attempt. It is populated
     // only with ResolutionMetrics.CaptureCraftWorkDiagnostics and never saved.
@@ -225,6 +227,7 @@ namespace Anthropocene.Simulation
     public sealed class HerdingManagementPlan
     {
         public int Herders;
+        public double AssignedHerderWorkers;
         public double Animals, HerderYears, CoveredHerderYears, Capacity, Fulfillment, ToolsConsumed;
         public double ToolServiceDemandYears, ToolServiceSupplyYears, ToolCoverage;
     }
@@ -266,8 +269,15 @@ namespace Anthropocene.Simulation
             => Plan(w, c, horizon.Years, herders);
         public static HerdingManagementPlan Plan(WorldState w, Camp c, double years, int herders = -1, double animalsOverride = -1)
         {
-            var n = w.Config.Neolithic;
             int assigned = herders < 0 ? c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Herder).Sum(a => a.Population) : herders;
+            return PlanWorkers(w, c, years, assigned, assigned, animalsOverride);
+        }
+        public static HerdingManagementPlan PlanActor(WorldState w, Camp c, double years, double managementWorkers, int totalHerders, double animalsOverride = -1)
+            => PlanWorkers(w, c, years, Math.Min(Math.Max(0, totalHerders), Math.Max(0, managementWorkers)), Math.Max(0, totalHerders), animalsOverride);
+
+        private static HerdingManagementPlan PlanWorkers(WorldState w, Camp c, double years, double assigned, int acceptedHerders, double animalsOverride)
+        {
+            var n = w.Config.Neolithic;
             double animals = animalsOverride >= 0 ? animalsOverride : DomesticAnimals(w, c), herderYears = Math.Max(0, assigned * years);
             // A tool provides a fixed number of herder-years over the whole
             // horizon. The ratio is average coverage, never a breakage date.
@@ -277,7 +287,7 @@ namespace Anthropocene.Simulation
             double coveredHerderYears = Math.Min(serviceDemand, serviceSupply);
             if (years <= 0) return new HerdingManagementPlan
             {
-                Herders = assigned, Animals = animals, Capacity = animals, Fulfillment = 1,
+                Herders = acceptedHerders, AssignedHerderWorkers = assigned, Animals = animals, Capacity = animals, Fulfillment = 1,
                 ToolServiceSupplyYears = serviceSupply, ToolCoverage = 1
             };
             double coveredHerders = coveredHerderYears / years;
@@ -285,7 +295,7 @@ namespace Anthropocene.Simulation
             double capacity = coveredHerders * n.StoneHerdingToolAnimalsPerHerder + uncoveredHerders * w.Config.AnimalsPerHerder;
             return new HerdingManagementPlan
             {
-                Herders = assigned, Animals = animals, HerderYears = herderYears, CoveredHerderYears = coveredHerderYears,
+                Herders = acceptedHerders, AssignedHerderWorkers = assigned, Animals = animals, HerderYears = herderYears, CoveredHerderYears = coveredHerderYears,
                 Capacity = capacity, Fulfillment = animals <= 0 ? 1 : Numbers.Clamp(capacity / animals, 0, 1),
                 ToolsConsumed = coveredHerderYears / n.HerdingToolCoverageYearsPerUnit,
                 ToolServiceDemandYears = serviceDemand, ToolServiceSupplyYears = serviceSupply,
@@ -388,6 +398,28 @@ namespace Anthropocene.Simulation
                         Rate = n.PotsOutput * config.Kilns.OutputMultiplier, Clay = n.ClayPerPot, Wood = config.Kilns.FuelPerPot, Equipment = true, SpecialistOnly = true }
                 }).ToArray();
             return recipes;
+        }
+        public static bool PlantTentRoute(WorldState w, Camp c)
+            => w.Config.PlantTentsEnabled && w.Config.Neolithic.ClothPerLightHousing > 0 && c?.People != null &&
+               !CultivationEconomy.HusbandryEnabled(c) &&
+               (CultivationEconomy.Enabled(c) || NeolithicCapabilities.FeatureFishingEnabled(w, c)) &&
+               c.People.HasTech(NeolithicTech.Weaving) && c.People.HasTech(NeolithicTech.Construction);
+        public static CraftRecipe PlantTentRecipe(CraftRecipe hide, NeolithicConfig n)
+            => new CraftRecipe { Good = CraftGood.LightHousing, Specialist = hide.Specialist, Track = hide.Track, Rate = hide.Rate,
+                Cloth = n.ClothPerLightHousing, Equipment = hide.Equipment, AgricultureOrFishing = true };
+        public static CraftRecipe[] Recipes(WorldState w, Camp c)
+        {
+            var recipes = Recipes(w.Config);
+            if (!PlantTentRoute(w, c)) return recipes;
+            return recipes.Select(r => r.Good == CraftGood.LightHousing ? PlantTentRecipe(r, w.Config.Neolithic) : r).ToArray();
+        }
+        public static double TentFibrePerUnit(WorldState w, Camp c)
+            => PlantTentRoute(w, c) ? w.Config.Neolithic.ClothPerLightHousing : w.Config.Neolithic.AnimalFabricPerLightHousing;
+        public static double TentClothReserve(WorldState w, Camp c, double years, double residents)
+        {
+            var n = w.Config.Neolithic;
+            double consumption = Math.Max(0, residents) * n.FabricConsumptionPerPersonTurn * Math.Max(0, years) / n.ReferenceTurnYears;
+            return Math.Max(0, consumption - Math.Max(0, c.Inventory.AnimalFabric - c.TradeExport(CraftGood.AnimalFabric)));
         }
         public static double Stock(Camp c, CraftGood good)
         {
@@ -546,7 +578,7 @@ namespace Anthropocene.Simulation
             => people > 0 ? Math.Min(1, (capacity.Fixed + n.LightHousingPermanence * capacity.Light) / people) : (capacity.Total > 0 ? 1 : 0);
         // People still to be sheltered at a clock time, never negative.
         public static double HousingGapPeople(WorldState w, Camp c, double residents, double days)
-            => Math.Max(0, residents - HousingCapacity(w, c, days).Total);
+            => Math.Max(0, SubsistenceNeeds.GoodsResidents(w, c, residents) - HousingCapacity(w, c, days).Total);
         public static void MigrateLegacyFixedHousing(WorldState w, Camp c)
         {
             w.FixedHousing ??= new List<FixedHousingStock>();
@@ -586,17 +618,17 @@ namespace Anthropocene.Simulation
         // Agreed exports (Docs/Trade.md): the made-to-order part of a good owed after production is added to its
         // demand (Cloth, Animal Fabric and Housing Material net it against stock below, Hand Tools in
         // ToolReplacementDemands); stock delivered from escrow has already left the camp's stock.
-        public static double Demand(WorldState w, Camp c, CraftGood good, double years, double residentPopulation, bool fieldWorkAlreadyResolved, bool potsAlreadyDecayed, KnownMaterialSource[] knownSources = null, ProductionOrder order = null)
-            => OwnDemand(w, c, good, years, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order) + AddedExport(c, good);
+        public static double Demand(WorldState w, Camp c, CraftGood good, double years, double residentPopulation, bool fieldWorkAlreadyResolved, bool potsAlreadyDecayed, KnownMaterialSource[] knownSources = null, ProductionOrder order = null, bool needGoalEnvelope = false)
+            => OwnDemand(w, c, good, years, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order, needGoalEnvelope) + AddedExport(c, good);
         private static double AddedExport(Camp c, CraftGood good) => good == CraftGood.LightHousing || good == CraftGood.Pots || good == CraftGood.FarmTools ? c.TradeExport(good) : 0;
-        private static double OwnDemand(WorldState w, Camp c, CraftGood good, double years, double residentPopulation, bool fieldWorkAlreadyResolved, bool potsAlreadyDecayed, KnownMaterialSource[] knownSources, ProductionOrder order)
+        private static double OwnDemand(WorldState w, Camp c, CraftGood good, double years, double residentPopulation, bool fieldWorkAlreadyResolved, bool potsAlreadyDecayed, KnownMaterialSource[] knownSources, ProductionOrder order, bool needGoalEnvelope)
         {
             var n = w.Config.Neolithic;
             double residents = residentPopulation < 0 ? c.Population : residentPopulation;
             // Manufacture against housing and authorized infrastructure, net of shared stock/exports.
             if (IsInfrastructureGood(good)) return InfrastructureDemand(order, good);
             if (good == CraftGood.HousingMaterial)
-                return Math.Max(0, Demand(w, c, CraftGood.Housing, years, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order) +
+                return Math.Max(0, Demand(w, c, CraftGood.Housing, years, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order, needGoalEnvelope) +
                     (w.Config.Agriculture == null ? 0 : IrrigationEconomy.Demand(order, CraftGood.CanalConstruction) * CanalConstructionMaterials(w.Config) + IrrigationEconomy.Demand(order, CraftGood.CanalMaintenance) * w.Config.Agriculture.UpkeepHousingMaterials) +
                     CivicGovernance.InfrastructureHousingMaterials(w.Config, order) + (order?.KilnConstruction ?? 0) * (w.Config.Kilns?.HousingMaterials ?? 0) - (Math.Max(0, c.Inventory.HousingMaterial) - c.TradeExport(CraftGood.HousingMaterial)));
             if (good == CraftGood.HandTools || good == CraftGood.Tools)
@@ -610,17 +642,21 @@ namespace Anthropocene.Simulation
                 double fired = KilnEconomy.FiringDemand(w, c, years, total, knownSources);
                 return good == CraftGood.KilnPots ? fired : Math.Max(0, total - fired);
             }
-            double clothingTarget = residents * n.FabricConsumptionPerPersonTurn * ((years + n.UsefulFinishedGoodsReserveYears) / n.ReferenceTurnYears);
+            double goodsResidents = needGoalEnvelope ? residents : SubsistenceNeeds.GoodsResidents(w, c, residents);
+            double clothingTarget = goodsResidents * n.FabricConsumptionPerPersonTurn * ((years + n.UsefulFinishedGoodsReserveYears) / n.ReferenceTurnYears);
             // Stock net of agreed exports: the other clothing good counts only what is left, a good's own netting carries its deficit.
             double cloth = Math.Max(0, c.Inventory.Cloth) - c.TradeExport(CraftGood.Cloth), fabric = Math.Max(0, c.Inventory.AnimalFabric) - c.TradeExport(CraftGood.AnimalFabric);
             double clothGap = Math.Max(0, clothingTarget - Math.Max(0, cloth) - Math.Max(0, fabric));
-            double housingGapPeople = HousingGapPeople(w, c, residents, w.Days + years * w.Config.DaysPerYear);
+            double housingGapPeople = needGoalEnvelope
+                ? Math.Max(0, residents - HousingCapacity(w, c, w.Days + years * w.Config.DaysPerYear).Total)
+                : HousingGapPeople(w, c, residents, w.Days + years * w.Config.DaysPerYear);
             double lightHousingTarget = housingGapPeople / n.LightHousingPeoplePerUnit;
             bool lightHousingUseful = Priority(c, CraftGood.LightHousing) > 0 && CultivationEconomy.Workers(c, WorkforceRoles.Builder) + CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson) > 0;
             double target;
             switch (good)
             {
-                case CraftGood.Cloth: target = Math.Max(0, clothingTarget - Math.Max(0, fabric)); break;
+                case CraftGood.Cloth: target = Math.Max(0, clothingTarget - Math.Max(0, fabric))
+                        + (lightHousingUseful && PlantTentRoute(w, c) ? lightHousingTarget * n.ClothPerLightHousing : 0); break;
                 case CraftGood.AnimalFabric: target = Math.Max(0, clothingTarget - Math.Max(0, cloth)) + (lightHousingUseful ? lightHousingTarget : 0); break;
                 case CraftGood.Housing:
                 case CraftGood.LightHousing: target = 0; break;
@@ -1042,11 +1078,18 @@ namespace Anthropocene.Simulation
             c.Inventory.LightHousingUnits = Math.Max(0, c.Inventory.LightHousingUnits) * Math.Pow(1 - n.LightHousingDecayPerReferenceTurn, Math.Max(0, years) / n.ReferenceTurnYears);
             double after = HousingCapacity(w, c, endDays).Total;
             // Demand ledger in fixed-housing-unit equivalents of the unsheltered (and decayed) people.
-            c.HousingDemand = Math.Max(0, (residents < 0 ? c.Population : residents) - after) / n.HousingPeoplePerUnit;
+            c.HousingDemand = Math.Max(0, SubsistenceNeeds.GoodsResidents(w, c, residents < 0 ? c.Population : residents) - after) / n.HousingPeoplePerUnit;
             c.HousingReplacementDemand = Math.Min(Math.Max(0, before - after) / n.HousingPeoplePerUnit, c.HousingDemand);
             c.HousingGrowthDemand = Math.Max(0, c.HousingDemand - c.HousingReplacementDemand);
         }
-        public static double Produce(WorldState w, Camp c, CraftRecipe recipe, string role, double workerIntervals, double intervals, double usefulDemand, ref double equipmentIntervals, TurnRecord record, ToolCoverageBudget coverage = null, HousingMaterialPlan housing = null, ProductionOrder order = null)
+        private static void EconomicEvent(ResolutionMetrics metrics, string eventId, int camp, string category,
+            string item, string unit, double quantity, string direction, string recipe = null, string receiptId = null,
+            string sourceRequestId = null)
+        {
+            metrics?.CapturePhysicalEvent(eventId, camp, category, item, unit, quantity,
+                direction, recipe, receiptId, null, sourceRequestId);
+        }
+        public static double Produce(WorldState w, Camp c, CraftRecipe recipe, string role, double workerIntervals, double intervals, double usefulDemand, ref double equipmentIntervals, TurnRecord record, ToolCoverageBudget coverage = null, HousingMaterialPlan housing = null, ProductionOrder order = null, ResolutionMetrics metrics = null, string sourceRequestId = null)
         {
             if (!CultivationEconomy.EconomyEnabled(w, c) || !RecipeAvailable(w, c, recipe) || workerIntervals <= 0 || recipe.Rate <= 0 || usefulDemand <= 0 || intervals <= 0) return 0;
             bool specialist = role == recipe.Specialist && c.People.HasTech(recipe.Track);
@@ -1054,27 +1097,19 @@ namespace Anthropocene.Simulation
             double rate = SpecialistProductivity.CraftRate(w, c, recipe, role);
             if (rate <= 0) return 0;
             coverage = coverage ?? new ToolCoverageBudget(w, c, intervals, equipmentIntervals);
-            // Direct callers retain the public production entry point.  Give a
-            // standalone Housing receipt the same source-aware policy; the
-            // resolver supplies one shared plan so sequential role calls do not
-            // recompute it after stock changes.
             if (recipe.ConstructionMaterial > 0 && housing == null)
             {
-                var planned = Recipes(w.Config).ToDictionary(r => r.Good, r => 0d);
+                var recipes = Recipes(w, c);
+                var planned = recipes.ToDictionary(r => r.Good, r => 0d);
                 planned[recipe.Good] = Math.Min(usefulDemand, recipe.Equipment
                     ? coverage.Capacity(recipe.Good, rate, workerIntervals)
                     : recipe.Good == CraftGood.HousingMaterial
                         ? (order?.HasInfrastructure == true ? coverage.HousingMaterialCapacity(rate, workerIntervals) : coverage.Capacity(recipe.Good, rate, workerIntervals))
                         : workerIntervals * rate);
-                housing = MaterialEconomy.PlanHousingMaterials(w, c, Recipes(w.Config), planned, intervals * w.Config.BaseDays / w.Config.DaysPerYear, w.Days, null, order);
+                housing = MaterialEconomy.PlanHousingMaterials(w, c, recipes, planned, intervals * w.Config.BaseDays / w.Config.DaysPerYear, w.Days, null, order);
             }
-            // The shared budget limits finished output.  The legacy equipment
-            // interval argument is retained for callers but is no longer a
-            // second, worker-count capacity gate.
             double labor = workerIntervals;
-            // Housing Material shares its Builder pool with the assembly that will
-            // consume it, so it never takes labour the assembly needs this turn.
-            double amount = recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true
+            double amount = recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true && order?.ActorActivityAuthority != true
                 ? ExportedHousingMaterialLimit(coverage, rate, labor, usefulDemand, c.Inventory.HousingMaterial - c.TradeHeldForExport(CraftGood.HousingMaterial), c.TradeOutstanding(CraftGood.HousingMaterial))
                 : Math.Min(usefulDemand, recipe.Equipment
                     ? coverage.Capacity(recipe.Good, rate, labor)
@@ -1082,10 +1117,10 @@ namespace Anthropocene.Simulation
                         ? coverage.HousingMaterialCapacity(rate, labor)
                         : labor * rate);
             if (recipe.Good == CraftGood.WeirConstruction)
-                amount = Math.Min(amount, WeirEconomy.ConstructionLimit(w,c,order,record.StartDays+record.Duration));
+                amount = Math.Min(amount, WeirEconomy.ConstructionLimit(w, c, order, record.StartDays + record.Duration));
             if (recipe.Good == CraftGood.KilnPots)
                 amount = Math.Min(amount, Math.Max(0, KilnEconomy.Service(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) - c.KilnServiceUsed));
-            if (w.Config.Kilns != null && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
+            if (w.Config.Kilns != null && order?.ActorActivityAuthority != true && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
                 amount = Math.Min(amount, PotDemandFromCurrentStock(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) + c.TradeOutstanding(CraftGood.Pots));
             double laborToolLimit = amount;
             var inv = c.Inventory;
@@ -1097,12 +1132,11 @@ namespace Anthropocene.Simulation
             if (recipe.PlantFood > 0) amount = Math.Min(amount, c.PlantFood / recipe.PlantFood);
             if (recipe.AnimalFood > 0) amount = Math.Min(amount, c.AnimalFood / recipe.AnimalFood);
             double foodLimit = amount;
-            // Goods already made for export after production (Docs/Trade.md) are not inputs.
             if (IsInfrastructureGood(recipe.Good)) amount = Math.Min(amount, InfrastructureDemand(order, recipe.Good));
             if (recipe.AnimalFabric > 0) amount = Math.Min(amount, Math.Max(0, inv.AnimalFabric - c.TradeHeldForExport(CraftGood.AnimalFabric)) / recipe.AnimalFabric);
+            if (recipe.Cloth > 0) amount = Math.Min(amount, Math.Max(0, inv.Cloth - c.TradeHeldForExport(CraftGood.Cloth)
+                - TentClothReserve(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear, c.Population)) / recipe.Cloth);
             if (recipe.HousingMaterial > 0) amount = Math.Min(amount, Math.Max(0, inv.HousingMaterial - c.TradeHeldForExport(CraftGood.HousingMaterial)) / recipe.HousingMaterial);
-            // A recipe ranked below Housing Material leaves the Wood/Clay its
-            // unfinished claim needs, whichever role happens to run first.
             if (housing != null && recipe.ConstructionMaterial <= 0 && (recipe.Wood > 0 || recipe.Clay > 0))
                 amount = housing.LimitDirect(inv.Wood, inv.Clay, recipe, amount);
             if (recipe.ConstructionMaterial > 0)
@@ -1111,10 +1145,9 @@ namespace Anthropocene.Simulation
                 else amount = housing.LimitHousing(c, amount, recipe.ConstructionMaterial, out _, out _);
             }
             double dependencyLimit = amount;
-            // Goods storage (Docs/PlannerTradeStorageDesign.md §3): an addition is cut to what fits; nothing is destroyed.
             double storageRoom = c.GoodsStorage?.RoomUnits(c) ?? double.PositiveInfinity;
             if (c.GoodsStorage != null) amount = c.GoodsStorage.Limit(c, recipe.Good, amount, recipe.AnimalFabric, recipe.HousingMaterial);
-            if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
+            if (ResolutionMetrics.CaptureCraftWorkDiagnostics || w.EconomicDiagnosticCapture)
                 record.ProductionLimits.Add(new ProductionLimitDiagnostic
                 {
                     Camp = c.Id, Good = recipe.Good, Role = role, Requested = usefulDemand,
@@ -1141,19 +1174,36 @@ namespace Anthropocene.Simulation
                 : recipe.Good == CraftGood.HousingMaterial
                     ? (order?.HasInfrastructure == true ? coverage.HousingMaterialTime(rate, amount) : coverage.Time(recipe.Good, rate, amount))
                     : amount / rate;
-            // Spend reports cumulative budget use. Debit only this receipt's
-            // delta while keeping the budget shared across all production calls.
             double consumedHand = recipe.Equipment ? coverage.HandToolsConsumed - handBeforeBudget : 0;
             double consumedTools = recipe.Equipment ? coverage.ToolsConsumed - toolsBeforeBudget : 0;
+            double clothUsed = amount * recipe.Cloth;
             inv.HandTools -= consumedHand; inv.Tools -= consumedTools;
-            inv.Stone -= amount * recipe.Stone; inv.Wood -= wood; inv.Clay -= clay; c.PlantFood -= amount * recipe.PlantFood; c.AnimalFood -= amount * recipe.AnimalFood; inv.AnimalFabric -= amount * recipe.AnimalFabric; inv.HousingMaterial -= amount * recipe.HousingMaterial;
+            inv.Stone -= amount * recipe.Stone; inv.Wood -= wood; inv.Clay -= clay; c.PlantFood -= amount * recipe.PlantFood; c.AnimalFood -= amount * recipe.AnimalFood; inv.AnimalFabric -= amount * recipe.AnimalFabric; inv.Cloth -= clothUsed; inv.HousingMaterial -= amount * recipe.HousingMaterial;
             if (housing != null) housing.CompleteDirect(recipe, amount);
             switch (recipe.Good) { case CraftGood.HandTools: inv.HandTools += amount; break; case CraftGood.Pots: inv.Pots += amount; break; case CraftGood.KilnPots: inv.Pots += amount; c.KilnServiceUsed += amount; break; case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: break; case CraftGood.Cloth: inv.Cloth += amount; break; case CraftGood.FarmTools: inv.FarmTools += amount; break; case CraftGood.Housing: AddFixedHousing(w, c, amount, record.Duration > 0 ? record.StartDays + record.Duration : w.Days + intervals * w.Config.BaseDays); break; case CraftGood.Tools: inv.Tools += amount; break; case CraftGood.AnimalFabric: inv.AnimalFabric += amount; break; case CraftGood.LightHousing: inv.LightHousingUnits += amount; break; case CraftGood.HerdingTools: inv.HerdingTools += amount; break; case CraftGood.HousingMaterial: inv.HousingMaterial += amount; break; case CraftGood.FishingTools: inv.FishingTools += amount; break; case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance: IrrigationEconomy.Produce(w, c, recipe.Good, amount, order, record.StartDays + record.Duration); break; case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance: case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: break; default: throw new ArgumentOutOfRangeException(nameof(recipe.Good), recipe.Good, "Unknown craft good."); }
-            // Output first fills what this camp still owes for export; Hand Tools made for export are not this turn's coverage.
             double forExport = c.TradeOwed == null ? 0 : Math.Min(amount, Math.Max(0, c.TradeOwed[(int)recipe.Good]));
             if (forExport > 0) c.TradeOwed[(int)recipe.Good] -= forExport;
+            string boundRequestId = forExport <= 1e-12 ? sourceRequestId : null;
             coverage.Credit(recipe.Good, amount - forExport);
-            record.Production.Add(new ProductionReceipt { Camp = c.Id, Good = recipe.Good, Role = role, Output = amount, WorkerIntervals = used, Stone = amount * recipe.Stone, Clay = clay, Wood = wood, PlantFood = amount * recipe.PlantFood, AnimalFood = amount * recipe.AnimalFood, AnimalFabric = amount * recipe.AnimalFabric, HousingMaterial = amount * recipe.HousingMaterial, EquipmentWorkerIntervals = recipe.Equipment ? used : 0, HandToolsConsumed = consumedHand, ToolsConsumed = consumedTools });
+            int receiptIdx = record.Production.Count;
+            record.Production.Add(new ProductionReceipt { Camp = c.Id, Good = recipe.Good, Role = role, Output = amount, WorkerIntervals = used, Stone = amount * recipe.Stone, Clay = clay, Wood = wood, PlantFood = amount * recipe.PlantFood, AnimalFood = amount * recipe.AnimalFood, AnimalFabric = amount * recipe.AnimalFabric, HousingMaterial = amount * recipe.HousingMaterial, EquipmentWorkerIntervals = recipe.Equipment ? used : 0, HandToolsConsumed = consumedHand, ToolsConsumed = consumedTools, Cloth = clothUsed, RequestId = boundRequestId });
+            if (metrics?.EconomicCapture == true)
+            {
+                string rid = "turn/" + record.Turn + "/camp/" + c.Id + "/production/" + receiptIdx;
+                string gname = recipe.Good.ToString();
+                EconomicEvent(metrics, rid + "/output", c.Id, "production-receipt", gname, "good-units", amount, "in", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/Stone", c.Id, "intermediate-recipe-consumption", "Stone", "material-units", amount * recipe.Stone, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/Clay", c.Id, "intermediate-recipe-consumption", "Clay", "material-units", clay, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/Wood", c.Id, "intermediate-recipe-consumption", "Wood", "material-units", wood, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/PlantFood", c.Id, "intermediate-recipe-consumption", "PlantFood", "food", amount * recipe.PlantFood, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/AnimalFood", c.Id, "intermediate-recipe-consumption", "AnimalFood", "food", amount * recipe.AnimalFood, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/AnimalFabric", c.Id, "intermediate-recipe-consumption", "AnimalFabric", "good-units", amount * recipe.AnimalFabric, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/Cloth", c.Id, "intermediate-recipe-consumption", "Cloth", "good-units", clothUsed, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/HousingMaterial", c.Id, "intermediate-recipe-consumption", "HousingMaterial", "good-units", amount * recipe.HousingMaterial, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/HandTools", c.Id, "intermediate-recipe-consumption", "HandTools", "good-units", consumedHand, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/input/Tools", c.Id, "intermediate-recipe-consumption", "Tools", "good-units", consumedTools, "out", gname, rid, boundRequestId);
+                EconomicEvent(metrics, rid + "/export-reservation", c.Id, "export-reservation", gname, "good-units", forExport, "claim", gname, rid);
+            }
             var demographic = record.Demographics.FirstOrDefault(d => d.Camp == c.Id);
             if (demographic != null) demographic.ManufacturingFood += amount * (recipe.PlantFood + recipe.AnimalFood);
             double work = amount / recipe.Rate;
@@ -1177,91 +1227,124 @@ namespace Anthropocene.Simulation
             if (!recipe.SpecialistOnly) yield return WorkforceRoles.Craftsperson;
         }
         // resolveNeeds = false leaves needs to the caller, which settles after-production trade first (Docs/Trade.md).
-        public static void ResolveCampNeolithic(WorldState w, Camp c, TurnHorizon horizon, TurnRecord record, double gatheringWorkerIntervals = 0, TurnNeeds needs = null, bool resolveNeeds = true)
-            => ResolveCampNeolithic(w, c, horizon.ReferenceIntervals, horizon.Years, record, gatheringWorkerIntervals, needs, resolveNeeds);
-        public static void ResolveCampNeolithic(WorldState w, Camp c, double intervals, double years, TurnRecord record, double gatheringWorkerIntervals = 0, TurnNeeds needs = null, bool resolveNeeds = true)
+        public static void ResolveCampNeolithic(WorldState w, Camp c, TurnHorizon horizon, TurnRecord record, double gatheringWorkerIntervals = 0, TurnNeeds needs = null, bool resolveNeeds = true, ResolutionMetrics metrics = null)
+            => ResolveCampNeolithic(w, c, horizon.ReferenceIntervals, horizon.Years, record, gatheringWorkerIntervals, needs, resolveNeeds, metrics);
+        public static void ResolveCampNeolithic(WorldState w, Camp c, double intervals, double years, TurnRecord record, double gatheringWorkerIntervals = 0, TurnNeeds needs = null, bool resolveNeeds = true, ResolutionMetrics metrics = null)
         {
             if (c.Population <= 0) return;
             int residents = needs?.Residents ?? c.Population;
-            // Goods this camp makes for export are held back from its recipes while it produces; the reserve is
-            // transient and cleared before needs (Docs/Trade.md).
             c.TradeExports = (double[])needs?.Exports?.Clone(); c.TradeOwed = (double[])c.TradeExports?.Clone();
+            bool economicCapture = metrics?.EconomicCapture == true;
+            double fixedBefore = economicCapture ? FixedHousingAt(w, c, w.Days) : 0;
+            double lightBefore = economicCapture ? Math.Max(0, c.Inventory.LightHousingUnits) : 0;
+            double potsBefore = economicCapture ? Math.Max(0, c.Inventory.Pots) : 0;
             DepreciateHousing(w, c, years, residents);
             DepreciatePots(w, c, years);
+            if (economicCapture)
+            {
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/Housing", c.Id,
+                    "wear-depreciation", "Housing", "good-units", Math.Max(0, fixedBefore - FixedHousingAt(w, c, w.Days + years * w.Config.DaysPerYear)), "out");
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/LightHousing", c.Id,
+                    "wear-depreciation", "LightHousing", "good-units", Math.Max(0, lightBefore - c.Inventory.LightHousingUnits), "out");
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/Pots", c.Id,
+                    "wear-depreciation", "Pots", "good-units", Math.Max(0, potsBefore - c.Inventory.Pots), "out");
+            }
             double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0;
             c.KilnServiceUsed = 0;
             if (CultivationEconomy.EconomyEnabled(w, c))
             {
-                var recipes = Recipes(w.Config);
+                var recipes = Recipes(w, c);
                 double equipment = (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) * intervals / w.Config.Neolithic.ToolCoveragePerWorker;
                 var coverage = new ToolCoverageBudget(w, c, intervals);
+                int materialReceiptStart = metrics?.EconomicCapture == true ? record.MaterialTransfers.Count : 0;
                 var housing = MaterialEconomy.Gather(w, c, recipes, intervals, years, gatheringWorkerIntervals, ref equipment, record, true, true, needs);
-                var produced = new Dictionary<CraftGood, double>();
-                var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
-                var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
-                // The Value order (when this camp has one) fixes the order in which
-                // recipes claim shared tool coverage and material; the planner and
-                // forecast walk the same sequence.
-                var order = needs?.Order;
-                var orderedRecipes = ProductionOrder.Sort(recipes, good => Priority(c, good), order);
-                var steps = ProductionOrder.Steps(orderedRecipes, order != null).ToArray();
-                // Resolve an acyclic aggregate input balance: non-equipment
-                // toolmaking supplies the same turn's equipment service ledger.
-                // The two sweeps are dependency order, not production dates.
-                for (int balanceLayer = 0; balanceLayer < 2; balanceLayer++)
+                for (int ri = materialReceiptStart; metrics?.EconomicCapture == true && ri < record.MaterialTransfers.Count; ri++)
                 {
-                    // Agreed exports first (claim-first, Docs/PlannerTradeStorageDesign.md §2 P4): in recipe order, each owed
-                    // good takes labour, tool time and inputs before this turn's own recipes, from the roles that can make
-                    // it. No Housing Material plan holds inputs back from a claim; its reservations still see the output.
-                    if (c.TradeOwed != null)
-                        foreach (var recipe in recipes)
-                        {
-                            bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
-                            if (toolGood != (balanceLayer == 0)) continue;
-                            if (!RecipeAvailable(w, c, recipe)) continue;
-                            foreach (var role in ExportRoles(c, recipe))
-                            {
-                                double owed = Math.Max(0, c.TradeOwed[(int)recipe.Good]);
-                                if (!(owed > 1e-12)) break;
-                                int before = record.Production.Count;
-                                laborByRole[role] -= Produce(w, c, recipe, role, laborByRole[role], intervals, owed, ref equipment, record, coverage, null, order);
-                                if (record.Production.Count <= before) continue;
-                                double output = record.Production[record.Production.Count - 1].Output;
-                                housing?.CompleteDirect(recipe, output);
-                                produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + output;
-                            }
-                        }
-                    foreach (var (role, recipe) in steps)
-                    {
-                        bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
-                        if (toolInput != (balanceLayer == 0)) continue;
-                        if (!RecipeAvailable(w, c, recipe)) continue;
-                        if (Priority(c, recipe.Good) <= 0) continue;
-                        double labor = laborByRole[role];
-                        double target = needs?.Production != null
-                            ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))
-                            : Demand(w, c, recipe.Good, years, -1, true, true, null, order);
-                        int before = record.Production.Count;
-                        labor -= Produce(w, c, recipe, role, labor, intervals, target, ref equipment, record, coverage, housing, order);
-                        laborByRole[role] = labor;
-                        housing?.Settle(recipe, role);
-                        if (record.Production.Count > before)
-                            produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + record.Production[record.Production.Count - 1].Output;
-                    }
+                    var receipt = record.MaterialTransfers[ri];
+                    if (receipt.Camp != c.Id) continue;
+                    EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/material/" + ri,
+                        c.Id, "material-extraction-receipt", receipt.Material.ToString(), "material-units", receipt.Amount,
+                        "in", null, receipt.RequestId);
                 }
-                produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
-                produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
-                produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
-                produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
-                produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
-                produced.TryGetValue(CraftGood.SanitationConstruction, out sanitBuilt);
+                RunCraftPasses(w, c, recipes, intervals, years, ref equipment, record, coverage, housing, needs, metrics,
+                    out kilnBuilt, out weirBuilt, out civicMaintPaid, out civicBuilt, out sanitMaintPaid, out sanitBuilt);
             }
-            // Atomic post-Layer-1 commit outside EconomyEnabled so existing CivicCapital still decays analytically.
             CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
             KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
-            WeirEconomy.Commit(w,c,needs?.Order,weirBuilt,record.StartDays+record.Duration);
+            WeirEconomy.Commit(w, c, needs?.Order, weirBuilt, record.StartDays + record.Duration);
             c.TradeExports = null; c.TradeOwed = null;
-            if (resolveNeeds) ResolveNeeds(w, c, years, residents);
+            if (resolveNeeds) ResolveNeeds(w, c, years, residents, metrics, record);
+        }
+
+        private static void RunCraftPasses(WorldState w, Camp c, CraftRecipe[] recipes, double intervals, double years,
+            ref double equipment, TurnRecord record, ToolCoverageBudget coverage, HousingMaterialPlan housing,
+            TurnNeeds needs, ResolutionMetrics metrics,
+            out double kilnBuilt, out double weirBuilt, out double civicMaintPaid, out double civicBuilt,
+            out double sanitMaintPaid, out double sanitBuilt)
+        {
+            var produced = new Dictionary<CraftGood, double>();
+            var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
+            var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
+            var order = needs?.Order;
+            var actorActivityIntervals = order?.ActivityIntervalBudgets(intervals);
+            if (order?.RawMaterialAllowances != null)
+                foreach (var allowance in order.RawMaterialAllowances)
+                    if (allowance != null && laborByRole.ContainsKey(allowance.Role))
+                        laborByRole[allowance.Role] = Math.Max(0, laborByRole[allowance.Role] - allowance.WorkerIntervals);
+            var orderedRecipes = ProductionOrder.Sort(recipes, good => Priority(c, good), order);
+            var steps = ProductionOrder.Steps(orderedRecipes, order != null).ToArray();
+            for (int balanceLayer = 0; balanceLayer < 2; balanceLayer++)
+            {
+                if (c.TradeOwed != null)
+                    foreach (var recipe in recipes)
+                    {
+                        bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                        if (toolGood != (balanceLayer == 0)) continue;
+                        if (!RecipeAvailable(w, c, recipe)) continue;
+                        foreach (var role in ExportRoles(c, recipe))
+                        {
+                            double owed = Math.Max(0, c.TradeOwed[(int)recipe.Good]);
+                            if (!(owed > 1e-12)) break;
+                            int before = record.Production.Count;
+                            double available = actorActivityIntervals != null
+                                ? ProductionOrder.RemainingActivityLabor(actorActivityIntervals, role, recipe.Good)
+                                : laborByRole[role];
+                            double used = Produce(w, c, recipe, role, available, intervals, owed, ref equipment, record, coverage, null, order, metrics);
+                            if (actorActivityIntervals != null) ProductionOrder.ConsumeActivityLabor(actorActivityIntervals, role, recipe.Good, used);
+                            else laborByRole[role] -= used;
+                            if (record.Production.Count <= before) continue;
+                            double output = record.Production[record.Production.Count - 1].Output;
+                            housing?.CompleteDirect(recipe, output);
+                            produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + output;
+                        }
+                    }
+                foreach (var (role, recipe) in steps)
+                {
+                    bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                    if (toolInput != (balanceLayer == 0)) continue;
+                    if (!RecipeAvailable(w, c, recipe)) continue;
+                    if (order?.ActorActivityAuthority != true && Priority(c, recipe.Good) <= 0) continue;
+                    double labor = actorActivityIntervals != null
+                        ? ProductionOrder.RemainingActivityLabor(actorActivityIntervals, role, recipe.Good)
+                        : order?.ActivityLabor(role, recipe.Good, intervals, laborByRole[role]) ?? laborByRole[role];
+                    double target = needs?.Production != null
+                        ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))
+                        : Demand(w, c, recipe.Good, years, -1, true, true, null, order);
+                    int before = record.Production.Count;
+                    double used = Produce(w, c, recipe, role, labor, intervals, target, ref equipment, record, coverage, housing, order, metrics, order?.AuthoritativeRequestId(recipe.Good));
+                    if (actorActivityIntervals != null) ProductionOrder.ConsumeActivityLabor(actorActivityIntervals, role, recipe.Good, used);
+                    else laborByRole[role] = Math.Max(0, labor - used);
+                    housing?.Settle(recipe, role);
+                    if (record.Production.Count > before)
+                        produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + record.Production[record.Production.Count - 1].Output;
+                }
+            }
+            produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
+            produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
+            produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
+            produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
+            produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
+            produced.TryGetValue(CraftGood.SanitationConstruction, out sanitBuilt);
         }
 
         internal sealed class CampNeolithicStage
@@ -1279,14 +1362,27 @@ namespace Anthropocene.Simulation
         // Step 4a of the 3-step material barrier (Docs/TurnResolutionPasses.md): run depreciation and
         // local radius-1 MaterialEconomy.Gather before Step 4b distant Perform Expedition extraction.
         internal static CampNeolithicStage BeginCampNeolithic(WorldState w, Camp c, TurnHorizon horizon, TurnRecord record,
-            double gatheringWorkerIntervals = 0, TurnNeeds needs = null)
+            double gatheringWorkerIntervals = 0, TurnNeeds needs = null, ResolutionMetrics metrics = null)
         {
             if (c.Population <= 0) return null;
             double intervals = horizon.ReferenceIntervals, years = horizon.Years;
             int residents = needs?.Residents ?? c.Population;
             c.TradeExports = (double[])needs?.Exports?.Clone(); c.TradeOwed = (double[])c.TradeExports?.Clone();
+            bool economicCapture = metrics?.EconomicCapture == true;
+            double fixedBefore = economicCapture ? FixedHousingAt(w, c, w.Days) : 0;
+            double lightBefore = economicCapture ? Math.Max(0, c.Inventory.LightHousingUnits) : 0;
+            double potsBefore = economicCapture ? Math.Max(0, c.Inventory.Pots) : 0;
             DepreciateHousing(w, c, years, residents);
             DepreciatePots(w, c, years);
+            if (economicCapture)
+            {
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/Housing", c.Id,
+                    "wear-depreciation", "Housing", "good-units", Math.Max(0, fixedBefore - FixedHousingAt(w, c, w.Days + years * w.Config.DaysPerYear)), "out");
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/LightHousing", c.Id,
+                    "wear-depreciation", "LightHousing", "good-units", Math.Max(0, lightBefore - c.Inventory.LightHousingUnits), "out");
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/wear/Pots", c.Id,
+                    "wear-depreciation", "Pots", "good-units", Math.Max(0, potsBefore - c.Inventory.Pots), "out");
+            }
             c.KilnServiceUsed = 0;
             var stage = new CampNeolithicStage
             {
@@ -1297,10 +1393,19 @@ namespace Anthropocene.Simulation
             };
             if (stage.EconomyEnabled)
             {
-                stage.Recipes = Recipes(w.Config);
+                stage.Recipes = Recipes(w, c);
                 double equipment = (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) * intervals / w.Config.Neolithic.ToolCoveragePerWorker;
                 stage.Coverage = new ToolCoverageBudget(w, c, intervals);
+                int materialReceiptStart = metrics?.EconomicCapture == true ? record.MaterialTransfers.Count : 0;
                 stage.Housing = MaterialEconomy.Gather(w, c, stage.Recipes, intervals, years, gatheringWorkerIntervals, ref equipment, record, true, true, needs);
+                for (int ri = materialReceiptStart; metrics?.EconomicCapture == true && ri < record.MaterialTransfers.Count; ri++)
+                {
+                    var receipt = record.MaterialTransfers[ri];
+                    if (receipt.Camp != c.Id) continue;
+                    EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/material/" + ri,
+                        c.Id, "material-extraction-receipt", receipt.Material.ToString(), "material-units", receipt.Amount,
+                        "in", null, receipt.RequestId);
+                }
                 stage.Equipment = equipment;
             }
             return stage;
@@ -1309,7 +1414,7 @@ namespace Anthropocene.Simulation
         // Step 4c of the 3-step material barrier: refresh HousingMaterialPlan if Clay or Wood was delivered
         // by Step 4b Perform Expedition, then run crafting, capital commits, and ResolveNeeds.
         internal static void FinishCampNeolithic(WorldState w, CampNeolithicStage stage, TurnHorizon horizon, TurnRecord record,
-            bool resolveNeeds, bool refreshHousing)
+            bool resolveNeeds, bool refreshHousing, ResolutionMetrics metrics = null)
         {
             if (stage == null || stage.Camp == null || stage.Camp.Population <= 0) return;
             var c = stage.Camp;
@@ -1330,61 +1435,14 @@ namespace Anthropocene.Simulation
                         ?? MaterialEconomy.Forecast(w, c, recipes, intervals, years, equipment, false, -1, true, true, order: order);
                     housing = MaterialEconomy.PlanHousingMaterials(w, c, recipes, plannedForHousing, years, endDays, Array.Empty<KnownMaterialSource>(), order);
                 }
-                var produced = new Dictionary<CraftGood, double>();
-                var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
-                var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
-                var orderedRecipes = ProductionOrder.Sort(recipes, good => Priority(c, good), order);
-                var steps = ProductionOrder.Steps(orderedRecipes, order != null).ToArray();
-                for (int balanceLayer = 0; balanceLayer < 2; balanceLayer++)
-                {
-                    if (c.TradeOwed != null)
-                        foreach (var recipe in recipes)
-                        {
-                            bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
-                            if (toolGood != (balanceLayer == 0)) continue;
-                            if (!RecipeAvailable(w, c, recipe)) continue;
-                            foreach (var role in ExportRoles(c, recipe))
-                            {
-                                double owed = Math.Max(0, c.TradeOwed[(int)recipe.Good]);
-                                if (!(owed > 1e-12)) break;
-                                int before = record.Production.Count;
-                                laborByRole[role] -= Produce(w, c, recipe, role, laborByRole[role], intervals, owed, ref equipment, record, coverage, null, order);
-                                if (record.Production.Count <= before) continue;
-                                double output = record.Production[record.Production.Count - 1].Output;
-                                housing?.CompleteDirect(recipe, output);
-                                produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + output;
-                            }
-                        }
-                    foreach (var (role, recipe) in steps)
-                    {
-                        bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
-                        if (toolInput != (balanceLayer == 0)) continue;
-                        if (!RecipeAvailable(w, c, recipe)) continue;
-                        if (Priority(c, recipe.Good) <= 0) continue;
-                        double labor = laborByRole[role];
-                        double target = needs?.Production != null
-                            ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))
-                            : Demand(w, c, recipe.Good, years, -1, true, true, null, order);
-                        int before = record.Production.Count;
-                        labor -= Produce(w, c, recipe, role, labor, intervals, target, ref equipment, record, coverage, housing, order);
-                        laborByRole[role] = labor;
-                        housing?.Settle(recipe, role);
-                        if (record.Production.Count > before)
-                            produced[recipe.Good] = (produced.TryGetValue(recipe.Good, out double prior) ? prior : 0) + record.Production[record.Production.Count - 1].Output;
-                    }
-                }
-                produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
-                produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
-                produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
-                produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
-                produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
-                produced.TryGetValue(CraftGood.SanitationConstruction, out sanitBuilt);
+                RunCraftPasses(w, c, recipes, intervals, years, ref equipment, record, coverage, housing, needs, metrics,
+                    out kilnBuilt, out weirBuilt, out civicMaintPaid, out civicBuilt, out sanitMaintPaid, out sanitBuilt);
             }
             CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
             KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
             WeirEconomy.Commit(w, c, stage.Needs?.Order, weirBuilt, record.StartDays + record.Duration);
             c.TradeExports = null; c.TradeOwed = null;
-            if (resolveNeeds) ResolveNeeds(w, c, years, stage.Residents);
+            if (resolveNeeds) ResolveNeeds(w, c, years, stage.Residents, metrics, record);
         }
         // Derived social-cohesion scale (Docs/SocialCohesion.md): N_s = N_band (1 + k H) * civicMultiplier.
         public static double CohesionScale(NeolithicConfig n, double housingShare, double civicMultiplier = 1)
@@ -1403,23 +1461,64 @@ namespace Anthropocene.Simulation
             var n = w.Config.Neolithic;
             return SocialCohesion(n, HousingShare(n, HousingCapacity(w, c, w.Days), population), population, CivicGovernance.CohesionMultiplier(w, c));
         }
-        public static void ResolveNeeds(WorldState w, Camp c, double years, int residents = -1)
+        public static double SettledExpectation(NeolithicConfig n, Camp c)
+            => c.SettledExpectationEstablished ? 1
+                : n.RudimentaryExpectationFloor + (1 - n.RudimentaryExpectationFloor) * Numbers.Clamp(c.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
+        public static double SiteTenureYears(SimulationConfig cfg, Camp c)
+            => cfg.SettlingGraceOnce && !SiteTenureRepointDiagnosticOff ? c.SiteYears : c.StationaryYears;
+        public static bool SiteTenureRepointDiagnosticOff, GraceTenureCompletionDiagnostic;
+        public static void ResolveNeeds(WorldState w, Camp c, double years, int residents = -1, ResolutionMetrics metrics = null, TurnRecord record = null)
         {
             var n = w.Config.Neolithic;
+            bool economicCapture = metrics?.EconomicCapture == true && record != null;
+            double clothBefore = economicCapture ? c.Inventory.Cloth : 0;
+            double animalBefore = economicCapture ? c.Inventory.AnimalFabric : 0;
             int cohort = residents < 0 ? c.Population : residents;
-            double required = cohort * n.FabricConsumptionPerPersonTurn * years / n.ReferenceTurnYears;
+            double covered = SubsistenceNeeds.CoveredResidents(w, c, cohort);
+            double perPerson = n.FabricConsumptionPerPersonTurn * years / n.ReferenceTurnYears;
+            double required = n.SubsistenceNeedsCovered
+                ? Math.Max(0, cohort - covered) * perPerson
+                : cohort * n.FabricConsumptionPerPersonTurn * years / n.ReferenceTurnYears;
             double cloth = Math.Min(required, c.Inventory.Cloth); c.Inventory.Cloth -= cloth;
             double animal = Math.Min(Math.Max(0, required - cloth), c.Inventory.AnimalFabric); c.Inventory.AnimalFabric -= animal;
             c.ResolvedClothConsumed = cloth; c.ResolvedAnimalFabricConsumed = animal;
             c.FabricConsumed = cloth + animal;
-            c.ClothPerCapita = required > 0 ? c.FabricConsumed / required : 1;
-            // The resolver calls this after DepreciateHousing has already aged
-            // existing fixed and portable shelter through the generation.
+            if (economicCapture)
+            {
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/service/Cloth", c.Id,
+                    "provisional-service-claim", "Cloth", "good-units", Math.Max(0, clothBefore - c.Inventory.Cloth), "claim");
+                EconomicEvent(metrics, "turn/" + record.Turn + "/camp/" + c.Id + "/service/AnimalFabric", c.Id,
+                    "provisional-service-claim", "AnimalFabric", "good-units", Math.Max(0, animalBefore - c.Inventory.AnimalFabric), "claim");
+            }
+            double physicalPeople = perPerson > 0 ? c.FabricConsumed / perPerson : Math.Max(0, cohort - covered);
+            if (n.SubsistenceNeedsCovered) c.PhysicalClothingPerCapita = cohort > 0 ? physicalPeople / cohort : 1;
+            c.ClothPerCapita = n.SubsistenceNeedsCovered
+                ? SubsistenceNeeds.Coverage(cohort, covered, physicalPeople)
+                : required > 0 ? c.FabricConsumed / required : 1;
             var shelter = HousingCapacity(w, c, w.Days);
-            c.HousingPerCapita = HousingCoverage(shelter, cohort);
+            c.HousingPerCapita = n.SubsistenceNeedsCovered
+                ? SubsistenceNeeds.Coverage(cohort, covered, shelter.Total)
+                : HousingCoverage(shelter, cohort);
             c.StationaryYears += years;
-            c.RudimentaryExpectation = n.RudimentaryExpectationFloor + (1 - n.RudimentaryExpectationFloor) * Numbers.Clamp(c.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
+            if (w.Config.SettlingGraceOnce)
+            {
+                c.SiteYears += years;
+                c.SettlingYears += years;
+                if ((GraceTenureCompletionDiagnostic ? c.StationaryYears : c.SettlingYears) >= n.RudimentaryExpectationRampYears)
+                    c.SettledExpectationEstablished = true;
+                c.RudimentaryExpectation = SettledExpectation(n, c);
+            }
+            else
+            {
+                c.RudimentaryExpectation = n.RudimentaryExpectationFloor + (1 - n.RudimentaryExpectationFloor) * Numbers.Clamp(c.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
+            }
             double clothing = 1 - c.RudimentaryExpectation * (1 - c.ClothPerCapita), housing = 1 - c.RudimentaryExpectation * (1 - c.HousingPerCapita);
+            if (n.SubsistenceNeedsCovered)
+            {
+                double eligible = SubsistenceNeeds.EligibleResidents(c, cohort);
+                clothing = SubsistenceNeeds.GearQuality(cohort, eligible, physicalPeople, c.ClothPerCapita, c.RudimentaryExpectation);
+                housing = SubsistenceNeeds.GearQuality(cohort, eligible, shelter.Total, c.HousingPerCapita, c.RudimentaryExpectation);
+            }
             double baseQoL = c.FoodNeedsMetRatio * c.WaterNeedsMetRatio * (n.RudimentaryWeightClothing * clothing + n.RudimentaryWeightHousing * housing)
                 * SocialCohesion(n, HousingShare(n, shelter, cohort), cohort, CivicGovernance.CohesionMultiplier(w, c));
             c.QoL = CivicGovernance.Enabled(w.Config)

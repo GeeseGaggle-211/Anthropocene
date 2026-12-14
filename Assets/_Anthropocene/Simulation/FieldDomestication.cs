@@ -99,7 +99,7 @@ namespace Anthropocene.Simulation
         }
 
         // Close only: no same-turn claims, products, staffing or newborn needs.
-        public void Resolve(WorldState world, TurnRecord record)
+        public void Resolve(WorldState world, TurnRecord record, ResolutionMetrics metrics = null)
         {
             if (!world.Config.FieldDomesticationEnabled) return;
             foreach (var herd in world.Herds.OrderBy(h => h.Id))
@@ -128,6 +128,14 @@ namespace Anthropocene.Simulation
                             TechnologyDiscovery.Acquire(world, camp.People, Technology.AnimalHusbandry, record, "sustained peaceful field contact");
                             herd.DomesticCamp = camp.Id; herd.OwnerSociety = camp.SocietyId;
                             herd.OpeningCompatibility = false;
+                            if (metrics?.EconomicCapture == true)
+                                metrics.EconomicTransfers.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+                                {
+                                    ["kind"] = "herd-acquisition", ["phase"] = "close-taming",
+                                    ["sourceCamp"] = -1, ["destinationCamp"] = camp.Id,
+                                    ["wildHerdId"] = herd.Id, ["herdId"] = herd.Id, ["createdHerd"] = true,
+                                    ["species"] = herd.Species, ["animals"] = herd.Animals
+                                });
                             record.Log("Society " + camp.SocietyId + " domesticated herd " + herd.Id + " (" + herd.Animals + " " + herd.Species + ") after " + turns + " peaceful contact turns.");
                             contacts = null;
                             break;

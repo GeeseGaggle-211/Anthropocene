@@ -32,6 +32,7 @@ namespace Anthropocene.Simulation
         // Ordered is the part of each leg the seller agreed to make to order rather than give from stock.
         [System.Runtime.Serialization.OptionalField] public double GiveDelivered = 1;
         [System.Runtime.Serialization.OptionalField] public bool WantMadeToOrder, GiveMadeToOrder;
+        [System.Runtime.Serialization.OptionalField] public double RequesterRealizedUtility, ResponderRealizedUtility;
         [System.Runtime.Serialization.OnDeserializing] private void Defaults(System.Runtime.Serialization.StreamingContext context) { GiveDelivered = 1; }
     }
 
@@ -102,6 +103,31 @@ namespace Anthropocene.Simulation
         IReadOnlyList<TradeValueSchedule> TradeValues(WorldState w, Camp c, CampProductionDemand demand, double position);
     }
 
+    internal sealed class TradeUtilitySnapshot
+    {
+        private ValueCurve.Segment[] requesterWant, requesterGive, responderGive, responderWant;
+        private double requesterWantPosition, requesterGivePosition, responderGivePosition, responderWantPosition, transport;
+        public static TradeUtilitySnapshot Capture(Trade.Valuation requester, Trade.Valuation responder, TradeAgreement agreement, SimulationConfig config)
+            => new TradeUtilitySnapshot
+            {
+                requesterWant = (ValueCurve.Segment[])requester.TrueW(agreement.Want).Clone(),
+                requesterGive = (ValueCurve.Segment[])requester.TrueW(agreement.Give).Clone(),
+                responderGive = (ValueCurve.Segment[])responder.TrueW(agreement.Give).Clone(),
+                responderWant = (ValueCurve.Segment[])responder.TrueW(agreement.Want).Clone(),
+                requesterWantPosition = requester.Position(agreement.Want),
+                requesterGivePosition = requester.Position(agreement.Give),
+                responderGivePosition = responder.Position(agreement.Give),
+                responderWantPosition = responder.Position(agreement.Want),
+                transport = Math.Min(1, config.TradeDistanceCostPerHex * agreement.Distance)
+            };
+        public double Requester(double wantQuantity, double giveQuantity)
+            => ValueCurve.Integral(requesterWant, requesterWantPosition, requesterWantPosition + Math.Max(0, wantQuantity)) * (1 - transport)
+               - ValueCurve.Integral(requesterGive, requesterGivePosition - Math.Max(0, giveQuantity), requesterGivePosition);
+        public double Responder(double wantQuantity, double giveQuantity)
+            => ValueCurve.Integral(responderGive, responderGivePosition, responderGivePosition + Math.Max(0, giveQuantity)) * (1 - transport)
+               - ValueCurve.Integral(responderWant, responderWantPosition - Math.Max(0, wantQuantity), responderWantPosition);
+    }
+
     internal sealed class TradeAgreement
     {
         public int Requester, Responder, Distance;
@@ -112,6 +138,8 @@ namespace Anthropocene.Simulation
         // (a made good has one part). The quantities are their sums.
         public double[] WantParts, GiveParts;
         public double WantMade, GiveMade;
+        public TradeUtilitySnapshot Utility;
+        public Dictionary<string, object> Diagnostic;
         // No made part: both legs come from opening stock and the agreement settles at the opening.
         public bool AllStock => !(WantMade > 1e-12) && !(GiveMade > 1e-12);
     }
@@ -265,6 +293,8 @@ namespace Anthropocene.Simulation
     internal sealed class TradePlan
     {
         public static readonly TradePlan Empty = new TradePlan();
+        public bool CaptureDiagnostics;
+        public readonly List<Dictionary<string, object>> Diagnostics = new List<Dictionary<string, object>>();
         public readonly List<TradeAgreement> Agreements = new List<TradeAgreement>();
         public readonly TradeSummary Summary = new TradeSummary();
         public readonly Dictionary<int, double[]> Deltas = new Dictionary<int, double[]>();
@@ -581,25 +611,34 @@ namespace Anthropocene.Simulation
                 => double.IsPositiveInfinity(GoodsRoom) || NetStored(received, inQ, given, outQ) <= Math.Max(0, GoodsRoom) + 1e-9;
             public double MakeCapacity(TradeGood g) => UsesTools[(int)g] ? Math.Min(Capacity[(int)g], ToolPool) : Capacity[(int)g];
             public readonly double[][] Shares = new double[Registry.Length][];          // committed part proportions
+            public readonly double[] ValueScale = Enumerable.Repeat(1.0, Registry.Length).ToArray();
+            public readonly bool[] Withheld = new bool[Registry.Length];
             private readonly Dictionary<string, (double Position, double Floor)> positions = new Dictionary<string, (double, double)>();
             internal void SetCurve(string key, double position, double floor) => positions[key] = (position, floor);
             public ValueCurve Curve(TradeGood g) => Curves[(int)g];
             public double Position(TradeGood g) => positions[Descriptor(g).Curve].Position;
             public double Floor(TradeGood g) => positions[Descriptor(g).Curve].Floor;
             // What the camp may give of a good: held stock above its curve's floor, plus what it can make to order.
-            public double Stock(TradeGood g) => Active[(int)g] ? Math.Max(0, Math.Min(Held[(int)g], Position(g) - Floor(g))) + MakeCapacity(g) : 0;
+            public double Stock(TradeGood g) => Active[(int)g] && !Withheld[(int)g] ? Math.Max(0, Math.Min(Held[(int)g], Position(g) - Floor(g))) + MakeCapacity(g) : 0;
             public double Marginal(TradeGood g, double x) => Active[(int)g] ? Curve(g).Marginal(x) : 0;
-            // Make or buy (Docs/Trade.md): the value of a unit at position x to a camp that can still make `cap` more at cost c.
-            // With u its use value and x* = u.Crossing(c), W'(x) = u(x + cap) below x* - cap, c on [x* - cap, x*], u(x) above.
-            // Receiving and giving are both valued on W, so a camp with little making capacity prices stock near its use value.
-            private readonly ValueCurve.Segment[][] wCache = new ValueCurve.Segment[Registry.Length][];
-            private readonly double[] wCap = Enumerable.Repeat(double.NaN, Registry.Length).ToArray();
-            internal double Crossing(TradeGood g) { int i = (int)g; return Active[i] && !double.IsPositiveInfinity(Cost[i]) ? Curve(g).Crossing(Cost[i]) : double.NegativeInfinity; }
-            internal ValueCurve.Segment[] W(TradeGood g)
+            private readonly ValueCurve.Segment[][] wCache = new ValueCurve.Segment[Registry.Length][], trueCache = new ValueCurve.Segment[Registry.Length][];
+            private readonly double[] wCap = Enumerable.Repeat(double.NaN, Registry.Length).ToArray(), trueCap = Enumerable.Repeat(double.NaN, Registry.Length).ToArray();
+            internal double Crossing(TradeGood g) => Crossing(g, ValueScale[(int)g]);
+            private double Crossing(TradeGood g, double scale) { int i = (int)g; return Active[i] && !double.IsPositiveInfinity(Cost[i]) ? Curve(g).Crossing(Cost[i] / scale) : double.NegativeInfinity; }
+            private static ValueCurve.Segment[] Scaled(ValueCurve.Segment[] u, double scale)
+            {
+                if (scale == 1) return u;
+                var s = (ValueCurve.Segment[])u.Clone();
+                for (int k = 0; k < s.Length; k++) { s[k].C *= scale; s[k].V *= scale; }
+                return s;
+            }
+            internal ValueCurve.Segment[] W(TradeGood g) => W(g, ValueScale[(int)g], wCache, wCap);
+            internal ValueCurve.Segment[] TrueW(TradeGood g) => ValueScale[(int)g] == 1 ? W(g) : W(g, 1, trueCache, trueCap);
+            private ValueCurve.Segment[] W(TradeGood g, double scale, ValueCurve.Segment[][] cache, double[] caps)
             {
                 int i = (int)g; double cap = MakeCapacity(g);
-                if (wCache[i] != null && cap.Equals(wCap[i])) return wCache[i];
-                var u = Curve(g).Uncapped; double c = Cost[i], xs = Crossing(g);
+                if (cache[i] != null && cap.Equals(caps[i])) return cache[i];
+                var u = Scaled(Curve(g).Uncapped, scale); double c = Cost[i], xs = Crossing(g, scale);
                 ValueCurve.Segment[] w;
                 if (!(cap > 0) || double.IsPositiveInfinity(c) || double.IsNegativeInfinity(xs)) w = u;
                 else
@@ -607,7 +646,6 @@ namespace Anthropocene.Simulation
                     var list = new List<ValueCurve.Segment>();
                     foreach (var seg in u)
                     {
-                        // Below x* - cap: the curve shifted down by cap (own making saturates), u(x + cap).
                         double lo = seg.Lo - cap, hi = Math.Min(seg.Hi, xs) - cap;
                         if (hi > lo) list.Add(new ValueCurve.Segment { Lo = lo, Hi = hi, C = seg.C, V = seg.V, N = seg.N, K = seg.K, S = seg.S + cap, Exponential = seg.Exponential });
                     }
@@ -616,7 +654,7 @@ namespace Anthropocene.Simulation
                         if (seg.Hi > xs) list.Add(new ValueCurve.Segment { Lo = Math.Max(seg.Lo, xs), Hi = seg.Hi, C = seg.C, V = seg.V, N = seg.N, K = seg.K, S = seg.S, Exponential = seg.Exponential });
                     w = list.ToArray();
                 }
-                wCache[i] = w; wCap[i] = cap;
+                cache[i] = w; caps[i] = cap;
                 return w;
             }
             // The extra making that giving q from the current position induces: own making refills towards x* within cap.
@@ -683,13 +721,12 @@ namespace Anthropocene.Simulation
         }
 
         // O(goods) per camp: one builder call per curve key, one recipe cost per makeable good.
-        internal static Valuation Value(WorldState w, Camp c, double lastProduction = 0, CraftRecipe[] recipes = null, double[] materialUse = null)
+        internal static Valuation Value(WorldState w, Camp c, double lastProduction = 0, CraftRecipe[] recipes = null, double[] materialUse = null, TradePosture posture = null)
         {
-            var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w.Config), MaterialUse = materialUse == null ? new double[4] : materialUse.Length >= 4 ? materialUse : materialUse.Concat(new double[4 - materialUse.Length]).ToArray() };
+            var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w, c), MaterialUse = materialUse == null ? new double[4] : materialUse.Length >= 4 ? materialUse : materialUse.Concat(new double[4 - materialUse.Length]).ToArray() };
             var cfg = w.Config;
             var v = new Valuation { Camp = c.Id, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c) };
             var built = new Dictionary<string, CurveTerms>(); var held = new Dictionary<string, double>();
-            // A key the planner has priced uses its published schedule; every other key its provisional builder.
             var published = Published(c);
             CurveTerms Build(string key) => published != null && published.TryGetValue(key, out var s) ? Terms(s) : Builders[key](w, c, context);
             foreach (var g in Registry)
@@ -706,39 +743,37 @@ namespace Anthropocene.Simulation
             }
             foreach (var pair in built) v.SetCurve(pair.Key, pair.Value.Offset + (held.TryGetValue(pair.Key, out double h) ? h : 0), pair.Value.Floor);
             foreach (var g in Registry) if (!v.Active[(int)g.Id] && (!built.TryGetValue(g.Curve, out var t) || t.Unpriced)) v.SetCurve(g.Curve, v.Held[(int)g.Id], double.PositiveInfinity);
-            // Food a made recipe may consume: what lies above the protected band (consumption, feedstock, reserve).
-            // Goods storage: the free room at the committed boundary (this turn's tool use is not yet known, so tools count as stored).
             if (GoodsStorage.Enabled(cfg))
             {
                 v.GoodsRoom = Math.Max(0, GoodsStorage.Begin(w, c, cfg.TurnDays / cfg.DaysPerYear, c.Population, 0, 0).RoomUnits(c));
                 foreach (var g in Registry) v.Stored[(int)g.Id] = g.Recipe.HasValue && GoodsStorage.Index(g.Recipe.Value) >= 0;
             }
-            // A published food schedule protects the food below its floor.
             var foodTerms = built.TryGetValue("Food", out var food) ? food : Build("Food");
             bool foodPublished = published != null && published.ContainsKey("Food");
             double foodPosition = foodTerms.Offset + Held(c, TradeGood.Food), protectedEnd = foodPublished ? foodTerms.Floor : ((BandCurve)foodTerms.Curve).Ends[1];
             double spareFood = Math.Max(0, Math.Min(Held(c, TradeGood.Food), foodPosition - protectedEnd));
-            MakeToOrder(w, c, v, foodTerms.Curve.Marginal(foodPosition), spareFood, context.Recipes, published);
+            MakeToOrder(w, c, v, foodTerms.Curve.Marginal(foodPosition), spareFood, context.Recipes, published, posture?.ExportShare ?? cfg.TradeExportLabourShare);
+            if (posture != null)
+                foreach (var g in Registry)
+                {
+                    int i = (int)g.Id, group = ElderTrade.GroupOf(g.Curve);
+                    if (group < 0 || group >= posture.Value.Length) continue;
+                    v.ValueScale[i] = posture.Value[group];
+                    if (posture.Gate[group] == ElderTrade.Withhold) v.Withheld[i] = true;
+                    if (posture.Gate[group] <= ElderTrade.Stock) v.Capacity[i] = 0;
+                }
             return v;
         }
 
-        // A good the camp can make: its cost is the labour per unit at the lagged labour price w (the last plan's,
-        // EconomicLaborPlan.LabourPrice) plus its food inputs at the camp's marginal food value; its capacity is what
-        // TradeExportLabourShare of the residents' turn could make, bounded by the spare food its recipe consumes and,
-        // for equipment and housing work, by that share of its tool outputs (one pool for all such goods).
-        // A make cost the planner published for the good's curve replaces that derivation. Without a recorded price or a
-        // published cost nothing is made to order.
-        private static void MakeToOrder(WorldState w, Camp c, Valuation v, double foodValue, double spareFood, CraftRecipe[] recipes, Dictionary<string, TradeValueSchedule> published)
+        private static void MakeToOrder(WorldState w, Camp c, Valuation v, double foodValue, double spareFood, CraftRecipe[] recipes, Dictionary<string, TradeValueSchedule> published, double exportShare)
         {
             var cfg = w.Config;
             bool priced = c.EconomicLabor != null && c.EconomicLabor.LabourPriceSet;
             bool anyPublishedCost = published != null && published.Values.Any(s => s.MakeCostSet);
-            if (!(cfg.TradeExportLabourShare > 0) || c.EconomicLabor == null || !priced && !anyPublishedCost) return;
+            if (!(exportShare > 0) || c.EconomicLabor == null || !priced && !anyPublishedCost) return;
             double price = c.EconomicLabor.LabourPrice, years = cfg.TurnDays / cfg.DaysPerYear;
-            v.ToolPool = cfg.TradeExportLabourShare * (Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool);
+            v.ToolPool = exportShare * (Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool);
             double multiplier = NeolithicProduction.HousingMultiplier(w, c, c.Population);
-            // Raw materials a recipe needs: stock plus what the camp's known sources hold, as the planner counts them
-            // (CampProductionDemand.Accessible). Census C1 turn 53: Pots promised by camps with no Clay to reach.
             Dictionary<MaterialId, double> materials = null;
             double Material(MaterialId m)
             {
@@ -764,21 +799,17 @@ namespace Anthropocene.Simulation
                 bool costPublished = published != null && published.TryGetValue(g.Curve, out schedule) && schedule.MakeCostSet;
                 if (!costPublished && !priced) continue;
                 v.Cost[i] = costPublished ? schedule.MakeCost : labour * price + (recipe.PlantFood + recipe.AnimalFood) * Math.Max(0, foodValue);
-                double capacity = cfg.TradeExportLabourShare * c.Population * years / labour;
-                // Food inputs come from spare food only, typed: Animal Fabric needs animal food, Cloth plant food.
-                // Spare food is shared across types in the stock's proportions (consumption draws on every type).
+                double capacity = exportShare * c.Population * years / labour;
                 double stockFood = Math.Max(1e-12, c.Food);
                 if (recipe.PlantFood > 0) capacity = Math.Min(capacity, spareFood * Math.Max(0, c.PlantFood) / stockFood / recipe.PlantFood);
                 if (recipe.AnimalFood > 0) capacity = Math.Min(capacity, spareFood * Math.Max(0, c.AnimalFood) / stockFood / recipe.AnimalFood);
-                // Made goods consumed as inputs (Animal Fabric for tents, Housing Material for Housing) come from stock on hand:
-                // a camp without the fabric cannot promise the tents (census C1 turn 52: tents owed with no fabric held).
                 if (recipe.AnimalFabric > 0) capacity = Math.Min(capacity, Math.Max(0, c.Inventory.AnimalFabric) / recipe.AnimalFabric);
+                if (recipe.Cloth > 0) capacity = Math.Min(capacity, Math.Max(0, c.Inventory.Cloth - NeolithicProduction.TentClothReserve(w, c, years, c.Population)) / recipe.Cloth);
                 if (recipe.HousingMaterial > 0) capacity = Math.Min(capacity, Math.Max(0, c.Inventory.HousingMaterial) / recipe.HousingMaterial);
                 if (recipe.Stone > 0) capacity = Math.Min(capacity, Material(MaterialId.Stone) / recipe.Stone);
                 if (recipe.Clay > 0) capacity = Math.Min(capacity, Material(MaterialId.Clay) / recipe.Clay);
                 if (recipe.Wood + recipe.ConstructionMaterial > 0) capacity = Math.Min(capacity, (recipe.ConstructionMaterial > 0 ? Material(MaterialId.Wood) + Material(MaterialId.Clay) : Material(MaterialId.Wood)) / (recipe.Wood + recipe.ConstructionMaterial));
                 v.Capacity[i] = Math.Max(0, capacity);
-                // Equipment and housing work need tool coverage: their exports share the tool pool.
                 v.UsesTools[i] = recipe.Equipment || ToolCoverageBudget.IsHousingWork(recipe.Good);
             }
         }
@@ -808,10 +839,6 @@ namespace Anthropocene.Simulation
         // quantities: partners request only goods it offers, so a request it could never fill is never sent.
         internal static bool[] Offers(Valuation v) => Registry.Select(g => v.Stock(g.Id) > 1e-9).ToArray();
 
-        // The requester's bundle lists (QoLFissionTradeDesign 6.2-6.3), O(goods log W): the W goods with the most
-        // recoverable utility (integrated gain, capped by its own making cost, up to its target coverage) among those
-        // the partner offers, and the W giveable goods of lowest marginal loss. It sees what a partner offers, never
-        // how much, so the responder chooses quantities. Ties: lower good id.
         internal static (TradeGood[] Wants, TradeGood[] Gives) Lists(Valuation r, int length, bool[] offered = null)
         {
             var wants = new List<(double Score, int Id)>(); var gives = new List<(double Score, int Id)>();
@@ -830,8 +857,6 @@ namespace Anthropocene.Simulation
                     gives.OrderBy(x => x.Score).ThenBy(x => x.Id).Take(length).Select(x => (TradeGood)x.Id).ToArray());
         }
 
-        // Requester limit: the most of `give` per unit of `want` it accepts for q, in closed form: the largest
-        // payment whose loss stays within its gain after transport and margin, and within what it may give.
         internal static double MaximumRatio(Valuation r, TradeGood want, TradeGood give, double q, double margin, double transport)
         {
             Counters.Count(ref Counters.RatioSearches);
@@ -843,16 +868,12 @@ namespace Anthropocene.Simulation
             return Math.Max(0, paid) / q;
         }
 
-        // Responder floor: the least of the requester's `give` per unit of `want` it accepts for handing over q
-        // units, in closed form: the smallest payment whose gain covers its loss after transport and margin.
-        // NaN when no ratio up to `cap` works.
         internal static double MinimumRatio(Valuation p, TradeGood want, TradeGood give, double q, double margin, double transport, double cap)
         {
             Counters.Count(ref Counters.RatioSearches);
             if (!(q > 0) || q > p.Stock(want) + 1e-9 || !(cap > 0) || !p.Active[(int)give] || !(transport < 1)) return double.NaN;
             double needed = (1 + margin) * p.Loss(want, q) / (1 - transport);
             double paid = needed > 0 ? ValueCurve.InverseUp(p.W(give), p.Position(give), needed) - p.Position(give) : 0;
-            // A zero loss still needs some payment of positive value.
             if (!(needed > 0)) paid = p.Marginal(give, p.Position(give)) > 0 ? cap * 1e-12 * q : double.PositiveInfinity;
             double ratio = paid / q;
             return ratio <= cap * (1 + 1e-12) ? Math.Min(ratio, cap) : double.NaN;
@@ -865,11 +886,6 @@ namespace Anthropocene.Simulation
             public double Affinity;
         }
 
-        // The responder's answer to one request: over the requester's W x W listed pairs (constant work), the
-        // agreement that gains it most, or null (ignore). For a pair it gives at most what it may give of the
-        // want; the requester's 1:1 best quantity is halved up to three times until both accept. It honours at
-        // 1:1 when it accepts that, otherwise counters once at its floor inside the requester's limit (closed).
-        // `flows` holds the (giver, receiver, curve) flows already agreed this turn: a pair never moves one curve both ways.
         private static TradeAgreement Respond(Valuation r, Valuation p, Requisition x, SimulationConfig cfg, HashSet<(int, int, string)> flows)
         {
             Counters.Count(ref Counters.Responds);
@@ -893,7 +909,6 @@ namespace Anthropocene.Simulation
                         if (double.IsNaN(floor) || floor > limit + 1e-12) continue;
                         bool countered = floor > 1 + 1e-12;
                         double ratio = countered ? floor : Math.Min(1, limit), paid = ratio * q;
-                        // Storage room, on each side's net change in stored goods; a pair that does not fit tries half.
                         if (!r.Fits(want, q, give, paid) || !p.Fits(give, paid, want, q)) continue;
                         double responderGain = p.Gain(give, paid) * (1 - transport) - p.Loss(want, q);
                         if (best == null || responderGain > best.ResponderGain + 1e-12)
@@ -906,18 +921,15 @@ namespace Anthropocene.Simulation
             return best;
         }
 
-        // The bounded same-turn handshake: O(camps (goods log W + contacts)) pure per-camp work, then
-        // O(camps K W^2) canonical responses (responder ID, then the responder's own best gain, then requester
-        // ID), updating both sides' positions so no camp is promised the same stock or capacity twice.
-        internal static TradePlan Plan(WorldState w, PhaseExecution execution = null)
-            => LivestockEconomy.Attach(w,PastureEconomy.Attach(w,PlanOrdinary(w,execution)));
-        private static TradePlan PlanOrdinary(WorldState w, PhaseExecution execution)
+        internal static TradePlan Plan(WorldState w, PhaseExecution execution = null, ISet<int> excluded = null, IReadOnlyDictionary<int, TradePosture> postures = null)
+            => LivestockEconomy.Attach(w, PastureEconomy.Attach(w, PlanOrdinary(w, execution, excluded, postures)));
+        private static TradePlan PlanOrdinary(WorldState w, PhaseExecution execution, ISet<int> excluded, IReadOnlyDictionary<int, TradePosture> postures)
         {
             var cfg = w.Config;
             if (!cfg.TradeEnabled) return TradePlan.Empty;
             using var profile = PhaseProfile.Scope("Trade.Plan");
-            var plan = new TradePlan();
-            var eligible = w.Camps.Where(c => Eligible(w, c)).OrderBy(c => c.Id).ToArray();
+            var plan = new TradePlan { CaptureDiagnostics = w.EconomicDiagnosticCapture };
+            var eligible = w.Camps.Where(c => Eligible(w, c) && (excluded == null || !excluded.Contains(c.Id))).OrderBy(c => c.Id).ToArray();
             PhaseProfile.Count("Trade.Eligible", eligible.Length);
             plan.Summary.Eligible = eligible.Length;
             if (eligible.Length < 2) return plan;
@@ -926,10 +938,6 @@ namespace Anthropocene.Simulation
             long stage = System.Diagnostics.Stopwatch.GetTimestamp();
             var recipeTable = NeolithicProduction.Recipes(cfg);
             var map = w.Map;
-            // Partners: remembered settlements of other Societies, nearest first, at most K. They depend only on the contact
-            // memory, each eligible camp's Society and distance, never on a valuation, so they are chosen first and only camps
-            // that can take part (a requester with a partner, and its partners) are valued; a camp with no possible partner
-            // could never send or receive a requisition.
             var societyOf = eligible.ToDictionary(c => c.Id, c => c.SocietyId);
             var partnersOf = workers.Map(eligible, c =>
             {
@@ -946,7 +954,14 @@ namespace Anthropocene.Simulation
                 if (partnersOf[i].Length > 0) { taking.Add(eligible[i].Id); foreach (var partner in partnersOf[i]) taking.Add(partner.Camp); }
             var participants = eligible.Where(c => taking.Contains(c.Id)).ToArray();
             var valueScope = PhaseProfile.Scope("Valuation");
-            var values = workers.Map(participants, c => Value(w, c, production.TryGetValue(c.Id, out double p) ? p : 0, recipeTable, materialUse.TryGetValue(c.Id, out var u) ? u : null));
+            var values = workers.Map(participants, c =>
+            {
+                TradePosture posture = null;
+                postures?.TryGetValue(c.Id, out posture);
+                return Value(w, c, production.TryGetValue(c.Id, out double p) ? p : 0,
+                    NeolithicProduction.PlantTentRoute(w, c) ? NeolithicProduction.Recipes(w, c) : recipeTable,
+                    materialUse.TryGetValue(c.Id, out var u) ? u : null, posture);
+            });
             valueScope.Dispose(); PhaseProfile.Count("Trade.Valued", participants.Length);
             if (Counters.Enabled) { Counters.ValueTicks += System.Diagnostics.Stopwatch.GetTimestamp() - stage; stage = System.Diagnostics.Stopwatch.GetTimestamp(); }
             var byCamp = new Dictionary<int, Valuation>(); var offers = new Dictionary<int, bool[]>();
@@ -959,7 +974,6 @@ namespace Anthropocene.Simulation
                 var c = eligible[i]; var r = byCamp[c.Id]; var list = new List<Requisition>();
                 foreach (var p in partnersOf[i])
                 {
-                    // Wants among what this partner offers; only a request some pair of which this camp itself would accept is sent.
                     var (wants, gives) = Lists(r, length, offers[p.Camp]);
                     if (!wants.Any(a => gives.Any(b => Descriptor(a).Curve != Descriptor(b).Curve && BestQuantity(r, a, b) > 1e-6))) continue;
                     societies.TryGetValue(r.Society, out var mine); societies.TryGetValue(byCamp[p.Camp].Society, out var theirs);
@@ -976,21 +990,18 @@ namespace Anthropocene.Simulation
             foreach (var group in all.GroupBy(x => x.To).OrderBy(g => g.Key))
             {
                 var p = byCamp[group.Key];
-                // Value order: the responder's best gain from each request on its opening positions, then requester ID.
                 var ordered = group.Select(x => { var a = Respond(byCamp[x.From], p, x, cfg, flows); return (x, a, RV: byCamp[x.From].Version, PV: p.Version, Score: a?.ResponderGain ?? double.NegativeInfinity); })
                     .OrderByDescending(t => t.Score).ThenBy(t => t.x.From).ToList();
                 foreach (var (x, scored, rv, pv, _) in ordered)
                 {
                     var r = byCamp[x.From];
-                    // Re-evaluated on the positions earlier agreements left, so honours from several partners never
-                    // overshoot and no stock is promised twice; a scored answer on unchanged positions is reused.
                     bool unchanged = r.Version == rv && p.Version == pv && (scored == null
                         || !flows.Contains((r.Camp, p.Camp, Descriptor(scored.Want).Curve)) && !flows.Contains((p.Camp, r.Camp, Descriptor(scored.Give).Curve)));
                     var agreement = unchanged ? scored : Respond(r, p, x, cfg, flows);
                     if (agreement == null) { plan.Summary.Ignored++; continue; }
+                    agreement.Utility = TradeUtilitySnapshot.Capture(r, p, agreement, cfg);
                     plan.Agreements.Add(agreement);
                     flows.Add((p.Camp, r.Camp, Descriptor(agreement.Want).Curve)); flows.Add((r.Camp, p.Camp, Descriptor(agreement.Give).Curve));
-                    // Each leg splits into the giver's stock part (its committed proportions) and its made-to-order part.
                     r.Apply(agreement.Want, agreement.WantQuantity); double giveMade = r.Apply(agreement.Give, -agreement.GiveQuantity);
                     double wantMade = p.Apply(agreement.Want, -agreement.WantQuantity); p.Apply(agreement.Give, agreement.GiveQuantity);
                     agreement.WantMade = wantMade; agreement.GiveMade = giveMade;
@@ -1007,7 +1018,6 @@ namespace Anthropocene.Simulation
             return plan;
         }
 
-        // A leg's whole delivery by part: its stock parts with the made part added to the (single) part of a made good.
         internal static double[] WithMade(double[] stockParts, double made)
         {
             var parts = (double[])stockParts.Clone();
@@ -1015,8 +1025,6 @@ namespace Anthropocene.Simulation
             return parts;
         }
 
-        // A planning view of a camp after its confirmed trades: stock given leaves its stock, receipts that serve this
-        // turn join it, and the made-to-order part it owes becomes an export claim its demand adds (TradeExports).
         internal static void ApplyToPlanningCamp(Camp view, TradePlan plan)
         {
             if(plan.LivestockSavings.TryGetValue(view.Id,out double saving))view.LivestockSavingsTarget=saving;
@@ -1033,22 +1041,18 @@ namespace Anthropocene.Simulation
             if (plan.Imports.TryGetValue(view.Id, out var imports)) view.TradeImports = (double[])imports.Clone();
         }
 
-        // The fraction of `quantity` of a good the receiver's goods storage still takes (Docs/PlannerTradeStorageDesign.md §3):
-        // 1 without storage or for a good it does not count (food, Pots, raw materials).
         private static double RoomFraction(Camp receiver, TradeGood good, double quantity)
         {
             var storage = receiver.GoodsStorage; var d = Descriptor(good);
             if (storage == null || !(quantity > 1e-12) || !d.Recipe.HasValue || GoodsStorage.Index(d.Recipe.Value) < 0) return 1;
             return Math.Max(0, Math.Min(1, storage.Limit(receiver, d.Recipe.Value, quantity) / quantity));
         }
-        // The fraction of a leg the giver can deliver from what it holds now.
         private static double Available(Camp from, TradeGood good, double[] amounts)
         {
             var d = Descriptor(good); double scale = 1;
             for (int i = 0; i < amounts.Length; i++) if (amounts[i] > 0) scale = Math.Min(scale, Math.Max(0, d.Parts[i].Get(from)) / amounts[i]);
             return Math.Max(0, Math.Min(1, scale));
         }
-        // Takes a stock part from its giver into escrow at the scale it can deliver. Returns the amounts held.
         private static double[] Escrow(Camp from, TradeGood good, double[] amounts, double scale)
         {
             var d = Descriptor(good); var held = new double[amounts.Length];
@@ -1059,7 +1063,6 @@ namespace Anthropocene.Simulation
             }
             return held;
         }
-        // Releases escrow: `fraction` to the receiver, the rest back to the giver.
         private static void Release(Camp giver, Camp receiver, TradeGood good, double[] held, double fraction)
         {
             if (held == null) return;
@@ -1072,8 +1075,6 @@ namespace Anthropocene.Simulation
             }
         }
         private static double Sum(double[] a) { double s = 0; if (a != null) foreach (double x in a) s += x; return s; }
-        // After production, the fraction of a leg its giver can deliver: what escrow holds plus, of its made part,
-        // what it now holds of the good.
         private static double Deliverable(Camp giver, TradeGood good, double[] held, double stock, double made)
         {
             double total = stock + made;
@@ -1081,22 +1082,16 @@ namespace Anthropocene.Simulation
             double produced = made > 0 ? Math.Min(made, Math.Max(0, Descriptor(good).Parts[0].Get(giver))) : 0;
             return Math.Max(0, Math.Min(1, (Sum(held) + produced) / total));
         }
-        // Delivers `fraction` of a leg: from escrow first (the rest of escrow is refunded), then from the giver's stock.
         private static void Deliver(Camp giver, Camp receiver, TradeGood good, double[] held, double stock, double made, double fraction)
         {
             double amount = fraction * (stock + made), escrowed = Sum(held), fromEscrow = Math.Min(escrowed, amount);
             Release(giver, receiver, good, held, escrowed > 0 ? fromEscrow / escrowed : 0);
             double rest = amount - fromEscrow;
             if (!(rest > 0)) return;
-            // Never more than the giver holds, so rounding cannot leave a negative stock.
             var part = Descriptor(good).Parts[0]; double x = Math.Min(rest, Math.Max(0, part.Get(giver)));
             if (x > 0) { part.Set(giver, part.Get(giver) - x); part.Set(receiver, part.Get(receiver) + x); }
         }
 
-        // Settles, in agreement order, the legs of one timing, checking that every part (with what is in escrow)
-        // is conserved and none goes negative. At the opening every stock part goes into escrow at the share its giver
-        // holds, and an all-stock agreement settles both legs at the smaller share. After production each other agreement
-        // settles both legs at the smaller share their givers can deliver (pay on delivery), and the rest is refunded.
         private static void SettleLegs(WorldState w, TradeSettlement s, bool afterProduction)
         {
             var camps = w.Camps.ToDictionary(c => c.Id);
@@ -1108,7 +1103,6 @@ namespace Anthropocene.Simulation
                 var a = s.Plan.Agreements[k];
                 if (!camps.TryGetValue(a.Requester, out var r) || !camps.TryGetValue(a.Responder, out var p))
                 {
-                    // A party that vanished: refund any escrow to the giver still present.
                     if (camps.TryGetValue(a.Responder, out var pr)) Release(pr, pr, a.Want, s.WantEscrow[k], 0);
                     if (camps.TryGetValue(a.Requester, out var rr)) Release(rr, rr, a.Give, s.GiveEscrow[k], 0);
                     s.WantEscrow[k] = s.GiveEscrow[k] = null; s.WantScale[k] = s.GiveScale[k] = 0; continue;
@@ -1119,7 +1113,6 @@ namespace Anthropocene.Simulation
                     s.WantEscrow[k] = Escrow(p, a.Want, a.WantParts, fw); s.GiveEscrow[k] = Escrow(r, a.Give, a.GiveParts, fg);
                     if (!a.AllStock) continue;
                     double f = Math.Min(fw, fg);
-                    // A receiver short of storage room takes less, and both legs scale with it.
                     f = Math.Min(f * RoomFraction(r, a.Want, f * Sum(a.WantParts)), f * RoomFraction(p, a.Give, f * Sum(a.GiveParts)));
                     Release(p, r, a.Want, s.WantEscrow[k], fw > 0 ? f / fw : 0); Release(r, p, a.Give, s.GiveEscrow[k], fg > 0 ? f / fg : 0);
                     s.WantEscrow[k] = s.GiveEscrow[k] = null; s.WantScale[k] = s.GiveScale[k] = f;
@@ -1141,32 +1134,26 @@ namespace Anthropocene.Simulation
                 throw new InvalidOperationException("Trade settlement left a negative stock.");
         }
 
-        // Opening settlement (before dispatch, so provisions and the food ledger see the stock the planner saw):
-        // stock parts leave their giver into escrow and all-stock agreements settle. Returns the turn's settlement.
-        internal static TradeSettlement Settle(WorldState w, TradePlan plan, TurnRecord record,IReadOnlyCollection<int> abandoning=null)
+        internal static TradeSettlement Settle(WorldState w, TradePlan plan, TurnRecord record, IReadOnlyCollection<int> abandoning = null)
         {
-            if (plan == null || plan.Agreements.Count == 0 && plan.Summary.Eligible == 0 && plan.Pastures.Count==0 && plan.PastureReports.Count==0 && !PastureEconomy.Enabled(w) && !LivestockEconomy.Enabled(w)) return null;
+            if (plan == null || plan.Agreements.Count == 0 && plan.Summary.Eligible == 0 && plan.Pastures.Count == 0 && plan.PastureReports.Count == 0 && !PastureEconomy.Enabled(w) && !LivestockEconomy.Enabled(w)) return null;
             record.TradeActivity = plan.Summary;
             var s = new TradeSettlement(plan);
             if (plan.Agreements.Count > 0) SettleLegs(w, s, false);
-            PastureEconomy.Open(w,s,record);LivestockEconomy.Open(w,s,record,abandoning);
+            PastureEconomy.Open(w, s, record); LivestockEconomy.Open(w, s, record, abandoning);
             return s;
         }
 
-        // After production and before needs: agreements with a made part settle (a maker that made less delivers in
-        // proportion, both legs scale together, and the receiver's needs see what arrived); the rest of escrow is refunded.
         internal static void SettleAfterProduction(WorldState w, TradeSettlement s, TurnRecord record = null)
         {
             if (s == null || s.Plan.Agreements.Count == 0) return;
             var camps = w.Camps.ToDictionary(c => c.Id); var food = w.Camps.ToDictionary(c => c.Id, c => c.Food);
             SettleLegs(w, s, true);
-            // The food that moved now (payments and refunds) is reported, so each camp's food ledger still balances.
             if (record != null)
                 foreach (var d in record.Demographics)
                     if (food.TryGetValue(d.Camp, out double before)) d.TradeFood += camps[d.Camp].Food - before;
         }
 
-        // Records the settled agreements canonically, with contacts and the (inert) practice hook.
         internal static void Finish(WorldState w, TradeSettlement s, TurnRecord record)
         {
             if (s == null) return;
@@ -1176,14 +1163,17 @@ namespace Anthropocene.Simulation
                 var a = s.Plan.Agreements[k];
                 if (!camps.TryGetValue(a.Requester, out var r) || !camps.TryGetValue(a.Responder, out var p)) continue;
                 double want = double.IsNaN(s.WantScale[k]) ? 0 : s.WantScale[k], give = double.IsNaN(s.GiveScale[k]) ? 0 : s.GiveScale[k];
+                double wantQuantity = a.WantQuantity * want, giveQuantity = a.GiveQuantity * give;
+                double requesterUtility = a.Utility?.Requester(wantQuantity, giveQuantity) ?? 0;
+                double responderUtility = a.Utility?.Responder(wantQuantity, giveQuantity) ?? 0;
                 var tradeRecord = new TradeRecord { Turn = w.Turn, Requester = r.Id, Responder = p.Id, RequesterSociety = r.SocietyId, ResponderSociety = p.SocietyId,
-                    Distance = a.Distance, Want = a.Want, Give = a.Give, WantQuantity = a.WantQuantity * want, GiveQuantity = a.GiveQuantity * give,
+                    Distance = a.Distance, Want = a.Want, Give = a.Give, WantQuantity = wantQuantity, GiveQuantity = giveQuantity,
                     Ratio = a.Ratio, Affinity = a.Affinity, Countered = a.Countered, RequesterGain = a.RequesterGain, ResponderGain = a.ResponderGain, Delivered = want, GiveDelivered = give,
-                    WantMadeToOrder = a.WantMade > 1e-12, GiveMadeToOrder = a.GiveMade > 1e-12 };
+                    WantMadeToOrder = a.WantMade > 1e-12, GiveMadeToOrder = a.GiveMade > 1e-12,
+                    RequesterRealizedUtility = requesterUtility, ResponderRealizedUtility = responderUtility };
                 record.Trades.Add(tradeRecord);
                 ContactKnowledge.RecordTrade(w, r.People, p);
                 ContactKnowledge.RecordTrade(w, p.People, r);
-                // A receiver learns the practice that produced what it imports (inert while TradePracticePerValue = 0).
                 void Learn(Camp receiver, TradeGood good, double[] amounts, double gain, double scale)
                 {
                     var d = Descriptor(good); double total = amounts.Sum();
@@ -1197,5 +1187,8 @@ namespace Anthropocene.Simulation
                 CivicGovernance.RecordTradeDiffusion(w, p.People, r.People, civicVolume);
             }
         }
+
+        internal static List<Dictionary<string, object>> DiagnosticRows(TradeSettlement settlement)
+            => settlement?.Plan?.CaptureDiagnostics == true ? settlement.Plan.Diagnostics : new List<Dictionary<string, object>>();
     }
 }

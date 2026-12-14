@@ -131,16 +131,19 @@ namespace Anthropocene.Simulation
     public sealed class FishingPlan
     {
         public readonly int CampId, CampTile, Residents, FisherCount;
-        public readonly double HorizonDays, HorizonYears, FishingToolsAtOpen;
+        public readonly double HorizonDays, HorizonYears, FishingToolsAtOpen, HarvestWorkerYears, DevelopmentWorkerYears;
         public readonly bool Departing, OperatorEligible;
         public readonly FishingGroundPlan[] Candidates, Grounds;
 
         internal FishingPlan(int campId, int campTile, int residents, int fisherCount,
             double horizonDays, double horizonYears, double fishingToolsAtOpen,
-            bool departing, bool operatorEligible, FishingGroundPlan[] candidates, FishingGroundPlan[] grounds)
+            bool departing, bool operatorEligible, FishingGroundPlan[] candidates, FishingGroundPlan[] grounds,
+            double harvestWorkerYears = double.NaN, double developmentWorkerYears = double.NaN)
         {
             CampId = campId; CampTile = campTile; Residents = residents; FisherCount = fisherCount;
             HorizonDays = horizonDays; HorizonYears = horizonYears; FishingToolsAtOpen = fishingToolsAtOpen;
+            HarvestWorkerYears = double.IsNaN(harvestWorkerYears) ? fisherCount * horizonYears : harvestWorkerYears;
+            DevelopmentWorkerYears = double.IsNaN(developmentWorkerYears) ? 0 : developmentWorkerYears;
             Departing = departing; OperatorEligible = operatorEligible;
             Candidates = candidates ?? Array.Empty<FishingGroundPlan>(); Grounds = grounds ?? Array.Empty<FishingGroundPlan>();
         }
@@ -375,6 +378,10 @@ namespace Anthropocene.Simulation
         // the same neutral equations CultivationEconomy uses.
         public static double Intensity(SimulationConfig config, double capital) => NeolithicCapital.Intensity(config, capital);
         public static double EffortForCapital(SimulationConfig config, double capital) => NeolithicCapital.EffortForCapital(config, capital);
+        public static double EffortForCapital(WorldState world, Camp camp, double capital)
+            => NeolithicCapital.EffortForCapital(world.Config, capital,
+                camp != null ? SettlementProductionFrontier.EffectiveFishingEffortKnee(world, camp)
+                    : world.Config.Neolithic.PrimitiveFishingSupportedIntensity);
         public static double AdditionalEffort(SimulationConfig config, double fromCapital, double toCapital) => NeolithicCapital.AdditionalEffort(config, fromCapital, toCapital);
         public static double CapitalForEffort(SimulationConfig config, double effort) => NeolithicCapital.CapitalForEffort(config, effort);
         public static double Decay(SimulationConfig config, double capital, double operationFraction, double years) => NeolithicCapital.Decay(config, capital, operationFraction, years);
@@ -392,13 +399,20 @@ namespace Anthropocene.Simulation
         // Keeping the equations here makes planning and reconciliation identical.
         internal static FishingCapitalAllocation AllocateCapital(WorldState world,
             double openingCapital, double effectiveWork, double years)
+            => AllocateCapital(world, null, openingCapital, effectiveWork, years);
+
+        internal static FishingCapitalAllocation AllocateCapital(WorldState world, Camp camp,
+            double openingCapital, double effectiveWork, double years)
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
             openingCapital = Math.Max(0, openingCapital);
             effectiveWork = Math.Max(0, effectiveWork);
             years = Math.Max(0, years);
+            double kneeQ = camp != null
+                ? SettlementProductionFrontier.EffectiveFishingEffortKnee(world, camp)
+                : world.Config.Neolithic.PrimitiveFishingSupportedIntensity;
             double requiredMaintenance = world.Config.Neolithic.MaintenanceWorkersPerTileE(world.Config.MaintenanceCoefficient)
-                * NeolithicCapital.EffortForCapital(world.Config, openingCapital) * years;
+                * NeolithicCapital.EffortForCapital(world.Config, openingCapital, kneeQ) * years;
             double maintenanceWork = Math.Min(effectiveWork, requiredMaintenance);
             double operation = requiredMaintenance > Epsilon
                 ? Numbers.Clamp(maintenanceWork / requiredMaintenance, 0, 1)
@@ -408,7 +422,7 @@ namespace Anthropocene.Simulation
             double addedEffort = world.Config.Neolithic.BuildWorkerYearsPerTileE > 0
                 ? buildWork / world.Config.Neolithic.BuildWorkerYearsPerTileE : 0;
             double endingCapital = NeolithicCapital.CapitalForEffort(world.Config,
-                NeolithicCapital.EffortForCapital(world.Config, decayed) + addedEffort);
+                NeolithicCapital.EffortForCapital(world.Config, decayed, kneeQ) + addedEffort, kneeQ);
             double meanCapital = NeolithicCapital.MeanDecayedCapital(world.Config, openingCapital, operation, years)
                 + .5 * Math.Max(0, endingCapital - decayed);
             return new FishingCapitalAllocation(openingCapital, meanCapital, endingCapital,
@@ -562,21 +576,39 @@ namespace Anthropocene.Simulation
 
         public static FishingPlan PreparePlan(WorldState world, Camp camp, FishingAccessPlan access,
             int fisherCount, double fishingTools, double horizonDays, bool departing, int residentOverride = -1)
+            => PreparePlan(world, camp, access, fisherCount, fisherCount, 0,
+                fishingTools, horizonDays, departing, residentOverride, false);
+
+        // Actor mode keeps harvest and fishery-capital work in separate fractional worker-equivalent budgets.
+        public static FishingPlan PrepareActorPlan(WorldState world, Camp camp,
+            FishingAccessPlan access, int fisherCount, double harvestWorkers,
+            double developmentWorkers, double fishingTools, double horizonDays,
+            bool departing, int residentOverride = -1)
+            => PreparePlan(world, camp, access, fisherCount, harvestWorkers,
+                developmentWorkers, fishingTools, horizonDays, departing,
+                residentOverride, true);
+
+        private static FishingPlan PreparePlan(WorldState world, Camp camp, FishingAccessPlan access,
+            int fisherCount, double harvestWorkers, double developmentWorkers,
+            double fishingTools, double horizonDays, bool departing, int residentOverride, bool actorSeparated)
         {
             if (world == null || camp == null) throw new ArgumentNullException(world == null ? nameof(world) : nameof(camp));
             int tile = access?.CampTile ?? camp.Tile;
             int residents = Math.Max(0, residentOverride >= 0 ? residentOverride : access?.Residents ?? camp.Population);
             double years = Math.Max(0, horizonDays) / world.Config.DaysPerYear;
             fisherCount = Math.Min(residents, Math.Max(0, fisherCount));
+            harvestWorkers = Math.Min(fisherCount, Math.Max(0, harvestWorkers));
+            developmentWorkers = Math.Min(Math.Max(0, fisherCount - harvestWorkers), Math.Max(0, developmentWorkers));
             fishingTools = Math.Max(0, fishingTools);
             var candidates = access?.Candidates ?? Array.Empty<FishingGroundPlan>();
             var grounds = access?.Grounds ?? Array.Empty<FishingGroundPlan>();
             if (years <= 0 || fisherCount <= 0 || grounds.Length == 0)
                 return new FishingPlan(camp.Id, tile, residents, fisherCount, horizonDays, years, fishingTools,
-                    departing, false, candidates, Array.Empty<FishingGroundPlan>());
+                    departing, false, candidates, Array.Empty<FishingGroundPlan>(),
+                    harvestWorkers * years, developmentWorkers * years);
 
             double toolMultiplier = Math.Max(1, SubsistenceTechnology.NetMultiplier(world, camp));
-            AllocateHarvestWork(grounds, fisherCount * years, fishingTools,
+            AllocateHarvestWork(grounds, harvestWorkers * years, fishingTools,
                 world.Config.Neolithic.FishingToolFisherYearsPerUnit, toolMultiplier,
                 out var harvestEffort, out var covered);
             // Catch allocation stops when a ground's known envelope is full.
@@ -585,7 +617,10 @@ namespace Anthropocene.Simulation
             // forecast. Spread that surplus deterministically over the selected
             // known grounds; conservative priors never receive work/capital.
             var assigned = (double[])harvestEffort.Clone();
-            double surplus = Math.Max(0, fisherCount * years - harvestEffort.Sum());
+            var development = new double[grounds.Length];
+            double surplus = actorSeparated
+                ? developmentWorkers * years
+                : Math.Max(0, fisherCount * years - harvestEffort.Sum());
             var investable = Enumerable.Range(0, grounds.Length)
                 .Where(i => !grounds[i].Offshore && grounds[i].KnowledgeSource != FishingKnowledgeSource.ConservativePrior)
                 .OrderByDescending(i => grounds[i].YieldPerFisherYear).ThenBy(i => grounds[i].TileId).ToArray();
@@ -593,7 +628,7 @@ namespace Anthropocene.Simulation
             {
                 int i = investable[position]; int remainingGrounds = investable.Length - position;
                 double share = surplus / remainingGrounds;
-                assigned[i] += share; surplus -= share;
+                assigned[i] += share; development[i] += share; surplus -= share;
             }
             var result = new List<FishingGroundPlan>(grounds.Length);
             bool operatorEligible = false;
@@ -602,10 +637,12 @@ namespace Anthropocene.Simulation
                 var ground = grounds[i]; double fisherYears = assigned[i];
                 if (ground.KnowledgeSource == FishingKnowledgeSource.ConservativePrior)
                     fisherYears = 0; // Unknown geometry never becomes a hidden-stock claim.
-                double effectiveWork = departing || ground.Offshore ? 0 : fisherYears * ground.DistanceFactor;
-                double effectiveToolWork = Math.Min(fisherYears, covered[i]);
-                var capital = AllocateCapital(world, ground.OpeningCapital, effectiveWork, years);
-                double baseCatch = fisherYears * ground.YieldPerFisherYear;
+                double harvestYears = actorSeparated ? harvestEffort[i] : fisherYears;
+                double capitalYears = actorSeparated ? development[i] : fisherYears;
+                double effectiveWork = departing || ground.Offshore ? 0 : capitalYears * ground.DistanceFactor;
+                double effectiveToolWork = Math.Min(harvestYears, covered[i]);
+                var capital = AllocateCapital(world, camp, ground.OpeningCapital, effectiveWork, years);
+                double baseCatch = harvestYears * ground.YieldPerFisherYear;
                 double toolBonus = harvestEffort[i] > Epsilon
                     ? baseCatch * (toolMultiplier - 1)
                         * effectiveToolWork / harvestEffort[i] : 0;
@@ -615,14 +652,15 @@ namespace Anthropocene.Simulation
                 result.Add(new FishingGroundPlan(ground.TileId, ground.Route, ground.Distance, ground.KnowledgeSource,
                     ground.Incumbent, ground.RivalOperators, ground.OpeningAccessibleFood, ground.OpeningBiomass,
                     ground.OpeningCondition, ground.OpeningCapital, ground.ProspectiveClosingCapacity, ground.FoodPotential,
-                    ground.ProductiveProfile, ground.YieldPerFisherYear, fisherYears, fisherYears, effectiveToolWork,
+                    ground.ProductiveProfile, ground.YieldPerFisherYear, fisherYears, harvestYears, effectiveToolWork,
                     effectiveWork,
                     capital.MaintenanceWorkerYears, capital.RequiredMaintenanceWorkerYears, capital.BuildWorkerYears,
                     capital.AverageCapital, capital.EndingCapital, capital.ManagementIntensity,
                     capital.OperationFraction, catchRequest, ground.OperatorCamp, ground.Offshore, ground.DistanceFactor));
             }
             return new FishingPlan(camp.Id, tile, residents, fisherCount, horizonDays, years, fishingTools,
-                departing, operatorEligible, candidates, result.OrderBy(g => g.TileId).ToArray());
+                departing, operatorEligible, candidates, result.OrderBy(g => g.TileId).ToArray(),
+                harvestWorkers * years, developmentWorkers * years);
         }
 
         internal static void AllocateHarvestWork(FishingGroundPlan[] grounds, double totalWorkerYears,

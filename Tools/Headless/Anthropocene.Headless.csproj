@@ -107,5 +107,14 @@
     <Compile Include="WP4aValueChecks.cs" />
     <Compile Include="SettlingChecks.cs" />
   <Compile Include="PastoralCraftChecks.cs" />
+    <Compile Include="ElderRLChecks.cs" />
+    <Compile Include="ElderModel9Checks.cs" />
+    <Compile Include="ElderModel9ContextChecks.cs" />
+    <Compile Include="ElderModel9PrivilegedChecks.cs" />
+    <Compile Include="ElderActorLaborChecks.cs" />
+    <Compile Include="ElderEconomicStaffingChecks.cs" />
+    <Compile Include="ElderHerdLedgerChecks.cs" />
+    <Compile Include="ElderModel9Tools.cs" />
+    <Compile Include="FlagOffCompatibilityChecks.cs" />
   </ItemGroup>
 </Project>

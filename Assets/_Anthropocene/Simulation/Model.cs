@@ -23,6 +23,10 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class SimulationConfig
     {
+        // Training fixtures only (model9 curriculum): bitmask over Technology (1 << (int)technology) withheld from discovery.
+        [NonSerialized] public int TrainingWithheldTechnologies;
+        public bool TrainingWithheld(Technology technology)
+            => technology != Technology.None && (TrainingWithheldTechnologies & (1 << (int)technology)) != 0;
         [System.Runtime.Serialization.OptionalField] public NeolithicConfig Neolithic = new NeolithicConfig();
         [System.Runtime.Serialization.OptionalField] public AgriculturalTechnologySettings Agriculture;
         // Absent/null is legacy fixed timing. Enabled only by an explicit new-game profile.
@@ -39,6 +43,8 @@ namespace Anthropocene.Simulation
         // Opt-in one-time settling grace and plant-cloth tents (SaveCodec v16 XML header).
         [System.Runtime.Serialization.OptionalField] public bool SettlingGraceOnce;
         [System.Runtime.Serialization.OptionalField] public bool PlantTentsEnabled;
+        // Opt-in Round-3 model9 raw-material stock requests. Absent in old saves: off.
+        [System.Runtime.Serialization.OptionalField] public bool ElderRawMaterialsEnabled;
         public bool UsesSave16Extensions() => SettlingGraceOnce || PlantTentsEnabled || (Neolithic != null && Neolithic.SubsistenceNeedsCovered);
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
@@ -59,6 +65,7 @@ namespace Anthropocene.Simulation
             Preservation = null;
             SettlingGraceOnce = false;
             PlantTentsEnabled = false;
+            ElderRawMaterialsEnabled = false;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -627,6 +634,10 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double SanitationWaterDelivered;
         [NonSerialized] internal double ActiveSanitationCapital;
         [NonSerialized] internal bool UseActiveSanitationCapital;
+        // Opt-in, settlement-local Elder institution state. Null settlements incur no update cost in ordinary gameplay.
+        [System.Runtime.Serialization.OptionalField] public ElderInstitutionMemory ElderMemory;
+        // Transient planning preview only: dispatched residents still need food before their new detachment exists in Hunters.
+        [NonSerialized] internal int PendingDispatchConsumers;
         [NonSerialized] private Society people = new Society();
         public Society People => people ?? (people = new Society());
         internal void Bind(Society owner) { people = owner; SocietyId = owner.Id; Player = owner.Player; }
@@ -921,6 +932,9 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class WorldState
     {
+        // Environment-owned reporting switches; never persisted or fingerprinted.
+        [NonSerialized] internal bool EconomicDiagnosticCapture;
+        [NonSerialized] internal bool DemandAllocationCapture;
         public const int GeneratorVersion = 16;
         public int Version = 7, Seed, Turn = 1, NextId = 1;
         // Live player-slot count (WP10a): fission creates AI slots mid-game. 0 means not recorded (older saves and hand-built worlds);

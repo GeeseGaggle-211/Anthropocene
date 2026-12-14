@@ -401,6 +401,11 @@ internal static class Program
         if (args.Contains("--topography-only")) { TopographyChecks.Run(); return 0; }
         if (args.Contains("--topography-benchmark")) { TopographyChecks.Benchmark(); return 0; }
         if (args.Contains("--expeditions-only")) { ExpeditionChecks.Run(); return 0; }
+        if (args.Contains("--elder-rl-only")) { ElderRLChecks.Run(); return 0; }
+        if (args.Contains("--model9-only")) { Console.WriteLine("PASS: " + ElderModel9Checks.Run() + " model9 assertions"); return 0; }
+        if (args.Contains("--actor-labor-only")) { Console.WriteLine("PASS: " + ElderActorLaborChecks.Run() + " actor-labor assertions"); return 0; }
+        if (args.Contains("--model9-privileged-only")) { Console.WriteLine("PASS: " + ElderModel9PrivilegedChecks.Run() + " model9-privileged assertions"); return 0; }
+        if (args.Contains("--model9-context-only")) { Console.WriteLine("PASS: " + ElderModel9ContextChecks.Run() + " model9-context assertions"); return 0; }
         try
         {
             var scaleOnly = args.FirstOrDefault(a => a.StartsWith("--scale-only=", StringComparison.Ordinal));
@@ -499,6 +504,13 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "ProductionOrderChecks", Cost = 3, Run = () => ProductionOrderChecks.Run() },
                 new ParallelChecks.Entry { Name = "WP4aValueChecks", Cost = 3, Run = () => WP4aValueChecks.Run() },
                 new ParallelChecks.Entry { Name = "SettlingChecks", Cost = 2, Run = () => SettlingChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderRLChecks", Cost = 3, Run = () => ElderRLChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderModel9Checks", Cost = 3, Run = () => ElderModel9Checks.Run() },
+                new ParallelChecks.Entry { Name = "ElderModel9ContextChecks", Run = () => ElderModel9ContextChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderModel9PrivilegedChecks", Run = () => ElderModel9PrivilegedChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderActorLaborChecks", Run = () => ElderActorLaborChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderEconomicStaffingChecks", Run = () => ElderEconomicStaffingChecks.Run() },
+                new ParallelChecks.Entry { Name = "ElderHerdLedgerChecks", Run = () => ElderHerdLedgerChecks.Run() },
             };
             bool filtered = ParallelChecks.Filter(args, ref fixedChecks);
             ParallelChecks.Run(fixedChecks, jobs, args.Contains("--check-timings"));

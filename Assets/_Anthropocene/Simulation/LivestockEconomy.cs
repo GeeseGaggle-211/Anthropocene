@@ -255,7 +255,7 @@ namespace Anthropocene.Simulation
                 c.PlantFood-=a.Payment[0];c.AnimalFood-=a.Payment[1];c.AquaticFood-=a.Payment[2];settlement.LivestockEscrow[i]=(double[])a.Payment.Clone();r.Status="Funded";
             }
         }
-        internal static void Close(WorldState w,TradeSettlement settlement,TurnRecord record)
+        internal static void Close(WorldState w,TradeSettlement settlement,TurnRecord record,ResolutionMetrics metrics=null)
         {
             if(settlement==null||!Enabled(w))return;var camps=w.Camps.ToDictionary(c=>c.Id);var herds=w.Herds.ToDictionary(h=>h.Id);var reports=record.Demographics.ToDictionary(d=>d.Camp);var emptied=new HashSet<int>();
             foreach(int i in settlement.LivestockEscrow.Keys.OrderBy(i=>i).ToArray())
@@ -271,6 +271,9 @@ namespace Anthropocene.Simulation
                             GrowthRemainder=h.GrowthRemainder*fraction,DeathRemainder=h.DeathRemainder*fraction,DeficitTurns=h.DeficitTurns,DeficitSeverity=h.DeficitSeverity,
                             LastNutrition=h.LastNutrition,LastFoodNutrition=h.LastFoodNutrition,LastWaterNutrition=h.LastWaterNutrition,ManagementFulfillment=h.ManagementFulfillment,NutritionInitialized=h.NutritionInitialized};
                         h.Animals-=delivered;if(h.Animals==0)emptied.Add(h.Id);h.GrowthRemainder*=1-fraction;h.DeathRemainder*=1-fraction;w.Herds.Add(moved);r.DeliveredHerd=moved.Id;
+                        if(metrics?.EconomicCapture==true)metrics.EconomicTransfers.Add(new Dictionary<string,object>(StringComparer.Ordinal)
+                        {["kind"]="fission-herd",["phase"]="after-final-trade",["sourceCamp"]=seller.Id,["destinationCamp"]=buyer.Id,
+                            ["parentHerdId"]=h.Id,["childHerdId"]=moved.Id,["animals"]=delivered});
                         double ratio=(double)delivered/a.Animals;seller.PlantFood+=escrow[0]*ratio;seller.AnimalFood+=escrow[1]*ratio;seller.AquaticFood+=escrow[2]*ratio;
                         if(reports.TryGetValue(seller.Id,out var sellerReport)){sellerReport.TradeFood+=delivered*a.Price;sellerReport.FinalReserves+=delivered*a.Price;}
                         ContactKnowledge.RecordTrade(w,buyer.People,seller);ContactKnowledge.RecordTrade(w,seller.People,buyer);

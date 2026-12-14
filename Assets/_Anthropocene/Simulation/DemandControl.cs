@@ -146,7 +146,7 @@ namespace Anthropocene.Simulation
             public readonly Dictionary<string, double> RoleYears = new Dictionary<string, double>();   // craft worker-years per unit, by role
             public readonly Dictionary<CraftGood, double> Outputs = new Dictionary<CraftGood, double>(); // goods made per unit, intermediates included
             public double ToolOutputs, Stone, Clay, Wood, Construction, Plant,
-                Animal, Fabric, Material, FoodService;
+                Animal, Fabric, Material, FoodService, ClothStock;
             public void Add(Bundle b, double scale)
             {
                 foreach (var p in b.RoleYears) RoleYears[p.Key] = (RoleYears.TryGetValue(p.Key, out double v) ? v : 0) + p.Value * scale;
@@ -154,25 +154,27 @@ namespace Anthropocene.Simulation
                 ToolOutputs += b.ToolOutputs * scale; Stone += b.Stone * scale; Clay += b.Clay * scale; Wood += b.Wood * scale; Construction += b.Construction * scale;
                 Plant += b.Plant * scale; Animal += b.Animal * scale;
                 Fabric += b.Fabric * scale; Material += b.Material * scale;
-                FoodService += b.FoodService * scale;
+                FoodService += b.FoodService * scale; ClothStock += b.ClothStock * scale;
             }
         }
         // One service request and what the Elder granted (transient diagnostics, never saved).
         internal sealed class Request
         {
             // A goods request names its Good; a labour request (herd growth, field expansion) its Role, in persons.
-            public string Service; public ServiceClass Class; public CraftGood? Good; public string Role; public double Units, Granted; public string Unmet = "";
+            public string Service; public ServiceClass Class; public CraftGood? Good; public string Role; public double Units, Granted, NativeUnits; public string Unmet = "";
             public double GrantedBeforeProduction;
+            internal double? DiagnosticNativeUnits;
+            internal MaterialId? RawMaterial; internal string ExtractionRole, RequestId; internal double ServiceEquivalentPerUnit;
             // Development requests are ordered by physical retained food per
             // recurring worker-year. WholeUnits marks livestock heads; a
             // fractional grant is not an economic authorization to breed.
             internal Bundle Bundle; internal bool Frozen, WholeUnits,
-                DevelopmentPlant, DevelopmentAnimal, HerdDevelopment;
+                DevelopmentPlant, DevelopmentAnimal, HerdDevelopment, ElderDirected;
             internal double PriorityScore, DevelopmentFood,
                 DevelopmentFoodPerUnit, TypedDevelopmentNeed,
                 SubstitutionFood, PolicyDevelopmentUnits;
             // Opening intermediates this request's bundle drew from stock, returned if the request is withdrawn.
-            internal double ReservedFabric, ReservedMaterial;
+            internal double ReservedFabric, ReservedMaterial, ReservedCloth;
             public double Fraction => Units > Epsilon ? Granted / Units : 1;
             internal Request CopyForPreparation() => (Request)MemberwiseClone();
         }
@@ -200,6 +202,21 @@ namespace Anthropocene.Simulation
             public double SelectedFieldOperation, SelectedPortfolioValue,
                 SelectedPortfolioUnmet;
             public int PortfolioAlternatives;
+            public double FieldMarginalReturn, HerdMarginalReturn,
+                SelectedDevelopmentUseful, SelectedDevelopmentWork,
+                SelectedFieldBudget, SelectedHerdBudget,
+                FinalDevelopmentUseful, FinalDevelopmentWork,
+                FinalFieldBudget, FinalHerdBudget, HerdDevelopmentAnimals;
+            public readonly double[] ServiceRequested = new double[ElderModel9Contract.GoodsServices.Length];
+            public readonly double[] ServiceGranted = new double[ElderModel9Contract.GoodsServices.Length];
+            public readonly bool[] ClothingRouteFeasible = new bool[2], ShelterRouteFeasible = new bool[2];
+            public CraftGood NativeClothingRoute = CraftGood.Cloth, NativeShelterRoute = CraftGood.Housing;
+            public CraftGood ChosenClothingRoute = CraftGood.Cloth, ChosenShelterRoute = CraftGood.Housing;
+            public double FishingDevelopmentRequested, FishingDevelopmentGranted, FrontierMarginalCatchRatio;
+            public bool FishingDevelopmentFeasible;
+            public int PhaseANonGathererStaff, PhaseAUnassignedResidents, PhaseAFallbackGathererResidents;
+            public readonly Dictionary<string, double> PhaseAExtractionIntervals = new Dictionary<string, double>(StringComparer.Ordinal);
+            public readonly Dictionary<string, int> PhaseBStaff = new Dictionary<string, int>(StringComparer.Ordinal);
             public readonly Dictionary<CraftGood, double> Ceilings = new Dictionary<CraftGood, double>();
             public string FoodUnmet = ""; public int RepairPasses, TrimPasses;
             // Prepared-boundary diagnostics (transient).
@@ -244,7 +261,7 @@ namespace Anthropocene.Simulation
 
         private static Allocation ClonePrePhaseAllocation(Allocation src)
         {
-            return new Allocation
+            var copy = new Allocation
             {
                 Herders = src.Herders,
                 Farmers = src.Farmers,
@@ -264,6 +281,14 @@ namespace Anthropocene.Simulation
                 SelectedPortfolioValue = src.SelectedPortfolioValue,
                 SelectedPortfolioUnmet = src.SelectedPortfolioUnmet,
                 PortfolioAlternatives = src.PortfolioAlternatives,
+                NativeClothingRoute = src.NativeClothingRoute,
+                NativeShelterRoute = src.NativeShelterRoute,
+                ChosenClothingRoute = src.ChosenClothingRoute,
+                ChosenShelterRoute = src.ChosenShelterRoute,
+                FishingDevelopmentRequested = src.FishingDevelopmentRequested,
+                FishingDevelopmentGranted = src.FishingDevelopmentGranted,
+                FrontierMarginalCatchRatio = src.FrontierMarginalCatchRatio,
+                FishingDevelopmentFeasible = src.FishingDevelopmentFeasible,
                 FoodUnmet = src.FoodUnmet,
                 ResidentGoodsBudget = src.ResidentGoodsBudget,
                 ExpectedSupply = src.ExpectedSupply,
@@ -288,6 +313,84 @@ namespace Anthropocene.Simulation
                 AccessibleClay = src.AccessibleClay,
                 AccessibleWood = src.AccessibleWood
             };
+            Array.Copy(src.ClothingRouteFeasible, copy.ClothingRouteFeasible, 2);
+            Array.Copy(src.ShelterRouteFeasible, copy.ShelterRouteFeasible, 2);
+            return copy;
+        }
+
+        internal static void FinalizeRawMaterialPhase(WorldState w, Camp c,
+            EconomicIntent intent, ProductionOrder production, Allocation allocation,
+            ElderDirective requested, BaselineMaterialTargets baseline, TurnHorizon horizon)
+        {
+            if (w == null || c == null || intent == null || production == null || allocation == null || baseline == null ||
+                !w.Config.ElderRawMaterialsEnabled || w.Config.EconomicAllocation != EconomicAllocationStrategy.DemandControl)
+                return;
+            var cfg = w.Config; var n = cfg.Neolithic;
+            double intervals = horizon.ReferenceIntervals;
+            double level = requested?.ServiceLevels != null && requested.ServiceLevels.Length > 5 && ElderRLContract.Finite(requested.ServiceLevels[5])
+                ? ElderRLContract.Unit(requested.ServiceLevels[5]) : 1;
+            int residentsLeft = allocation.PhaseAUnassignedResidents;
+            var receipts = new List<ProductionOrder.RawMaterialAllowance>();
+            foreach (var material in MaterialEconomy.Materials.OrderBy(m => m))
+            {
+                double priority = material == MaterialId.Stone ? c.StonePriority : material == MaterialId.Clay ? c.ClayPriority : c.WoodPriority;
+                if (!(priority > 0)) continue;
+                string role = MaterialEconomy.Specialist(material);
+                if (!c.People.HasTech(EconomicIntents.RequiredTechnology(role))) role = WorkforceRoles.Gatherer;
+                double perInterval = SpecialistProductivity.ExtractionRate(w, c, material, role);
+                double annualRate = perInterval * cfg.DaysPerYear / cfg.BaseDays;
+                if (!(perInterval > 0) || !(annualRate > 0) || double.IsInfinity(annualRate)) continue;
+                var eligibleSourceIds = MaterialEconomy.KnownSources(w, c, w.Days)
+                    .Where(s => s.Material == material && s.Available > 1e-10).Select(s => s.Id)
+                    .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                if (eligibleSourceIds.Length == 0) continue;
+                double floor = Math.Max(n.ElderRawMaterialMinimumUnits,
+                    Math.Min(n.ElderRawMaterialMaximumUnits, c.Population * n.ElderRawMaterialUnitsPerResident)) * Math.Min(1, priority);
+                double inventory = MaterialEconomy.Inventory(c, material);
+                double target = baseline.ByMaterial.TryGetValue(material, out double t) ? t : 0;
+                double wanted = Math.Max(0, target + floor - inventory);
+                if (!(wanted > 1e-10)) continue;
+                double scaled = wanted * level;
+                int headcount = scaled > 0 ? Math.Min(residentsLeft,
+                    (int)Math.Ceiling(scaled / Math.Max(1e-12, perInterval * intervals))) : 0;
+                double dedicatedIntervals = headcount * intervals;
+                double grant = Math.Min(scaled, dedicatedIntervals * perInterval);
+                if (grant > 0 && !(dedicatedIntervals > 0)) continue;
+                string id = "elder-raw:" + w.Turn.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (int)material;
+                var bundle = new Bundle();
+                if (material == MaterialId.Stone) bundle.Stone = 1;
+                else if (material == MaterialId.Clay) bundle.Clay = 1;
+                else bundle.Wood = 1;
+                bundle.RoleYears[role] = 1 / annualRate;
+                var request = new Request { Service = "materials", Class = ServiceClass.Development,
+                    Units = wanted, Granted = grant, NativeUnits = wanted, Bundle = bundle,
+                    RawMaterial = material, ExtractionRole = role, RequestId = id,
+                    ServiceEquivalentPerUnit = 1 / annualRate };
+                allocation.Requests.Add(request);
+                allocation.ServiceRequested[5] += wanted / annualRate;
+                allocation.ServiceGranted[5] += grant / annualRate;
+                if (grant > 0)
+                {
+                    receipts.Add(new ProductionOrder.RawMaterialAllowance { Material = material, Role = role,
+                        Units = grant, RequestId = id, WorkerIntervals = dedicatedIntervals,
+                        EligibleSourceIds = eligibleSourceIds, TargetStock = target + floor,
+                        ServiceFraction = level });
+                    residentsLeft -= headcount;
+                    if (role == WorkforceRoles.Gatherer)
+                    {
+                        intent.Labor.MaterialGatherers = Math.Min(c.Population,
+                            intent.Labor.MaterialGatherers + headcount);
+                    }
+                    else
+                    {
+                        var assignment = intent.Assignments.FirstOrDefault(a => a.Role == role);
+                        if (assignment == null) intent.Assignments.Add(new PopulationAssignment { Role = role, Population = headcount });
+                        else assignment.Population += headcount;
+                        allocation.PhaseBStaff[role] = allocation.PhaseBStaff.TryGetValue(role, out int staff) ? staff + headcount : headcount;
+                    }
+                }
+            }
+            production.RawMaterialAllowances.AddRange(receipts);
         }
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, out ProductionOrder production, out Allocation allocation)
@@ -295,7 +398,8 @@ namespace Anthropocene.Simulation
 
         internal static EconomicIntent Plan(WorldState w, Camp c, EconomicIntent settings, FishingAccessPlan fishingAccess,
             out ProductionOrder production, out Allocation allocation, PlanningIndex index = null,
-            bool allowExpeditionPlan = true)
+            bool allowExpeditionPlan = true, ElderDirective elderDirective = null,
+            List<ElderIntervention> elderInterventions = null)
         {
             production = null; var alloc = new Allocation(); allocation = alloc;
             var e = settings.Copy(); e.Assignments.Clear(); e.Labor = null;
@@ -318,7 +422,7 @@ namespace Anthropocene.Simulation
             var herdProfile = HerdConsumptionProfile.Owned(w, c);
             var site = SettlementSiteEvaluation.Evaluate(w, c, c.Tile,
                 residents, herdProfile);
-            var portfolio = SettlementPortfolioSupervisor.Select(w, c, d, e, site);
+            var portfolio = SettlementPortfolioSupervisor.Select(w, c, d, e, site, elderDirective, elderInterventions);
             d.ApplyManagedHerd(w, c, portfolio.HerdHerders);
             alloc.HCurrent = portfolio.HCurrent;
             alloc.HSustainable = portfolio.HSustainable;
@@ -477,6 +581,22 @@ namespace Anthropocene.Simulation
             if (foodGatherers < bestFood.WantedGatherers ||
                 bestFood.Food + Epsilon < bestFood.Target)
                 alloc.FoodUnmet = "labor rationing";
+            alloc.FishingDevelopmentFeasible = d.FishingEnabled && d.FishingAccess != null && d.FishingAccess.Grounds.Length > 0;
+            alloc.FrontierMarginalCatchRatio = alloc.FishingDevelopmentFeasible && gatherRate > 0 ? marginalAt(fishers + 1) / gatherRate : 0;
+            int elderFishers = 0;
+            if (elderDirective != null && elderDirective.SchemaVersion >= ElderModel9Contract.FishingSchemaVersion)
+            {
+                double wantedFishers = ElderRLContract.Unit(elderDirective.DevelopmentBudget) * residents *
+                    ElderRLContract.Unit(elderDirective.FishingDevelopmentShare);
+                alloc.FishingDevelopmentRequested = wantedFishers;
+                if (alloc.FishingDevelopmentFeasible)
+                {
+                    elderFishers = Math.Max(0, Math.Min((int)Math.Floor(wantedFishers + Epsilon),
+                        Math.Max(0, residents - herders - farmers - fishers - foodGatherers)));
+                    fishers += elderFishers;
+                    alloc.FishingDevelopmentGranted = elderFishers;
+                }
+            }
             alloc.Herders = herders; alloc.Farmers = farmers; alloc.Fishers = fishers;
             alloc.FoodGatherers = foodGatherers; alloc.FishingFood = fishingFood;
             d.Supply = d.ForageAfterHerds +
@@ -533,7 +653,8 @@ namespace Anthropocene.Simulation
                 if (b == null || !(perUnit > 0)) return b;
                 double need = units * perUnit, fromStock = Math.Min(stock, need); stock -= fromStock;
                 double madeShare = need > Epsilon ? (need - fromStock) / need : 0;
-                if (fabric) b.Fabric += perUnit * (1 - madeShare); else b.Material += perUnit * (1 - madeShare);
+                if (input == CraftGood.Cloth) b.ClothStock += perUnit * (1 - madeShare);
+                else if (fabric) b.Fabric += perUnit * (1 - madeShare); else b.Material += perUnit * (1 - madeShare);
                 if (madeShare > Epsilon)
                 {
                     var made = Usable(byGood[input]) ? Craft(input) : null;
@@ -604,13 +725,40 @@ namespace Anthropocene.Simulation
                 animalFabricPossible ? CraftGood.AnimalFabric :
                 Usable(byGood[CraftGood.Cloth]) ? CraftGood.Cloth :
                 CraftGood.AnimalFabric;
+            alloc.ClothingRouteFeasible[0] = clothPossible;
+            alloc.ClothingRouteFeasible[1] = animalFabricPossible;
+            alloc.NativeClothingRoute = clothingRoute;
+            bool forcedClothingRoute = false;
+            if (elderDirective != null && elderDirective.ClothingRoute >= 0)
+            {
+                var wanted = elderDirective.ClothingRoute == 0 ? CraftGood.Cloth : CraftGood.AnimalFabric;
+                bool feasible = wanted == CraftGood.Cloth ? clothPossible : animalFabricPossible;
+                if (feasible) { clothingRoute = wanted; forcedClothingRoute = true; }
+                else elderInterventions?.Add(new ElderIntervention
+                {
+                    Kind = ElderInterventionKind.PhysicalConstraint,
+                    Control = "clothing-route",
+                    Reason = "requested clothing route cannot be fed this turn; native route kept",
+                    Requested = elderDirective.ClothingRoute,
+                    Accepted = clothingRoute == CraftGood.Cloth ? 0 : 1
+                });
+            }
+            alloc.ChosenClothingRoute = clothingRoute;
             double clothingUseful = clothingRoute == CraftGood.Cloth
                 ? clothPlan.units : animalPlan.units;
-            if (!(clothingUseful > Epsilon))
-                clothingUseful = Math.Max(0, NeolithicProduction.Demand(w,
+            if (!(clothingUseful > Epsilon) || (forcedClothingRoute && KernelSplitOn(cfg) && clothingRoute != alloc.NativeClothingRoute))
+                clothingUseful = Math.Max(clothingUseful, Math.Max(0, NeolithicProduction.Demand(w,
                     candidate, clothingRoute, years, residents, false, false,
-                    d.Sources));
+                    d.Sources)));
             double clothingNow = Math.Min(clothingUseful, Math.Max(0, d.ClothingNeedUnits));
+            if (n.SubsistenceNeedsCovered)
+            {
+                clothingUseful = Math.Min(clothingUseful, NeolithicProduction.Demand(w, candidate,
+                    clothingRoute, years, residents, false, false, d.Sources));
+                double need = NeolithicProduction.ClothingNeedUnits(n, SubsistenceNeeds.GoodsResidents(w, candidate, residents), years,
+                    candidate.Inventory.Cloth - candidate.TradeExport(CraftGood.Cloth), candidate.Inventory.AnimalFabric - candidate.TradeExport(CraftGood.AnimalFabric));
+                clothingNow = Math.Min(clothingUseful, need);
+            }
             double plantFeedstock = clothingRoute == CraftGood.Cloth
                 ? clothingUseful * n.PlantFoodPerFabricUnit : 0;
 
@@ -741,7 +889,7 @@ namespace Anthropocene.Simulation
                 estProtClothing = estProtPlant + estProtAnimal;
             }
 
-            PhaseResult ExecutePhase(Allocation passAlloc, ExpeditionPlan passExp, bool recordKernelCounters)
+            PhaseResult ExecutePhase(Allocation passAlloc, ExpeditionPlan passExp, bool recordKernelCounters, bool applyServiceLevels = true)
             {
                 double phaseBudget = baseBudget;
                 double phaseFreeFabric = baseFreeFabric;
@@ -849,6 +997,15 @@ namespace Anthropocene.Simulation
             bool mobilePolicy = !fixedCapital && portableCapital &&
                 (c.StationaryTurns == 0 || c.Moves > 0);
             CraftGood deficitPreferred = mobilePolicy ? CraftGood.LightHousing : CraftGood.Housing;
+            bool forcedShelterRoute = false;
+            if (elderDirective != null && elderDirective.ShelterRoute >= 0)
+            {
+                var wanted = elderDirective.ShelterRoute == 0 ? CraftGood.Housing : CraftGood.LightHousing;
+                if (RouteFeasible(wanted, Math.Max(1, phaseGapPeople))) { deficitPreferred = wanted; forcedShelterRoute = true; }
+                else elderInterventions?.Add(new ElderIntervention { Kind = ElderInterventionKind.PhysicalConstraint, Control = "shelter-route",
+                    Reason = "requested shelter route is infeasible this turn; native route kept", Requested = elderDirective.ShelterRoute,
+                    Accepted = deficitPreferred == CraftGood.Housing ? 0 : 1 });
+            }
             var shelterDeficit = ShelterRequest("shelter deficit", ServiceClass.Recovery, deficitPreferred, phaseGapPeople);
             double shelterDeficitPeople = phaseGapPeople;
             // Field and herd equipment for the work staffed (continuity of retained assets).
@@ -985,14 +1142,15 @@ namespace Anthropocene.Simulation
             // is not itself a current receipt and spare labor alone creates no
             // such signal.
             double strategicDevelopmentFoodGap = currentDevelopmentFoodGap;
+            bool elderPhysicalDevelopment = elderDirective != null;
             double fieldGapPerYear = years > 0
                 ? (strategicDevelopmentFoodGap + plantFeedstockShortfall) /
                     years : 0;
             passAlloc.IrrigationFoodGapPerYear = fieldGapPerYear;
             var fieldLadder = CultivationEconomy.Enabled(c) &&
-                d.Footprint.Length > 0 && fieldGapPerYear > Epsilon
+                d.Footprint.Length > 0 && (elderPhysicalDevelopment || fieldGapPerYear > Epsilon)
                 ? CultivationEconomy.ExpansionLadder(w, c, years,
-                    d.Footprint, fieldGapPerYear)
+                    d.Footprint, elderPhysicalDevelopment ? double.PositiveInfinity : fieldGapPerYear)
                 : Array.Empty<CultivationEconomy.ExpansionStep>();
             // Value only the authoritative next-boundary retained-food change.
             // Multiplying that single-transition gain through the full planning
@@ -1104,8 +1262,9 @@ namespace Anthropocene.Simulation
                         ? Math.Max(0, Math.Min(edge,
                             (int)Math.Floor(portfolio.HSustainable + Epsilon)) -
                             prior) : 0;
-                    int usefulAnimals = Math.Max(sustainableAnimals,
-                        directAnimals + substitutionAnimals);
+                    int usefulAnimals = elderPhysicalDevelopment
+                        ? bandAnimals
+                        : Math.Max(sustainableAnimals, directAnimals + substitutionAnimals);
                     if (usefulAnimals > 0)
                     {
                         int authorizedEnd = prior + usefulAnimals;
@@ -1373,13 +1532,15 @@ namespace Anthropocene.Simulation
                         passAlloc.FieldPotentialSteps++; passAlloc.FieldPotentialGainPerYear += step.AnnualGain; passAlloc.FieldPotentialWorkerYears += step.WorkerYears;
                     }
                 }
-                if (fieldGapPerYear > Epsilon)
+                if (elderPhysicalDevelopment || fieldGapPerYear > Epsilon)
                 {
                     double gain = 0, buildYears = 0;
                     double marginalScore = double.PositiveInfinity;
+                    double elderFieldWorkerYearCap = residents * years * Math.Max(1, CultivationEconomy.FarmToolFieldWorkEfficiency(n));
                     foreach (var step in fieldLadder)
                     {
-                        if (gain >= fieldGapPerYear - Epsilon) break;
+                        if (!elderPhysicalDevelopment && gain >= fieldGapPerYear - Epsilon) break;
+                        if (elderPhysicalDevelopment && buildYears >= elderFieldWorkerYearCap - Epsilon) break;
                         if (!(step.AnnualGain > 0) || !(step.WorkerYears > 0)) continue;
                         gain += step.AnnualGain; buildYears += step.WorkerYears;
                         marginalScore = Math.Min(marginalScore,
@@ -1540,7 +1701,7 @@ namespace Anthropocene.Simulation
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 int calls = 0;
                 int objective = SplitObjective(cfg); double tolerance = SplitTolerance(cfg);
-                CraftGood durable = ShelterRoute(deficitPreferred, totalGapPeople);
+                CraftGood durable = forcedShelterRoute ? deficitPreferred : ShelterRoute(deficitPreferred, totalGapPeople);
                 double clothingStock = Math.Max(0, c.Inventory.Cloth - c.TradeExport(CraftGood.Cloth))
                     + Math.Max(0, c.Inventory.AnimalFabric - c.TradeExport(CraftGood.AnimalFabric));
                 double crowdingMitigation = PhysicalDemography.CrowdingMitigation(w, c);
@@ -1679,6 +1840,43 @@ namespace Anthropocene.Simulation
                 }
                 (KernelCandidate split, List<KernelCandidate> pool) Decide(bool exact)
                 {
+                    if (mixed && !KernelShelterOnlyDiagnostic && forcedClothingRoute && clothingRoute != alloc.NativeClothingRoute)
+                    {
+                        var nativeCost = ClothingCost(alloc.NativeClothingRoute);
+                        double nativeUseful = alloc.NativeClothingRoute == CraftGood.Cloth ? clothPlan.units : animalPlan.units;
+                        if (!(nativeUseful > Epsilon))
+                            nativeUseful = Math.Max(0, NeolithicProduction.Demand(w, candidate, alloc.NativeClothingRoute, years, residents, false, false, d.Sources));
+                        if (n.SubsistenceNeedsCovered)
+                            nativeUseful = Math.Min(nativeUseful, NeolithicProduction.Demand(w, candidate, alloc.NativeClothingRoute, years, residents, false, false, d.Sources));
+                        double nativeMax = ClothingMax(nativeCost, nativeUseful);
+                        var stage1 = new List<KernelCandidate>();
+                        for (int ci = 0; ci < KernelClothingGrid.Length; ci++)
+                        {
+                            double qc = nativeMax * KernelClothingGrid[ci];
+                            if (ci > 0 && !(qc > Epsilon)) continue;
+                            for (int hi = 0; hi < KernelShelterGrid.Length; hi++)
+                            {
+                                double qh = shelterMax * KernelShelterGrid[hi];
+                                if (hi > 0 && !(qh > Epsilon)) continue;
+                                var k = Candidate(ci, hi, qc, qh, nativeCost, shelterCost);
+                                if (k != null) { Score(k, exact); stage1.Add(k); }
+                            }
+                        }
+                        var nativeBest = Best(stage1);
+                        if (nativeBest != null && clothCost != null)
+                        {
+                            double otherMax = ClothingMax(clothCost, Math.Max(0, NeolithicProduction.Demand(w, candidate, clothingRoute, years, residents, false, false, d.Sources)));
+                            var shelterOf = nativeBest.ShelterPeople > 0 ? ShelterCost(nativeBest.ShelterRoute) : shelterCost;
+                            var forcedPool = new List<KernelCandidate>();
+                            for (int ci = 0; ci < KernelClothingGrid.Length && (ci == 0 || otherMax > Epsilon); ci++)
+                            {
+                                var k = Candidate(ci, nativeBest.ShelterLevel, otherMax * KernelClothingGrid[ci], nativeBest.ShelterPeople, clothCost, shelterOf);
+                                if (k != null) { Score(k, exact); forcedPool.Add(k); }
+                            }
+                            var forcedBest = Best(forcedPool);
+                            if (forcedBest != null) return (forcedBest, forcedPool);
+                        }
+                    }
                     // Stage 1: the (clothing, shelter) grid on the default routes, in grid order.
                     var pool = new List<KernelCandidate>();
                     for (int ci = 0; ci < KernelClothingGrid.Length; ci++)
@@ -1697,7 +1895,7 @@ namespace Anthropocene.Simulation
                     var best = Best(pool);
                     if (!mixed || best == null) return (best, pool);
                     // Stage 2: the other clothing route at the chosen shelter.
-                    var otherCloth = KernelShelterOnlyDiagnostic ? null : ClothingCost(clothingRoute == CraftGood.Cloth ? CraftGood.AnimalFabric : CraftGood.Cloth);
+                    var otherCloth = KernelShelterOnlyDiagnostic || forcedClothingRoute ? null : ClothingCost(clothingRoute == CraftGood.Cloth ? CraftGood.AnimalFabric : CraftGood.Cloth);
                     if (otherCloth != null)
                     {
                         double otherMax = ClothingMax(otherCloth, Math.Max(0, NeolithicProduction.Demand(w, candidate, otherCloth.Good, years, residents, false, false, d.Sources)));
@@ -1712,7 +1910,7 @@ namespace Anthropocene.Simulation
                     // Stage 3: the other shelter route at the chosen clothing.
                     // The alternative shelter route stays inside the settlement policy: a mobile camp without retained fixed
                     // or field capital does not acquire fixed Housing merely because a capability exposes the recipe.
-                    var otherShelter = durable == CraftGood.LightHousing && mobilePolicy ? null
+                    var otherShelter = forcedShelterRoute || durable == CraftGood.LightHousing && mobilePolicy ? null
                         : ShelterCost(durable == CraftGood.Housing ? CraftGood.LightHousing : CraftGood.Housing);
                     if (otherShelter != null && totalGapPeople > Epsilon)
                     {
@@ -1849,6 +2047,35 @@ namespace Anthropocene.Simulation
                 AddCivicDevelopment();
             }
 
+            // Record shelter route feasibility and choices for teacher/context diagnostics.
+            double diagShelterPeople = Math.Max(1.0, fixedReplacementPeople + lightReplacementPeople + shelterDeficitPeople);
+            passAlloc.ShelterRouteFeasible[0] = RouteFeasible(CraftGood.Housing, diagShelterPeople);
+            passAlloc.ShelterRouteFeasible[1] = RouteFeasible(CraftGood.LightHousing, diagShelterPeople);
+            passAlloc.NativeShelterRoute = ShelterRoute(deficitPreferred, diagShelterPeople);
+            passAlloc.ChosenClothingRoute = passAlloc.ElderAction?.ClothingRoute ?? clothingRoute;
+            passAlloc.ChosenShelterRoute = passAlloc.ElderAction?.ShelterRoute ?? passAlloc.NativeShelterRoute;
+
+            // Record native goods-service requested totals for teacher labels; honor optional elderDirective.ServiceLevels.
+            for (int s = 0; s < ElderModel9Contract.GoodsServices.Length; s++)
+            {
+                var serviceGroup = passAlloc.Requests
+                    .Where(q => q.Bundle != null && ElderModel9Contract.ServiceOf(q.Service) == s)
+                    .OrderBy(q => q.Class).ThenBy(q => passAlloc.Requests.IndexOf(q)).ToList();
+                double totalService = serviceGroup.Sum(q => Math.Max(0, q.Units));
+                passAlloc.ServiceRequested[s] = totalService;
+                foreach (var q in serviceGroup) if (!(q.NativeUnits > 0)) q.NativeUnits = q.Units;
+                var levels = elderDirective?.ServiceLevels;
+                if (!applyServiceLevels || levels == null || s >= levels.Length || !ElderRLContract.Finite(levels[s]) || levels[s] < 0) continue;
+                double remaining = ElderRLContract.Unit(levels[s]) * totalService;
+                foreach (var q in serviceGroup)
+                {
+                    double cap = Math.Min(Math.Max(0, q.Units), Math.Max(0, remaining));
+                    remaining -= cap;
+                    if (cap < q.Units - Epsilon) q.Unmet = "elder service level";
+                    q.Units = cap;
+                }
+            }
+
             // ---- Elder arbitration ----
             // Protected (when a kernel split is committed), Continuity and Recovery
             // retain capped equal fulfilment. Development is different: complete
@@ -1976,9 +2203,21 @@ namespace Anthropocene.Simulation
             double remainingPlantDevelopment = plantFeedstockShortfall;
             double remainingAnimalDevelopment = animalFeedstockShortfall;
             double remainingSubstitutionFood = substitutableHumanFood;
+            double elderRemainingFieldPeople = 0, elderRemainingHerdPeople = 0;
+            if (elderPhysicalDevelopment)
+            {
+                double fishingShare = elderDirective.SchemaVersion >= ElderModel9Contract.FishingSchemaVersion
+                    ? ElderRLContract.Unit(elderDirective.FishingDevelopmentShare) : 0;
+                double requestedPeople = ElderRLContract.Unit(elderDirective.DevelopmentBudget) * residents * (1 - fishingShare);
+                double fieldShare = ElderRLContract.Unit(elderDirective.FieldDevelopmentShare);
+                elderRemainingFieldPeople = requestedPeople * fieldShare;
+                elderRemainingHerdPeople = requestedPeople * (1 - fieldShare);
+            }
+            bool elderDirectsDev = elderPhysicalDevelopment && (elderRemainingFieldPeople > Epsilon || elderRemainingHerdPeople > Epsilon);
             var development = passAlloc.Requests
                 .Where(q => q.Class == ServiceClass.Development && q.Bundle != null)
-                .OrderByDescending(q => q.PriorityScore)
+                .OrderBy(q => elderDirectsDev && !(q.Service == "field expansion" || q.HerdDevelopment) ? 1 : 0)
+                .ThenByDescending(q => elderDirectsDev ? 0 : q.PriorityScore)
                 .ThenBy(q => passAlloc.Requests.IndexOf(q)).ToList();
             foreach (var request in development)
             {
@@ -1993,10 +2232,33 @@ namespace Anthropocene.Simulation
                         : remainingStrategicDevelopmentFood) + typedNeed +
                     substitutionNeed;
                 double wanted = request.Units;
+                if (elderPhysicalDevelopment && request.Service == "field expansion")
+                {
+                    wanted = Math.Min(request.Units, Math.Max(0, elderRemainingFieldPeople));
+                }
+                else if (elderPhysicalDevelopment && request.HerdDevelopment)
+                {
+                    double herderPerAnimal = request.Bundle.RoleYears.TryGetValue(WorkforceRoles.Herder, out double ry) && years > Epsilon
+                        ? ry / years : 0;
+                    if (herderPerAnimal > Epsilon)
+                    {
+                        int affordableHerders = (int)Math.Floor(elderRemainingHerdPeople + Epsilon);
+                        wanted = affordableHerders <= 0
+                            ? 0 : Math.Min(request.Units, Math.Floor(affordableHerders / herderPerAnimal + Epsilon));
+                    }
+                    else if (elderRemainingHerdPeople <= Epsilon)
+                        wanted = 0;
+                    else if (request.DevelopmentFoodPerUnit > Epsilon)
+                    {
+                        double usefulUnits = usefulFood / request.DevelopmentFoodPerUnit;
+                        wanted = Math.Min(request.Units, Math.Max(0, request.WholeUnits ? Math.Ceiling(usefulUnits - Epsilon) : usefulUnits));
+                        wanted = Math.Max(wanted, Math.Min(request.Units, request.PolicyDevelopmentUnits));
+                    }
+                }
                 // A canal yields zero water until completed; request full remaining
                 // construction whenever food demand justifies it (bounded below by
                 // real Builder/material budgets) so fractional grants cannot stall.
-                if (request.Good == CraftGood.CanalConstruction)
+                else if (request.Good == CraftGood.CanalConstruction)
                 {
                     double minimumUseful = Math.Max(Epsilon, Math.Min(gatherRate * 0.25, request.DevelopmentFood * 0.1));
                     wanted = usefulFood >= minimumUseful ? request.Units : 0;
@@ -2009,12 +2271,17 @@ namespace Anthropocene.Simulation
                         ? Math.Ceiling(usefulUnits - Epsilon) : usefulUnits;
                     wanted = Math.Min(request.Units, Math.Max(0, wanted));
                 }
-                wanted = Math.Max(wanted, Math.Min(request.Units,
-                    request.PolicyDevelopmentUnits));
+                if (!elderPhysicalDevelopment || !(request.Service == "field expansion" || request.HerdDevelopment))
+                    wanted = Math.Max(wanted, Math.Min(request.Units, request.PolicyDevelopmentUnits));
                 if (request == civicStewards)
                     wanted = ActiveCivicStewardDevelopmentTarget();
                 request.Granted = MaximumDevelopmentGrant(request, wanted,
                     out string binding);
+                if (elderPhysicalDevelopment && request.Service == "field expansion")
+                    elderRemainingFieldPeople = Math.Max(0, elderRemainingFieldPeople - request.Granted);
+                else if (elderPhysicalDevelopment && request.HerdDevelopment &&
+                    request.Bundle.RoleYears.TryGetValue(WorkforceRoles.Herder, out double hry) && years > Epsilon)
+                    elderRemainingHerdPeople = Math.Max(0, elderRemainingHerdPeople - request.Granted * hry / years);
                 if (textileHerdFloor.TryGetValue(request, out double textileFloor) && request.Granted < textileFloor)
                     request.Granted = textileFloor;
                 double food = request.Granted *
@@ -2304,8 +2571,12 @@ namespace Anthropocene.Simulation
             }
             else
             {
+                var pcrBase = elderDirective?.ServiceLevels != null ? ClonePrePhaseAllocation(alloc) : null;
                 var res1 = ExecutePhase(alloc, null, recordKernelCounters: false);
                 chosenPhase = res1;
+                var pcrProbe = pcrBase != null
+                    ? ExecutePhase(pcrBase, null, recordKernelCounters: false, applyServiceLevels: false)
+                    : res1;
 
                 // F13 fast-path gates (zero BFS / zero Pass 2 when survival food unmet, no crew room, no PCR material bottleneck, or no known distant source).
                 var expCfg = cfg.Expeditions;
@@ -2316,9 +2587,9 @@ namespace Anthropocene.Simulation
                             (int)Math.Floor(residents * Math.Min(expCfg.MaxExpeditionCrewFraction, expPolicy.MaxCrewPercent / 100.0) + 1e-9)))
                     : 0;
                 bool hasPcrMaterialBlock = false;
-                if (string.IsNullOrEmpty(res1.Alloc.FoodUnmet) && survivalFoodGap <= Epsilon && maxAutoCrew >= 1)
+                if (string.IsNullOrEmpty(pcrProbe.Alloc.FoodUnmet) && survivalFoodGap <= Epsilon && maxAutoCrew >= 1)
                 {
-                    foreach (var q in res1.Alloc.Requests)
+                    foreach (var q in pcrProbe.Alloc.Requests)
                     {
                         if (q.Bundle != null
                             && (q.Class == ServiceClass.Protected || q.Class == ServiceClass.Continuity || q.Class == ServiceClass.Recovery)
@@ -2336,7 +2607,7 @@ namespace Anthropocene.Simulation
                     // Exact blocked-bundle usefulShortfall subtracting local Inventory + Accessible (zero double-counting, strict d <= 1 dominance).
                     var pcrNeed = new Bundle();
                     double pass1KilnPots = 0;
-                    foreach (var q in res1.Alloc.Requests)
+                    foreach (var q in pcrProbe.Alloc.Requests)
                     {
                         if (q.Bundle == null || !(q.Units > Epsilon)) continue;
                         if (q.Class != ServiceClass.Protected && q.Class != ServiceClass.Continuity && q.Class != ServiceClass.Recovery) continue;
@@ -3505,6 +3776,16 @@ namespace Anthropocene.Simulation
             intent.Assignments = intent.Assignments.Where(a => a.Population > 0).OrderBy(a => a.Role, StringComparer.Ordinal).ToList();
             int nonGatherers = intent.Assignments.Sum(a => a.Population);
             intent.Labor.MaterialGatherers = Math.Min(Math.Max(0, residents - nonGatherers), alloc.MaterialGatherers);
+            alloc.PhaseANonGathererStaff = nonGatherers;
+            foreach (string role in MaterialEconomy.ExtractionRoles)
+            {
+                int assigned = intent.Assignments.Where(a => a.Role == role).Sum(a => a.Population);
+                double roleIntervals = role == WorkforceRoles.Gatherer
+                    ? intent.Labor.MaterialGatherers * intervals : assigned * intervals;
+                alloc.PhaseAExtractionIntervals[role] = Math.Max(0, roleIntervals);
+            }
+            alloc.PhaseAFallbackGathererResidents = Math.Max(0, (int)Math.Floor(residents - nonGatherers - intent.Labor.MaterialGatherers - alloc.FoodGatherers - alloc.FeedstockGatherers + Epsilon));
+            alloc.PhaseAUnassignedResidents = 0;
             intent.Labor.EquipmentTarget = Math.Min(residents, alloc.Staff.Where(p => !WorkforceRoles.Extractors.Contains(p.Key) && p.Key != WorkforceRoles.Herder && p.Key != WorkforceRoles.Farmer && p.Key != WorkforceRoles.Steward).Sum(p => p.Value));
             // Build farmers are the field-expansion staff, on top of the operating farmers.
             // Plough reserve/growth harvest Farmers remain operating Farmers, not expansion.
@@ -3552,7 +3833,36 @@ namespace Anthropocene.Simulation
             }
             foreach (var r in recipes) if (!order.Contains(r.Good)) order.Add(r.Good);
             foreach (var r in recipes) if (!alloc.Ceilings.ContainsKey(r.Good)) alloc.Ceilings[r.Good] = 0;
-            production = new ProductionOrder(order.ToArray(), alloc.Ceilings);
+            for (int requestIndex = 0; requestIndex < alloc.Requests.Count; requestIndex++)
+                if (alloc.Requests[requestIndex].RequestId == null)
+                    alloc.Requests[requestIndex].RequestId = "dc:" + c.Id + ":" + requestIndex;
+            var goodRequestCounts = new Dictionary<CraftGood, int>();
+            var goodRequestIds = new Dictionary<CraftGood, string>();
+            foreach (var q in alloc.Requests)
+                if (q.Bundle != null && q.Granted > Epsilon)
+                    foreach (var g in q.Bundle.Outputs)
+                        if (g.Value > Epsilon)
+                        {
+                            goodRequestCounts[g.Key] = (goodRequestCounts.TryGetValue(g.Key, out int cnt) ? cnt : 0) + 1;
+                            goodRequestIds[g.Key] = q.RequestId;
+                        }
+            var uniqueRequestIds = goodRequestCounts.Where(p => p.Value == 1).ToDictionary(p => p.Key, p => goodRequestIds[p.Key]);
+            for (int s = 0; s < ElderModel9Contract.GoodsServices.Length; s++)
+                alloc.ServiceGranted[s] = alloc.Requests.Where(q => q.Bundle != null && ElderModel9Contract.ServiceOf(q.Service) == s).Sum(q => Math.Max(0, q.Granted));
+            alloc.FinalFieldBudget = Math.Max(0, intent.Labor.ExpansionFarmers);
+            alloc.SelectedFieldBudget = alloc.FinalFieldBudget;
+            alloc.HerdDevelopmentAnimals = herdDevelopment.Sum(q => Math.Max(0, q.Granted));
+            int totalHerdersAfter = intent.Assignments.Where(a => a.Role == WorkforceRoles.Herder).Sum(a => a.Population);
+            alloc.FinalHerdBudget = Math.Max(0, totalHerdersAfter - alloc.Herders);
+            alloc.SelectedHerdBudget = alloc.FinalHerdBudget;
+            alloc.FinalDevelopmentUseful = alloc.Requests.Where(q => q.Class == ServiceClass.Development && q.Granted > Epsilon).Sum(q => q.DevelopmentFood * (q.Units > Epsilon ? q.Granted / q.Units : 0));
+            alloc.SelectedDevelopmentUseful = alloc.FinalDevelopmentUseful;
+            alloc.FinalDevelopmentWork = alloc.FinalFieldBudget + alloc.FinalHerdBudget;
+            alloc.SelectedDevelopmentWork = alloc.FinalDevelopmentWork;
+            var fieldDevReqs = alloc.Requests.Where(q => q.Service == "field expansion" && q.Bundle != null).ToList();
+            if (fieldDevReqs.Count > 0) alloc.FieldMarginalReturn = fieldDevReqs.Max(q => q.PriorityScore);
+            if (herdDevelopment.Count > 0) alloc.HerdMarginalReturn = herdDevelopment.Max(q => q.PriorityScore);
+            production = new ProductionOrder(order.ToArray(), alloc.Ceilings, uniqueRequestIds);
             production.KilnConstruction = kilnBuild?.Granted ?? 0;
             production.WeirConstruction = weirBuild?.Granted ?? 0; production.WeirTile = weirInvestment.Tile;
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
@@ -3582,6 +3892,7 @@ namespace Anthropocene.Simulation
                 case "animal feedstock": return b.Animal > 0;
                 case "food room": return b.Plant + b.Animal + b.FoodService > 0;
                 case "fabric": return b.Fabric > 0;
+                case "cloth": return b.ClothStock > 0;
                 case "housing material": return b.Material > 0;
                 case "material Stone": return b.Stone > 0;
                 case "material Clay": return b.Clay > 0 || b.Construction > 0;

@@ -829,8 +829,21 @@ namespace Anthropocene.Simulation
             double e = c.RudimentaryExpectation > 0 ? c.RudimentaryExpectation
                 : n.RudimentaryExpectationFloor + (1 - n.RudimentaryExpectationFloor) * Numbers.Clamp(c.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
             double dilution = population > 0 ? Math.Min(1, n0 / population) : 1;
-            double clothing = 1 - e * (1 - Math.Min(1, c.ClothPerCapita * dilution));
-            double housing = 1 - e * (1 - Math.Min(1, c.HousingPerCapita * dilution));
+            double clothing, housing;
+            if (n.SubsistenceNeedsCovered)
+            {
+                double covered = SubsistenceNeeds.CoveredResidents(w, c, population);
+                double eligible = SubsistenceNeeds.EligibleResidents(c, population);
+                double clothPeople = SubsistenceNeeds.PhysicalClothingFraction(c) * Math.Min(n0, population);
+                double housingPeople = NeolithicProduction.HousingCapacity(w, c, w.Days).Total;
+                clothing = SubsistenceNeeds.GearQuality(population, eligible, clothPeople, SubsistenceNeeds.Coverage(population, covered, clothPeople), e);
+                housing = SubsistenceNeeds.GearQuality(population, eligible, housingPeople, SubsistenceNeeds.Coverage(population, covered, housingPeople), e);
+            }
+            else
+            {
+                clothing = 1 - e * (1 - Math.Min(1, c.ClothPerCapita * dilution));
+                housing = 1 - e * (1 - Math.Min(1, c.HousingPerCapita * dilution));
+            }
             double q = c.FoodNeedsMetRatio * c.WaterNeedsMetRatio * NeolithicProduction.SocialCohesion(w, c, population)
                 * (n.RudimentaryWeightClothing * clothing + n.RudimentaryWeightHousing * housing);
             if (CivicGovernance.Enabled(w.Config))
@@ -989,13 +1002,82 @@ namespace Anthropocene.Simulation
     // Housing Material always precedes Housing, whatever their keys.
     public sealed class ProductionOrder
     {
+        internal sealed class RawMaterialAllowance
+        {
+            public MaterialId Material;
+            public string Role, RequestId;
+            public double Units;
+            public double WorkerIntervals;
+            public string[] EligibleSourceIds;
+            public double TargetStock, ServiceFraction;
+        }
+        internal readonly List<RawMaterialAllowance> RawMaterialAllowances = new List<RawMaterialAllowance>();
+        [NonSerialized] internal Dictionary<string, double> PhaseAExtractionIntervals;
+        internal bool PolicySurplus;
+        internal bool ActorActivityAuthority;
+        private Dictionary<string, double[]> activityWorkers;
+        internal double ActivityLabor(string role, CraftGood good, double intervals, double fallback)
+            => PolicySurplus && activityWorkers != null && activityWorkers.TryGetValue(role, out var row) && 4 + (int)good < row.Length
+                ? row[4 + (int)good] * intervals : fallback;
+        internal double MaterialWorkers(string role, MaterialId material)
+        {
+            if (!PolicySurplus || activityWorkers == null || !activityWorkers.TryGetValue(role, out var row)) return 0;
+            int col = material == MaterialId.Stone ? 1 : material == MaterialId.Clay ? 2 : 3;
+            return col < row.Length ? row[col] : 0;
+        }
+        internal Dictionary<string, double[]> ActivityIntervalBudgets(double intervals)
+        {
+            if (!ActorActivityAuthority || activityWorkers == null) return null;
+            return activityWorkers.ToDictionary(pair => pair.Key, pair =>
+                pair.Value.Select(value => Math.Max(0, value) * Math.Max(0, intervals)).ToArray());
+        }
+        internal static double RemainingActivityLabor(Dictionary<string, double[]> remaining,
+            string role, CraftGood good)
+            => remaining != null && remaining.TryGetValue(role, out var row) &&
+                4 + (int)good < row.Length ? Math.Max(0, row[4 + (int)good]) : 0;
+        internal static void ConsumeActivityLabor(Dictionary<string, double[]> remaining,
+            string role, CraftGood good, double consumed)
+        {
+            if (remaining == null || !remaining.TryGetValue(role, out var row) ||
+                4 + (int)good >= row.Length) return;
+            int column = 4 + (int)good;
+            row[column] = Math.Max(0, row[column] - Math.Max(0, consumed));
+        }
+        internal static ProductionOrder FromActorLabor(double[][] actorActivityWorkers,
+            IReadOnlyDictionary<CraftGood, double> acceptedCeilings = null,
+            IReadOnlyDictionary<CraftGood, string> requestIds = null,
+            bool preserveExplicitIdle = true)
+        {
+            var goods = ((CraftGood[])Enum.GetValues(typeof(CraftGood))).OrderBy(NeolithicProduction.ScheduleKey).ToList();
+            MoveBefore(goods, CraftGood.AnimalFabric, CraftGood.LightHousing);
+            MoveBefore(goods, CraftGood.HousingMaterial, CraftGood.Housing);
+            var order = new ProductionOrder(goods.ToArray(), acceptedCeilings ??
+                new Dictionary<CraftGood, double>(), requestIds)
+            {
+                PolicySurplus = true,
+                ActorActivityAuthority = preserveExplicitIdle,
+                activityWorkers = new Dictionary<string, double[]>()
+            };
+            int count = actorActivityWorkers == null ? 0 : Math.Min(actorActivityWorkers.Length, WorkforceRoles.All.Length);
+            for (int r = 0; r < count; r++)
+            {
+                string role = WorkforceRoles.All[r];
+                order.activityWorkers[role] = actorActivityWorkers[r] == null
+                    ? Array.Empty<double>()
+                    : (double[])actorActivityWorkers[r].Clone();
+            }
+            return order;
+        }
         public static readonly string[] Roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
         private readonly Dictionary<CraftGood, int> rank = new Dictionary<CraftGood, int>();
         private readonly Dictionary<CraftGood, double> keys = new Dictionary<CraftGood, double>();
         // DemandControl (Docs/EconomicControlContract.md §15): the allocated output per good this turn. The forecast and the
         // resolver produce no more than it; goods without a ceiling are unbounded (every Legacy order).
         private readonly Dictionary<CraftGood, double> ceilings;
+        private readonly Dictionary<CraftGood, string> authoritativeRequestIds;
         public double Ceiling(CraftGood good) => ceilings != null && ceilings.TryGetValue(good, out double c) ? c : double.PositiveInfinity;
+        internal string AuthoritativeRequestId(CraftGood good)
+            => authoritativeRequestIds != null && authoritativeRequestIds.TryGetValue(good, out string id) ? id : null;
         public bool HasCeilings => ceilings != null;
         internal void Cap(CraftGood good, double amount)
         { if (ceilings != null) ceilings[good] = Math.Min(Ceiling(good), Math.Max(0, amount)); }
@@ -1013,7 +1095,14 @@ namespace Anthropocene.Simulation
         {
             var copy = ceilings == null
                 ? new ProductionOrder(Goods, new Dictionary<CraftGood, double>(keys))
-                : new ProductionOrder(Goods, (IReadOnlyDictionary<CraftGood, double>)ceilings);
+                : new ProductionOrder(Goods, (IReadOnlyDictionary<CraftGood, double>)ceilings, authoritativeRequestIds);
+            copy.PolicySurplus = PolicySurplus;
+            copy.ActorActivityAuthority = ActorActivityAuthority;
+            if (activityWorkers != null)
+                copy.activityWorkers = activityWorkers.ToDictionary(p => p.Key, p => (double[])p.Value.Clone());
+            if (PhaseAExtractionIntervals != null)
+                copy.PhaseAExtractionIntervals = new Dictionary<string, double>(PhaseAExtractionIntervals);
+            copy.RawMaterialAllowances.AddRange(RawMaterialAllowances);
             copy.ProtectedClothingUnits = ProtectedClothingUnits;
             copy.KilnConstruction = KilnConstruction;
             copy.WeirConstruction = WeirConstruction; copy.WeirTile = WeirTile;
@@ -1026,12 +1115,15 @@ namespace Anthropocene.Simulation
             return copy;
         }
         // An explicit access order with output ceilings (DemandControl).
-        internal ProductionOrder(CraftGood[] goods, IReadOnlyDictionary<CraftGood, double> allocated)
+        internal ProductionOrder(CraftGood[] goods, IReadOnlyDictionary<CraftGood, double> allocated,
+            IReadOnlyDictionary<CraftGood, string> requestIds = null)
         {
             Goods = goods;
             for (int i = 0; i < goods.Length; i++) rank[goods[i]] = i;
             ceilings = new Dictionary<CraftGood, double>();
             foreach (var pair in allocated) ceilings[pair.Key] = Math.Max(0, pair.Value);
+            if (requestIds != null)
+                authoritativeRequestIds = new Dictionary<CraftGood, string>(requestIds);
         }
         // Goods from first to last in access order.
         public readonly CraftGood[] Goods;
