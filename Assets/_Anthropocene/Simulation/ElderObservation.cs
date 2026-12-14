@@ -55,7 +55,7 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class ElderObservation
     {
-        public int Major = 1, Minor, Turn;
+        public int Major = 1, Minor = 1, Turn;
         public double StartDays, ScheduledDays, DaysPerYear, BaseDays, PreviousStartDays, PreviousDays;
         public bool HasPrevious;
         public ElderEntity[] Entities;
@@ -171,9 +171,14 @@ namespace Anthropocene.Simulation
                             Q("elevation", "height.native", t.Elevation), Q("level", "level", t.ElevationLevel),
                             Flag("river", t.River), Flag("aquatic", t.Aquatic));
                 foreach (var t in view.Tiles.Values)
-                    foreach (int n in world.Map.Neighbors(t.Id).Where(visible.Contains))
+                    for (int direction = 0; direction < 6; direction++)
+                    {
+                        int n = world.Map.Neighbor(t.Id, direction);
+                        if (!visible.Contains(n)) continue;
                         Link(TileKey(t.Id), ElderRelation.Neighbors, TileKey(n),
+                            Q("direction", "ordinal.hexDirection", direction),
                             Q("hunterCost", "movement", view.Tiles[n].Aquatic ? view.WaterMovementCost : 1));
+                    }
                 if (view.ExpeditionsEnabled && people.SurveyMemory != null)
                     foreach (var survey in people.SurveyMemory)
                     {
@@ -260,6 +265,36 @@ namespace Anthropocene.Simulation
                 }
             }
 
+            // Only this owner's already committed schedule. No provisional curve or peer bid.
+            private void Terms(string home, string trade, TradeValueSchedule schedule)
+            {
+                string key = home + "/terms/" + Trade.Descriptor(schedule.Good).Curve;
+                if (entities.ContainsKey(key))
+                {
+                    Link(key, ElderRelation.Targets, trade);
+                    return;
+                }
+                string quantity = "trade." + schedule.Good;
+                string price = "person.QoL.year/" + quantity;
+                var fields = new List<ElderQuantity> {
+                    Q("offset", quantity, schedule.Offset), Q("floor", quantity, schedule.Floor),
+                    Flag("exponential", schedule.Exponential)
+                };
+                if (schedule.MakeCostSet) fields.Add(Q("makeCost", price, schedule.MakeCost));
+                if (schedule.Exponential)
+                {
+                    fields.Add(Q("V", price, schedule.V));
+                    fields.Add(Q("K", "ratio", schedule.K));
+                    fields.Add(Q("N", quantity, schedule.N));
+                }
+                Add(key, ElderEntityKind.Agreement, "valuation", "owned", fields.ToArray());
+                Link(key, ElderRelation.Targets, trade);
+                if (!schedule.Exponential)
+                    for (int i = 0; i < schedule.Ends.Length; i++)
+                        Link(key, ElderRelation.Uses, Add(key + "/" + Id(i), ElderEntityKind.Agreement, "band", "owned",
+                            Q("end", quantity, schedule.Ends[i]), Q("price", price, schedule.Values[i])));
+            }
+
             private void Settlement(Camp c, SettlementObservation s)
             {
                 // Fission seeds QoL from the native social forecast and some
@@ -328,11 +363,15 @@ namespace Anthropocene.Simulation
                 if (economy)
                 {
                     Offer(home, "Economy", home);
+                    var published = world.Config.TradeEnabled ? Trade.Published(c) : null;
                     if (world.Config.TradeEnabled)
                         foreach (TradeGood good in Enum.GetValues(typeof(TradeGood)))
                         {
+                            if (!Trade.Descriptor(good).Active(world.Config)) continue;
                             string trade = Add(home + "/trade/" + good, ElderEntityKind.Commodity, good.ToString(), "rule");
                             Offer(home, "value", trade);
+                            if (published != null && published.TryGetValue(Trade.Descriptor(good).Curve, out var terms))
+                                Terms(home, trade, terms);
                             if (good == TradeGood.Food)
                                 foreach (string type in new[] { "PlantFood", "AnimalFood", "AquaticFood" })
                                     Link(trade, ElderRelation.Draws, home + "/account/" + type);
@@ -604,10 +643,11 @@ namespace Anthropocene.Simulation
                 if (last == null) return;
                 // Index after filtering. A hidden receipt cannot renumber any of these addresses.
                 int ordinal = 0;
-                void Flow(int camp, string concept, params ElderQuantity[] fields)
+                string Flow(int camp, string concept, params ElderQuantity[] fields)
                 {
                     string key = Home(camp) + "/flow/" + Id(last.Turn) + "/" + Id(ordinal++);
                     Link(Home(camp), ElderRelation.Realizes, Add(key, ElderEntityKind.Flow, concept, "receipt", fields));
+                    return key;
                 }
                 foreach (var x in last.Demographics.Where(x => own.Contains(x.Camp)))
                     Flow(x.Camp, "demography", Q("required", "food", x.FoodRequired), Q("consumed", "food", x.FoodConsumed),
@@ -623,8 +663,17 @@ namespace Anthropocene.Simulation
                         Q("labor", "worker.year", x.WorkerIntervals * yearsPerInterval));
                 foreach (var x in last.Trades ?? new List<TradeRecord>())
                     foreach (int party in new[] { x.Requester, x.Responder }.Where(own.Contains))
-                        Flow(party, "trade", Flag("requester", party == x.Requester), Q("want", "trade." + x.Want, x.WantQuantity),
+                    {
+                        string receipt = Flow(party, "trade", Flag("requester", party == x.Requester), Q("want", "trade." + x.Want, x.WantQuantity),
                             Q("give", "trade." + x.Give, x.GiveQuantity));
+                        string contact = "contact:" + Id(party == x.Requester ? x.Responder : x.Requester);
+                        if (entities.ContainsKey(contact)) Link(receipt, ElderRelation.Party, contact);
+                        foreach (var good in new[] { x.Want, x.Give })
+                        {
+                            string item = Home(party) + "/trade/" + good;
+                            if (entities.ContainsKey(item)) Link(receipt, ElderRelation.Settles, item);
+                        }
+                    }
                 foreach (var x in last.IrrigationWater ?? new List<IrrigationWaterReceipt>())
                     if (own.Contains(x.Operator)) Flow(x.Operator, "irrigation", Q("withdrawal", "water", x.Withdrawal),
                         Q("delivery", "water", x.Delivery), Q("loss", "water", x.Loss),
