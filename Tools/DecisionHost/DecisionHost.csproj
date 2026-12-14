@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/_Anthropocene/Simulation/*.cs" />
+    <EmbeddedResource Include="../../Assets/_Anthropocene/Resources/*OpeningConfig.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
