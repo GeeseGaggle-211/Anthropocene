@@ -89,24 +89,24 @@ namespace Anthropocene.Simulation
                 feedback.GoodsOutputReasonCodes[good] = 0;
             }
 
-            // Raw extraction and manufacturing own exact consumed-work
-            // receipts.  Field/herd/fishing and food gathering do not yet have
-            // an authoritative scheduler-consumed witness and remain null.
+            // Raw extraction, manufacturing (activities 11..30), and stewardship (activity 31).
             for (int role = 0; role < ElderActorLaborContract.RoleRows; role++)
                 for (int activity = 0; activity < ElderActorLaborContract.ActivityRows; activity++)
                 {
                     int flat = ElderActorLaborContract.FlatActivity(role, activity);
                     var row = feedback.DecisionCatalog.ActivityRows[flat];
-                    if (!row.Present || !(activity >= 2 && activity <= 4 || activity >= 11))
+                    if (!row.Present || !(activity >= 2 && activity <= 4 || activity >= 11 && activity <= 31))
                         continue;
                     string roleId = WorkforceRoles.All[role];
-                    double work = activity >= 11
-                        ? production.Where(item => item.Role == roleId &&
-                            (int)item.Good == activity - 11)
-                            .Sum(item => Math.Max(0, item.WorkerIntervals)) * intervalYears
-                        : materials.Where(item => item.Role == roleId &&
-                            item.Material == materialIds[activity - 2])
-                            .Sum(item => Math.Max(0, item.WorkerIntervals)) * intervalYears;
+                    double work = activity == 31
+                        ? feedback.CommittedActivityWorkerYears[role][activity]
+                        : activity >= 11
+                            ? production.Where(item => item.Role == roleId &&
+                                (int)item.Good == activity - 11)
+                                .Sum(item => Math.Max(0, item.WorkerIntervals)) * intervalYears
+                            : materials.Where(item => item.Role == roleId &&
+                                item.Material == materialIds[activity - 2])
+                                .Sum(item => Math.Max(0, item.WorkerIntervals)) * intervalYears;
                     feedback.ActualSchedulerConsumedWorkerYears[role][activity] = work;
                     feedback.ActualWorkerYearsKnown[role][activity] = true;
                     feedback.ActualWorkerYearsReasons[role][activity] = "";
@@ -175,13 +175,11 @@ namespace Anthropocene.Simulation
                 BindResourceReceipt(feedback, 5, animalFood);
                 BindResourceReceipt(feedback, 14, terrestrialFood);
                 BindResourceReceipt(feedback, 15, aquaticFood);
+                BindResourceReceipt(feedback, 20, aquaticFood);
             }
 
             // Craft outputs that are themselves a later physical input retain
             // their production-receipt provenance in the matching resource row.
-            // Inputs consumed by a recipe are deliberately not netted against
-            // these gross receipts; the current feedback contract has no typed
-            // consumption lane and RealizedResourceReceipts must stay truthful.
             BindCraftResource(feedback, production, 6, CraftGood.AnimalFabric);
             BindCraftResource(feedback, production, 7, CraftGood.HousingMaterial);
             BindCraftResource(feedback, production, 8, CraftGood.Cloth);
@@ -190,6 +188,14 @@ namespace Anthropocene.Simulation
             BindCraftResource(feedback, production, 11, CraftGood.FarmTools);
             BindCraftResource(feedback, production, 12, CraftGood.HerdingTools);
             BindCraftResource(feedback, production, 13, CraftGood.FishingTools);
+            // Contract 14 capital/service receipts (23..27)
+            BindCraftResource(feedback, production, 23, CraftGood.CivicConstruction);
+            BindCraftResource(feedback, production, 24, CraftGood.SanitationConstruction);
+            BindCraftResource(feedback, production, 25, CraftGood.KilnConstruction);
+            BindCraftResource(feedback, production, 26, CraftGood.WeirConstruction);
+            double expDelivered = (record.ExpeditionReports ?? new List<ExpeditionReport>())
+                .Where(e => e != null && e.Camp == feedback.CampId).Sum(e => Math.Max(0, e.Delivered));
+            BindResourceReceipt(feedback, 27, expDelivered);
 
             if (campVanished)
             {

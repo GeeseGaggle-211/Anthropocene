@@ -73,6 +73,16 @@ namespace Anthropocene.Simulation
             BuildPrevious(previous, memory, result.Previous);
             BuildMemory(world, memory, result.Memory);
             BuildActionMask(world, camp, result.Mask);
+            metadata.PastureTiles = PastureEconomy.Enabled(world)
+                ? PastureEconomy.KnownDestinations(game, own).Take(8).ToArray()
+                : Array.Empty<int>();
+            metadata.ExpeditionSites = own.ExpeditionSites != null
+                ? own.ExpeditionSites.Where(s => s != null).Take(12).Select(s => s.Copy()).ToArray()
+                : Array.Empty<ExpeditionSite>();
+            metadata.IrrigationCandidates = IrrigationEconomy.Enabled(world)
+                ? IrrigationEconomy.ObserveOpportunities(world, camp).Take(7).Select(c => c.Copy()).ToArray()
+                : Array.Empty<IrrigationCandidateObservation>();
+            metadata.ScoutDispatchPopulation = HeuristicTribePolicy.PreviewScoutDispatchPopulation(world, camp);
             return new ElderObservationEnvelope
             {
                 Observation = result,

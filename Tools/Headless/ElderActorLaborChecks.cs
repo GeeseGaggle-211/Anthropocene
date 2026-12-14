@@ -25,26 +25,28 @@ internal static class ElderActorLaborChecks
                 catalog.Digest == catalogRepeat.Digest,
             "opening-17/8 catalog canonicalization produces a deterministic 64-hex SHA-256 digest");
         Check(before == SaveCodec.Fingerprint(world), "catalog construction is world-pure");
-        Check(catalog.RegistryVersion == 1 && catalog.RegistryDigest ==
-                ElderActorLaborContract.RegistryDigest && catalog.SpecialtyIds.SequenceEqual(
-                ElderActorLaborContract.SpecialtyIds) && catalog.ActivityIds.SequenceEqual(
-                ElderActorLaborContract.ActivityIds),
-            "catalog binds the producer-owned ordered registries and digest");
+        Check(catalog.RegistryVersion == 2 && catalog.RegistryDigest ==
+                ElderActorLaborContract.RegistryDigest &&
+                catalog.RegistryDigest == "112558dbc452e452671efff346e20c89670821ad5d12cdec9e5eee6bafd0ee28" &&
+                catalog.ReasonRegistryDigest == "7c93208ccbc775968562c24870ea34f7ad37747ecfa6eac2382f03729c22c8d0" &&
+                catalog.SpecialtyIds.SequenceEqual(ElderActorLaborContract.SpecialtyIds) &&
+                catalog.ActivityIds.SequenceEqual(ElderActorLaborContract.ActivityIds),
+            "catalog binds Registry v2 and exact Python r6_contracts SHA-256 digests");
         Check(catalog.SpecialtyRows.Length == ElderActorLaborContract.SpecialtyRows &&
                 catalog.SpecialtyRows.All(row => row.Features.Length ==
                     ElderActorLaborContract.SpecialtyFeatureWidth),
-            "specialty tokens have the fixed semantic feature schema");
+            "specialty tokens have the fixed 15x36 semantic feature schema");
         Check(catalog.ActivityRows.Length == ElderActorLaborContract.RoleRows *
                 ElderActorLaborContract.ActivityRows && catalog.ActivityRows.Select(
                     (row, index) => row.Row == index && row.SpecialtyRow == index /
                     ElderActorLaborContract.ActivityRows && row.ActivityRow == index %
                     ElderActorLaborContract.ActivityRows && row.Features.Length ==
                     ElderActorLaborContract.ActivityFeatureWidth).All(value => value),
-            "activity tokens have canonical identities and semantic features");
+            "activity tokens have canonical 448x84 identities and semantic features");
         Check(catalog.Resources.Length == ElderActorLaborContract.ResourceRows &&
                 catalog.Resources.All(row => row.Features.Length ==
                     ElderActorLaborContract.ResourceFeatureWidth),
-            "resource catalog has the fixed 20x8 schema");
+            "resource catalog has the fixed 28x10 schema");
 
         ElderDirective Action(int specialty = 0, int activity = 0)
         {
@@ -119,12 +121,21 @@ internal static class ElderActorLaborChecks
         maximumCost.RetainedFieldOperation = 0;
         maximumCost.MovementCandidate = 999;
         maximumCost.FissionPolicy = 99;
+        maximumCost.ImmigrationPolicy = 99;
+        maximumCost.CivicFocus = 99;
+        maximumCost.SubsistencePolicySpecified = true;
+        maximumCost.SubsistenceAutomatic = true;
+        maximumCost.PastureMode = 99;
+        maximumCost.LivestockPolicySpecified = true;
+        maximumCost.LivestockAutomatic = true;
+        maximumCost.ExpeditionMode = 99;
+        maximumCost.ProtectedClothingFraction = 2;
         var maximumAttempt = ElderActorLaborLedger.ValidateDecision(catalog,
             maximumCost, observation, movementEnabled: true);
-        Check(maximumAttempt.Violations.Length == 318 &&
+        Check(maximumAttempt.Violations.Length == 489 &&
                 maximumAttempt.FeasibilityCost ==
                     ElderActorLaborContract.FeasibilityCostMaximum,
-            "the advertised per-attempt feasibility-cost maximum is source reachable");
+            "the advertised per-attempt feasibility-cost maximum (490) is source reachable (got " + maximumAttempt.Violations.Length + "/" + maximumAttempt.FeasibilityCost + ")");
         var compiledIdle = compiler.Compile(context, idleAction);
         Check(compiledIdle.ActorLabor != null && compiledIdle.ActorLabor.Valid &&
                 compiledIdle.ActorLabor.AcceptedSpecialtyResidents[0] == camp.Population &&
@@ -556,6 +567,94 @@ internal static class ElderActorLaborChecks
             Check(liveStep.Fingerprint == reloadedStep.Fingerprint,
                 "C1 live-vs-reload SaveCodec parity without CaptureTransient holds at step " + turn);
         }
+
+        // C2 Layer B/C + Q4 Scout Apportionment + LivestockPolicy.SavingsFraction checks
+        var c2Env = new ElderModel9Environment { ActorLaborEnabled = true };
+        var c2Reset = c2Env.Reset(paritySnap, movementEnabled: true);
+        var c2Village = c2Reset.Villages.First(v => v.LaborCatalog != null && !v.Terminated);
+        var c2Camp = c2Env.World.Camps.First(x => x.Id == c2Village.Camp);
+        c2Camp.PlantFood = Math.Max(c2Camp.PlantFood, 500);
+        c2Camp.IsVillage = true;
+        c2Camp.People.Technologies[(int)Technology.AnimalHusbandry] = true;
+        c2Camp.People.NeolithicTechnologies.Add(NeolithicTech.Plough);
+        c2Camp.People.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+        var c2Snap = SaveCodec.Save(c2Env.World);
+        c2Reset = c2Env.Reset(c2Snap, movementEnabled: true);
+        c2Village = c2Reset.Villages.First(v => v.Camp == c2Camp.Id);
+        var c2Dir = CompleteIdle();
+        c2Dir.FissionPolicy = (int)FissionPolicy.Discourage;
+        c2Dir.ImmigrationPolicy = (int)ImmigrationPolicy.Open;
+        c2Dir.CivicFocus = (int)CivicFocus.Communal;
+        c2Dir.TradeExportShare = c2Env.World.Config.TradeExportLabourShare;
+        c2Dir.SubsistencePolicySpecified = true;
+        c2Dir.SubsistenceAutomatic = false;
+        c2Dir.SubsistenceFishHomePercent = 60;
+        c2Dir.SubsistencePastureHomePercent = 55;
+        c2Dir.SubsistenceOveruseFish = true;
+        c2Dir.PastureMode = (int)PastureMode.Automatic;
+        c2Dir.PastureAwayPercent = 35;
+        c2Dir.PastureAcceptPaid = true;
+        c2Dir.PastureMaxPrice = 0.08;
+        c2Dir.LivestockPolicySpecified = true;
+        c2Dir.LivestockAutomatic = false;
+        c2Dir.LivestockBuy = true;
+        c2Dir.LivestockSell = false;
+        c2Dir.LivestockUseTraction = true;
+        c2Dir.LivestockSpecies = "cattle";
+        c2Dir.LivestockSpeciesIndex = 3;
+        c2Dir.LivestockTargetAnimals = 8;
+        c2Dir.LivestockMaxSalePercent = 15;
+        c2Dir.LivestockMinPrice = 100;
+        c2Dir.LivestockMaxPrice = 250;
+        c2Dir.LivestockSavingsFraction = 0.25;
+        c2Dir.ExpeditionMode = (int)ExpeditionMode.Automatic;
+        c2Dir.ExpeditionMaxCrewPercent = 15;
+        c2Dir.AllowScouting = false;
+        c2Dir.ProtectedClothingFraction = 0.75;
+        var c2Step = c2Env.StepLabor(
+            new System.Collections.Generic.Dictionary<int, ElderDirective> { [c2Camp.Id] = c2Dir },
+            null,
+            new System.Collections.Generic.Dictionary<int, string> { [c2Camp.Id] = c2Village.LaborCatalog.Digest });
+        var c2CampAfter = c2Env.World.Camps.First(x => x.Id == c2Camp.Id);
+        var c2Record = c2Env.World.History.Last();
+        Check(c2CampAfter.FissionPolicy == FissionPolicy.Discourage &&
+              c2CampAfter.ImmigrationPolicy == ImmigrationPolicy.Open &&
+              c2CampAfter.CivicFocus == CivicFocus.Communal,
+            "C2 Layer B civic & demographic policies compile to authoritative camp state");
+        Check(c2CampAfter.SubsistencePolicy != null && !c2CampAfter.SubsistencePolicy.Automatic &&
+              c2CampAfter.SubsistencePolicy.FishHomePercent == 60 &&
+              c2CampAfter.SubsistencePolicy.PastureHomePercent == 55 &&
+              c2CampAfter.SubsistencePolicy.OveruseFish,
+            "C2 Layer B SubsistencePolicy compiles with explicit Automatic=false");
+        Check(c2CampAfter.PasturePolicy != null && c2CampAfter.PasturePolicy.Mode == PastureMode.Automatic &&
+              c2CampAfter.PasturePolicy.AwayPercent == 35 &&
+              c2CampAfter.ExpeditionPolicy != null && c2CampAfter.ExpeditionPolicy.Mode == ExpeditionMode.Automatic &&
+              c2CampAfter.ExpeditionPolicy.MaxCrewPercent == 15 && !c2CampAfter.ExpeditionPolicy.AllowScouting,
+            "C2 Layer B PasturePolicy and ExpeditionPolicy compile cleanly");
+        Check(c2CampAfter.LivestockPolicy != null && !c2CampAfter.LivestockPolicy.Automatic &&
+              Math.Abs(c2CampAfter.LivestockPolicy.SavingsFraction - 0.25) < 1e-9,
+            "C2 Layer B LivestockPolicy compiles with Automatic=false and SavingsFraction=0.25");
+        var c2Village2 = c2Step.Villages.First(v => v.Camp == c2Camp.Id);
+        c2CampAfter.PlantFood = Math.Max(c2CampAfter.PlantFood, 500);
+        c2Env.StepLabor(
+            new System.Collections.Generic.Dictionary<int, ElderDirective> { [c2Camp.Id] = c2Dir.Copy() },
+            null,
+            new System.Collections.Generic.Dictionary<int, string> { [c2Camp.Id] = c2Village2.LaborCatalog.Digest });
+        var c2Record2 = c2Env.World.History.Last();
+        Check(c2Record2.LivestockSavings != null && c2Record2.LivestockSavings.Any(r => r.Camp == c2Camp.Id && r.Target > 0),
+            "C2 LivestockPolicy.SavingsFraction produces a real LivestockSavingsReceipt on the next turn (Q5 Layer B lag)");
+        // Verify Q4 scout apportionment subtracts ScoutDispatchPopulation only when AllowScouting is true.
+        var scoutCatalog = c2Village.LaborCatalog.Copy();
+        scoutCatalog.Population = 100;
+        scoutCatalog.ScoutDispatchPopulation = 12;
+        var scoutDirOn = CompleteIdle(); scoutDirOn.AllowScouting = true;
+        var scoutDirOff = CompleteIdle(); scoutDirOff.AllowScouting = false;
+        var attOn = ElderActorLaborCompiler.ValidateSyntax(scoutCatalog, scoutDirOn);
+        var attOff = ElderActorLaborCompiler.ValidateSyntax(scoutCatalog, scoutDirOff);
+        Check(attOn.Valid && attOn.AcceptedSpecialtyResidents.Sum() == 88 &&
+              attOff.Valid && attOff.AcceptedSpecialtyResidents.Sum() == 100,
+            "C2 Q4 apportionment subtracts ScoutDispatchPopulation iff AllowScouting=true");
+        Console.WriteLine("PASS: " + checks + " Elder actor-labor assertions (Registry v2 / Action Schema 13)");
 
         return checks;
     }

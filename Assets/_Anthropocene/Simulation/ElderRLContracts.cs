@@ -303,6 +303,24 @@ namespace Anthropocene.Simulation
         // remain fractional worker-time within the accepted specialty count.
         [System.Runtime.Serialization.OptionalField] public double[] LaborSpecialtyAllocation;
         [System.Runtime.Serialization.OptionalField] public double[][] LaborActivityAllocation;
+        // Contract 14 (Action Schema 13) Layer B & C controls (Q4/Q5). Absent/negative preserves legacy schemas.
+        [System.Runtime.Serialization.OptionalField] public int ImmigrationPolicy = -1, CivicFocus = -1;
+        [System.Runtime.Serialization.OptionalField] public bool SubsistencePolicySpecified, SubsistenceAutomatic;
+        [System.Runtime.Serialization.OptionalField] public double SubsistenceFishHomePercent = 70, SubsistencePastureHomePercent = 70;
+        [System.Runtime.Serialization.OptionalField] public bool SubsistenceOveruseFish, SubsistenceOverusePasture;
+        [System.Runtime.Serialization.OptionalField] public int PastureMode = -1, PastureDestinationRow = -1;
+        [System.Runtime.Serialization.OptionalField] public double PastureAwayPercent, PastureMaxPrice;
+        [System.Runtime.Serialization.OptionalField] public bool PastureAcceptPaid;
+        [System.Runtime.Serialization.OptionalField] public bool LivestockPolicySpecified, LivestockAutomatic;
+        [System.Runtime.Serialization.OptionalField] public bool LivestockBuy, LivestockSell, LivestockUseTraction;
+        [System.Runtime.Serialization.OptionalField] public string LivestockSpecies = "cattle";
+        [System.Runtime.Serialization.OptionalField] public int LivestockSpeciesIndex = 3, LivestockTargetAnimals;
+        [System.Runtime.Serialization.OptionalField] public double LivestockMaxSalePercent, LivestockMinPrice, LivestockMaxPrice, LivestockSavingsFraction;
+        [System.Runtime.Serialization.OptionalField] public int ExpeditionMode = -1, ExpeditionSiteRow = -1;
+        [System.Runtime.Serialization.OptionalField] public double ExpeditionMaxCrewPercent;
+        [System.Runtime.Serialization.OptionalField] public bool AllowScouting;
+        [System.Runtime.Serialization.OptionalField] public int WeirTargetRow = -1, IrrigationTargetRow = -1;
+        [System.Runtime.Serialization.OptionalField] public double ProtectedClothingFraction = -1;
 
         public ElderDirective Copy() => new ElderDirective
         {
@@ -319,7 +337,22 @@ namespace Anthropocene.Simulation
             TradeValue = (double[])TradeValue?.Clone(), TradeGate = (int[])TradeGate?.Clone(), TradeExportShare = TradeExportShare,
             LaborSpecialtyAllocation = (double[])LaborSpecialtyAllocation?.Clone(),
             LaborActivityAllocation = LaborActivityAllocation?.Select(row =>
-                (double[])row?.Clone()).ToArray()
+                (double[])row?.Clone()).ToArray(),
+            ImmigrationPolicy = ImmigrationPolicy, CivicFocus = CivicFocus,
+            SubsistencePolicySpecified = SubsistencePolicySpecified, SubsistenceAutomatic = SubsistenceAutomatic,
+            SubsistenceFishHomePercent = SubsistenceFishHomePercent, SubsistencePastureHomePercent = SubsistencePastureHomePercent,
+            SubsistenceOveruseFish = SubsistenceOveruseFish, SubsistenceOverusePasture = SubsistenceOverusePasture,
+            PastureMode = PastureMode, PastureDestinationRow = PastureDestinationRow,
+            PastureAwayPercent = PastureAwayPercent, PastureMaxPrice = PastureMaxPrice, PastureAcceptPaid = PastureAcceptPaid,
+            LivestockPolicySpecified = LivestockPolicySpecified, LivestockAutomatic = LivestockAutomatic,
+            LivestockBuy = LivestockBuy, LivestockSell = LivestockSell, LivestockUseTraction = LivestockUseTraction,
+            LivestockSpecies = LivestockSpecies, LivestockSpeciesIndex = LivestockSpeciesIndex,
+            LivestockTargetAnimals = LivestockTargetAnimals, LivestockMaxSalePercent = LivestockMaxSalePercent,
+            LivestockMinPrice = LivestockMinPrice, LivestockMaxPrice = LivestockMaxPrice, LivestockSavingsFraction = LivestockSavingsFraction,
+            ExpeditionMode = ExpeditionMode, ExpeditionSiteRow = ExpeditionSiteRow,
+            ExpeditionMaxCrewPercent = ExpeditionMaxCrewPercent, AllowScouting = AllowScouting,
+            WeirTargetRow = WeirTargetRow, IrrigationTargetRow = IrrigationTargetRow,
+            ProtectedClothingFraction = ProtectedClothingFraction
         };
     }
 
@@ -401,6 +434,11 @@ namespace Anthropocene.Simulation
         // Contract 10: each region row's tile, the first tile of its known path, and the row holding the intent (-1 none).
         public int[] RegionTiles = Array.Empty<int>(), RegionFirstSteps = Array.Empty<int>();
         public int IntentRow = -1;
+        // Contract 14: Layer B/C candidate metadata and Q4 deterministic scout dispatch population.
+        [System.Runtime.Serialization.OptionalField] public int[] PastureTiles = Array.Empty<int>();
+        [System.Runtime.Serialization.OptionalField] public ExpeditionSite[] ExpeditionSites = Array.Empty<ExpeditionSite>();
+        [System.Runtime.Serialization.OptionalField] public IrrigationCandidateObservation[] IrrigationCandidates = Array.Empty<IrrigationCandidateObservation>();
+        [System.Runtime.Serialization.OptionalField] public int ScoutDispatchPopulation;
         public string PermissionModel = "local-game-knowledge";
     }
 

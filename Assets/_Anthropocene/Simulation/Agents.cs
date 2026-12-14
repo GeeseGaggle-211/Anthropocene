@@ -1457,6 +1457,20 @@ namespace Anthropocene.Simulation
             return OrderRules.Validate(o, dispatch) == null ? dispatch : null;
         }
 
+        internal static int PreviewScoutDispatchPopulation(WorldState world, Camp camp)
+        {
+            if (world == null || camp == null || !ExpeditionEconomy.Enabled(world) || camp.Population <= 0)
+                return 0;
+            if (camp.ExpeditionPolicy != null && !camp.ExpeditionPolicy.AllowScouting)
+                return 0;
+            var index = new PlanningIndex(world);
+            var obs = new AgentObservationBuilder().Build(world, camp.Player, index, false, true);
+            var settlement = obs.Settlements.FirstOrDefault(s => s.Id == camp.Id);
+            if (settlement == null) return 0;
+            var order = TryBuildScoutDispatch(obs, settlement);
+            return order != null ? Math.Max(0, order.Population) : 0;
+        }
+
         private static Order DecideScoutOrder(AgentObservation o, UnitObservation hunter, int plannedCamp, DecisionTrace trace)
         {
             var source = o.Settlements.FirstOrDefault(s => s.Id == hunter.SourceCamp);

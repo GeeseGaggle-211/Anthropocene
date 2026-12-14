@@ -928,8 +928,8 @@ namespace Anthropocene.Simulation
                 directives[camp.Id] = directive;
                 if (!background.TryGetValue(camp.Player, out var orders)) background[camp.Player] = orders = new List<Order>();
                 if (directive.SchemaVersion == ElderActorLaborContract.ActionSchemaVersion)
-                    orders.RemoveAll(o => o.Entity == camp.Id &&
-                        o.Kind == OrderKind.Dispatch);
+                    orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.Dispatch &&
+                        !(directive.AllowScouting && o.HasScoutMetadata && o.ScoutObjective != ScoutObjective.None));
                 // One ordinary order per camp: a learned move replaces whatever the heuristic ordered; staying keeps a
                 // non-movement order (e.g. a hunter dispatch) and otherwise replaces a heuristic move with NoOp.
                 // NativeMovement keeps the heuristic's ordinary orders; FissionPolicy -1 keeps its policy order.
@@ -951,21 +951,27 @@ namespace Anthropocene.Simulation
                     }
                 }
                 if (directive.FissionPolicy >= 0) orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.FissionPolicy);
+                if (directive.ImmigrationPolicy >= 0) orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.ImmigrationPolicy);
+                if (directive.CivicFocus >= 0) orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.CivicFocus);
                 if (movement == ElderModel9Contract.NativeMovement) { }
                 else if (move)
                 {
-                    orders.RemoveAll(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy);
+                    orders.RemoveAll(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy && o.Kind != OrderKind.FissionPolicy && o.Kind != OrderKind.ImmigrationPolicy && o.Kind != OrderKind.CivicFocus);
                     orders.Add(new Order(OrderKind.Move, camp.Id, destination: meta.SiteTiles[movement]));
                 }
                 else if (regionStep >= 0)
                 {
-                    orders.RemoveAll(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy);
+                    orders.RemoveAll(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy && o.Kind != OrderKind.FissionPolicy && o.Kind != OrderKind.ImmigrationPolicy && o.Kind != OrderKind.CivicFocus);
                     orders.Add(new Order(OrderKind.Move, camp.Id, destination: regionStep));
                 }
-                else if (orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.Move) > 0 || !orders.Any(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy))
+                else if (orders.RemoveAll(o => o.Entity == camp.Id && o.Kind == OrderKind.Move) > 0 || !orders.Any(o => o.Entity == camp.Id && o.Kind != OrderKind.Economy && o.Kind != OrderKind.FissionPolicy && o.Kind != OrderKind.ImmigrationPolicy && o.Kind != OrderKind.CivicFocus))
                     orders.Add(new Order(OrderKind.NoOp, camp.Id));
                 if (directive.FissionPolicy >= 0 && directive.FissionPolicy != (int)camp.FissionPolicy)
                     orders.Add(new Order(OrderKind.FissionPolicy, camp.Id, target: directive.FissionPolicy));
+                if (directive.ImmigrationPolicy >= 0 && directive.ImmigrationPolicy != (int)camp.ImmigrationPolicy && CivicGovernance.Enabled(World.Config))
+                    orders.Add(new Order(OrderKind.ImmigrationPolicy, camp.Id, target: directive.ImmigrationPolicy));
+                if (directive.CivicFocus >= 0 && directive.CivicFocus != (int)camp.CivicFocus && CivicGovernance.Enabled(World.Config))
+                    orders.Add(new Order(OrderKind.CivicFocus, camp.Id, target: directive.CivicFocus));
             }
             var result = Advance(background, directives, plan.Traces, laborFeedback);
             result.DecideMs = decideMs;
@@ -1299,7 +1305,8 @@ namespace Anthropocene.Simulation
                         camp.Tile, camp.Population, World.Days,
                         World.Config.TurnDays, fishingCache);
                     var laborCatalog = ElderActorLaborCompiler.BuildCatalog(World,
-                        camp, originAccess);
+                        camp, originAccess, previous: context.PreviousLaborFeedback,
+                        scoutDispatchPopulation: meta.ScoutDispatchPopulation);
                     laborCatalogs[id] = laborCatalog;
                     v.LaborCatalog = laborCatalog.Copy();
                     if (v.LaborPrevious == null)
