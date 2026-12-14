@@ -19,10 +19,12 @@ namespace Anthropocene.Simulation
         public string Species="cattle";
         public int TargetAnimals=4,MaximumSalePercent=10;
         public double MaximumFoodPerAnimal=200,MinimumFoodPerAnimal=150;
+        [System.Runtime.Serialization.OptionalField] public double SavingsFraction;
         public LivestockPolicy Copy()=>(LivestockPolicy)MemberwiseClone();
         public bool Valid=>!string.IsNullOrEmpty(Species)&&TargetAnimals>=0&&TargetAnimals<=1000000&&MaximumSalePercent>=0&&MaximumSalePercent<=100&&
-            PasturePolicy.Finite(MaximumFoodPerAnimal)&&MaximumFoodPerAnimal>=0&&PasturePolicy.Finite(MinimumFoodPerAnimal)&&MinimumFoodPerAnimal>=0;
-        public string Stamp=>Buy+":"+Sell+":"+UseTraction+":"+Automatic+":"+Species+":"+TargetAnimals+":"+MaximumSalePercent+":"+MaximumFoodPerAnimal.ToString("R",CultureInfo.InvariantCulture)+":"+MinimumFoodPerAnimal.ToString("R",CultureInfo.InvariantCulture);
+            PasturePolicy.Finite(MaximumFoodPerAnimal)&&MaximumFoodPerAnimal>=0&&PasturePolicy.Finite(MinimumFoodPerAnimal)&&MinimumFoodPerAnimal>=0&&
+            PasturePolicy.Finite(SavingsFraction)&&SavingsFraction>=0&&SavingsFraction<=1;
+        public string Stamp=>Buy+":"+Sell+":"+UseTraction+":"+Automatic+":"+Species+":"+TargetAnimals+":"+MaximumSalePercent+":"+MaximumFoodPerAnimal.ToString("R",CultureInfo.InvariantCulture)+":"+MinimumFoodPerAnimal.ToString("R",CultureInfo.InvariantCulture)+(SavingsFraction>0?":"+SavingsFraction.ToString("R",CultureInfo.InvariantCulture):"");
     }
     [Serializable] public sealed class LivestockReceipt
     {
@@ -79,6 +81,16 @@ namespace Anthropocene.Simulation
                         }
                     }
                     if(draft!=null){plan.Drafts[c.Id]=draft;plan.Send(c.Id,TradeGood.Food,new[]{draft.Feed,0.0,0.0},0);foreach(var x in draft.WaterSources)waterReserved[x.Key]=(waterReserved.TryGetValue(x.Key,out double a)?a:0)+x.Value;}
+                }
+            }
+            foreach(var saver in w.Camps.Where(Eligible).OrderBy(c=>c.Id))
+            {
+                var p=Policy(saver);
+                if(!p.Automatic&&p.SavingsFraction>0)
+                {
+                    var view=saver.WithPrivateInventory();Trade.ApplyToPlanningCamp(view,plan);
+                    double reserve=p.SavingsFraction*Math.Max(0,view.PlantFood);
+                    if(reserve>1e-9)plan.LivestockSavings[saver.Id]=Math.Max(plan.LivestockSavings.TryGetValue(saver.Id,out double prior)?prior:0,reserve);
                 }
             }
             if(!w.Config.TradeEnabled||!w.Config.TradeFoodEnabled)return plan;
@@ -230,7 +242,9 @@ namespace Anthropocene.Simulation
             var ownedGroups=w.Herds.Where(h=>h.DomesticCamp>=0).GroupBy(h=>h.DomesticCamp).ToDictionary(g=>g.Key,g=>g.ToArray());
             record.Livestock=new List<LivestockReceipt>();record.Traction=new List<TractionReceipt>();
             foreach(var saving in settlement.Plan.LivestockSavings)
-                if(abandoning?.Contains(saving.Key)!=true&&camps.TryGetValue(saving.Key,out var c)&&Eligible(c)&&Policy(c).Automatic&&AgriculturalTechnology.Plough(w,c)&&AgriculturalTechnology.OperatingFarmers(c)>0)c.LivestockSavingsTarget=saving.Value;
+                if(abandoning?.Contains(saving.Key)!=true&&camps.TryGetValue(saving.Key,out var c)&&Eligible(c)&&
+                    (Policy(c).Automatic&&AgriculturalTechnology.Plough(w,c)&&AgriculturalTechnology.OperatingFarmers(c)>0||
+                     !Policy(c).Automatic&&Policy(c).SavingsFraction>0))c.LivestockSavingsTarget=saving.Value;
             foreach(var quoted in settlement.Plan.Drafts.Values.OrderBy(p=>p.Camp))
             {
                 if(abandoning?.Contains(quoted.Camp)==true||!camps.TryGetValue(quoted.Camp,out var c)||c.Tile!=quoted.Home||!Eligible(c)||!Policy(c).UseTraction||!AgriculturalTechnology.Plough(w,c))continue;
@@ -255,7 +269,7 @@ namespace Anthropocene.Simulation
                 c.PlantFood-=a.Payment[0];c.AnimalFood-=a.Payment[1];c.AquaticFood-=a.Payment[2];settlement.LivestockEscrow[i]=(double[])a.Payment.Clone();r.Status="Funded";
             }
         }
-        internal static void Close(WorldState w,TradeSettlement settlement,TurnRecord record)
+        internal static void Close(WorldState w,TradeSettlement settlement,TurnRecord record,ResolutionMetrics metrics=null)
         {
             if(settlement==null||!Enabled(w))return;var camps=w.Camps.ToDictionary(c=>c.Id);var herds=w.Herds.ToDictionary(h=>h.Id);var reports=record.Demographics.ToDictionary(d=>d.Camp);var emptied=new HashSet<int>();
             foreach(int i in settlement.LivestockEscrow.Keys.OrderBy(i=>i).ToArray())
@@ -271,6 +285,9 @@ namespace Anthropocene.Simulation
                             GrowthRemainder=h.GrowthRemainder*fraction,DeathRemainder=h.DeathRemainder*fraction,DeficitTurns=h.DeficitTurns,DeficitSeverity=h.DeficitSeverity,
                             LastNutrition=h.LastNutrition,LastFoodNutrition=h.LastFoodNutrition,LastWaterNutrition=h.LastWaterNutrition,ManagementFulfillment=h.ManagementFulfillment,NutritionInitialized=h.NutritionInitialized};
                         h.Animals-=delivered;if(h.Animals==0)emptied.Add(h.Id);h.GrowthRemainder*=1-fraction;h.DeathRemainder*=1-fraction;w.Herds.Add(moved);r.DeliveredHerd=moved.Id;
+                        if(metrics?.EconomicCapture==true)metrics.EconomicTransfers.Add(new Dictionary<string,object>(StringComparer.Ordinal)
+                        {["kind"]="fission-herd",["phase"]="after-final-trade",["sourceCamp"]=seller.Id,["destinationCamp"]=buyer.Id,
+                            ["parentHerdId"]=h.Id,["childHerdId"]=moved.Id,["animals"]=delivered});
                         double ratio=(double)delivered/a.Animals;seller.PlantFood+=escrow[0]*ratio;seller.AnimalFood+=escrow[1]*ratio;seller.AquaticFood+=escrow[2]*ratio;
                         if(reports.TryGetValue(seller.Id,out var sellerReport)){sellerReport.TradeFood+=delivered*a.Price;sellerReport.FinalReserves+=delivered*a.Price;}
                         ContactKnowledge.RecordTrade(w,buyer.People,seller);ContactKnowledge.RecordTrade(w,seller.People,buyer);

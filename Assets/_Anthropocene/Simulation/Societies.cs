@@ -73,6 +73,7 @@ namespace Anthropocene.Simulation
             return copy;
         }
         public double NeolithicPractice(Domain domain) => NeolithicExperience == null ? 0 : NeolithicExperience[(int)domain];
+        public double KnowledgeExposure(Domain domain) => 0;
         public bool HasTech(string tech) => NeolithicTechnologies != null && NeolithicTechnologies.Contains(tech);
         public bool HasCivicPrecedent(string precedent) => CivicPrecedents != null && CivicPrecedents.Contains(precedent);
     }
@@ -124,7 +125,7 @@ namespace Anthropocene.Simulation
 
     public static class OpeningTransitions
     {
-        public static void Apply(WorldState w, Camp camp, Technology technology)
+        public static void Apply(WorldState w, Camp camp, Technology technology, ResolutionMetrics metrics = null)
         {
             var society = camp.People;
             if (society.OpeningTransitionProcessed) return;
@@ -138,7 +139,21 @@ namespace Anthropocene.Simulation
             if (!w.Config.OpeningCompatibilityEffects) return;
             // Temporary visible opening reward, not a domestication or cultivation simulation.
             if (technology == Technology.AnimalHusbandry)
-                w.Herds.Add(new Herd { Id = w.NextId++, Tile = camp.Tile, DomesticCamp = camp.Id, OwnerSociety = society.Id, OpeningCompatibility = true, Species = species, Animals = w.Config.InitialDomesticAnimals });
+            {
+                var granted = new Herd { Id = w.NextId++, Tile = camp.Tile, DomesticCamp = camp.Id, OwnerSociety = society.Id, OpeningCompatibility = true, Species = species, Animals = w.Config.InitialDomesticAnimals };
+                w.Herds.Add(granted);
+                if (metrics?.EconomicCapture == true)
+                    metrics.EconomicTransfers.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        ["kind"] = "herd-compatibility-grant",
+                        ["phase"] = "after-demography",
+                        ["sourceCamp"] = -1,
+                        ["destinationCamp"] = camp.Id,
+                        ["herdId"] = granted.Id,
+                        ["species"] = species,
+                        ["animals"] = granted.Animals
+                    });
+            }
             else
             {
                 // Resident Fishing develops sparse fishery capital through work;
@@ -342,6 +357,7 @@ namespace Anthropocene.Simulation
             int i = (int)domain;
             if (i < 0 || i >= 3) return;
             var technology = (Technology)(i + 1);
+            if (world.Config.TrainingWithheld(technology)) return;
             if (society.Technologies[(int)technology] || society.Technology == technology ||
                 EffectiveProgress(society, domain, world.Config) < world.Config.SecondaryTechnologyThreshold) return;
             world.PendingTechnologyUnlocks ??= new Dictionary<int, int>();
@@ -375,6 +391,7 @@ namespace Anthropocene.Simulation
                 {
                     if ((entry.Value & 1 << i) == 0) continue;
                     var technology = (Technology)(i + 1);
+                    if (world.Config.TrainingWithheld(technology)) continue;
                     if (society.Technologies[(int)technology] || society.Technology == technology || EffectiveProgress(society, (Domain)i, world.Config) < world.Config.SecondaryTechnologyThreshold) continue;
                     Acquire(world, society, technology, record, (Domain)i + " practice");
                 }

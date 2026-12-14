@@ -51,6 +51,8 @@ namespace Anthropocene.Simulation
         private TradeSettlement trade;
         private IReadOnlyDictionary<int, double> resolvedFisheryOperations =
             new Dictionary<int, double>();
+        private IReadOnlyDictionary<int, ElderCompiledDecision> activeElderDecisions =
+            new Dictionary<int, ElderCompiledDecision>();
         private readonly PhaseExecution execution;
         public ResolutionMetrics LastMetrics { get; private set; } = new ResolutionMetrics();
         public TurnResolver(PhaseExecution execution = null) { this.execution = execution ?? new PhaseExecution(); }
@@ -68,6 +70,8 @@ namespace Anthropocene.Simulation
             SmoothCalendar.RequireCurrentBoundary(w);
             using var profile = PhaseProfile.Scope("Resolve");
             var resolutionTimer = System.Diagnostics.Stopwatch.StartNew(); LastMetrics = new ResolutionMetrics(); trade = null;
+            LastMetrics.EconomicCapture = w.EconomicDiagnosticCapture;
+            activeElderDecisions = prepared.ElderDecisions ?? new Dictionary<int, ElderCompiledDecision>();
             resolvedFisheryOperations = new Dictionary<int, double>();
             Ownership.Bind(w);
             if (w.Camps.All(c => w.LinkedPopulation(c) <= 0)) throw new InvalidOperationException("All tribes have perished.");
@@ -171,6 +175,9 @@ namespace Anthropocene.Simulation
                     camp.DeathRemainder -= hunter.DeathRemainder;
                 }
                 camp.Population -= order.Population;
+                if (LastMetrics.EconomicCapture) LastMetrics.EconomicTransfers.Add(new Dictionary<string, object>
+                { ["kind"] = "dispatch", ["phase"] = "before-demography", ["sourceCamp"] = camp.Id, ["destinationCamp"] = camp.Id,
+                    ["hunterId"] = hunter.Id, ["people"] = order.Population });
                 w.Hunters.Add(hunter); record.Log("Tribe " + camp.Player + " dispatched " + hunter.Population + " hunters [" + hunter.Id + "].");
             }
             if (ExpeditionEconomy.Enabled(w))
@@ -186,14 +193,19 @@ namespace Anthropocene.Simulation
             {
                 Supply.ProvisionDepartures(w, locked, record, prepared.Placement);
                 Move(w, locked, establishedHunters, herdMoves, prepared.Placement, prepared.AbandoningVillages,
-                    planning, record);
+                    planning, record, LastMetrics);
                 Supply.DepositReturns(w, record);
             }
             var touched = new Dictionary<int, TileChange>();
             Action<int> touch = id => { if (!touched.ContainsKey(id)) touched[id] = new TileChange { Tile = id, BeforeFood = w.Tiles[id].Food, BeforePotentialFood = w.Tiles[id].PotentialFood, BeforeFreshwater = w.Tiles[id].Freshwater, BeforeLandCondition = w.Tiles[id].LandCondition, BeforeAquaticCondition = w.Tiles[id].AquaticCondition }; };
+            LastMetrics.CaptureBoundary("beforeDemography", w);
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
-            Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
+            LastMetrics.CaptureBoundary("afterEconomy", w);
+            Trade.Finish(w, trade, record);
+            if (LastMetrics.EconomicCapture) LastMetrics.EconomicTradeLifecycle = Trade.DiagnosticRows(trade);
+            LastMetrics.CaptureBoundary("afterFinalTrade", w);
+            PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record,LastMetrics);
             ExpeditionEconomy.CanonicalizeReports(record);
             foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;c.ExpeditionRuntime=null;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Reintegrate).OrderBy(o => o.Entity))
@@ -218,20 +230,37 @@ namespace Anthropocene.Simulation
                     camp.GrowthRemainder += hunter.GrowthRemainder;
                     camp.DeathRemainder += hunter.DeathRemainder;
                 }
+                if (LastMetrics.EconomicCapture) LastMetrics.EconomicTransfers.Add(new Dictionary<string, object>
+                { ["kind"] = "reintegration", ["phase"] = "after-demography", ["sourceCamp"] = camp.Id, ["destinationCamp"] = camp.Id,
+                    ["hunterId"] = hunter.Id, ["people"] = hunter.Population, ["carriedFood"] = hunter.CarriedFood });
                 camp.Population += hunter.Population; w.Hunters.Remove(hunter); record.Log("Hunters " + hunter.Id + " rejoined their camp.");
             }
+            LastMetrics.CaptureBoundary("afterReintegration", w);
             w.Hunters.RemoveAll(h => h.Population <= 0);
             Ownership.Bind(w);
-            foreach (var camp in w.Camps.OrderBy(c => c.Id)) BreakthroughBound(w, camp, record);
-            using (PhaseProfile.Scope("Technology")) TechnologyDiscovery.Resolve(w, record);
+            foreach (var camp in w.Camps.OrderBy(c => c.Id)) BreakthroughBound(w, camp, record, LastMetrics);
+            using (PhaseProfile.Scope("Technology"))
+            {
+                TechnologyDiscovery.Resolve(w, record);
+                SecondTierTechnology.Resolve(w, record);
+            }
             AgriculturalTechnology.Close(w, record);
             SubsistenceTechnology.Close(w, record);
             KilnEconomy.Close(w, record); WeirEconomy.Close(w, record);
+            FoodPreservation.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
-            using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
+            using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record, LastMetrics);
             if (ExpeditionEconomy.Enabled(w))
                 using (PhaseProfile.Scope("Prospecting"))
                     ExpeditionEconomy.ResolveProspecting(w, locked, hunterTilesBeforeMove, record);
+            // Reconcile compiled Elder targets against authoritative post-economy state before immigration/fission.
+            foreach (var decision in prepared.ElderDecisions
+                .OrderBy(pair => pair.Key).Select(pair => pair.Value))
+            {
+                ElderDecisionRealization.Reconcile(w, decision);
+                ElderInstitutionMemorySystem.RecordDecision(w, decision, horizon.StartDays);
+            }
+            activeElderDecisions = new Dictionary<int, ElderCompiledDecision>();
             // Close phase, after demography and progression: freeze the post-demography snapshot, then fission (Docs/Fission.md).
             // Immigration between known settlements precedes fission (QoLFissionTradeDesign 4, 9); its sources and arrivals sit out fission this turn.
             // The commit is after economy/demography, so its population boundary first enters economy/demography next turn.
@@ -259,6 +288,7 @@ namespace Anthropocene.Simulation
             WelfareDiagnostics.Capture(w, record);
             foreach (var change in touched.Values.OrderBy(t => t.Tile))
             { change.AfterFood = w.Tiles[change.Tile].Food; change.AfterPotentialFood = w.Tiles[change.Tile].PotentialFood; change.AfterFreshwater = w.Tiles[change.Tile].Freshwater; change.AfterLandCondition = w.Tiles[change.Tile].LandCondition; change.AfterAquaticCondition = w.Tiles[change.Tile].AquaticCondition; record.Changes.Add(change); }
+            ClearTurnLocalState(w, touched.Keys);
             // Untouched tiles follow the recorded configuration/clock regeneration rule; replay does not need world-sized snapshots each turn.
             using (PhaseProfile.Scope("Invariants")) Invariants(w, peopleBefore + record.Growth - record.Deaths, touched.Keys.Select(id => w.Tiles[id]));
             // Per-claim pressure and numerical balances are transient phase diagnostics.
@@ -279,7 +309,10 @@ namespace Anthropocene.Simulation
                 if (ExpeditionEconomy.Enabled(w)) ExpeditionEconomy.PruneSurveyMemory(w);
             }
             LastMetrics.KnowledgeMilliseconds = phaseTimer.Elapsed.TotalMilliseconds;
-            w.History.Add(record); w.Turn++;
+            w.History.Add(record);
+            foreach (var camp in w.Camps.Where(camp => camp.ElderMemory != null).OrderBy(camp => camp.Id))
+                ElderInstitutionMemorySystem.ObserveBoundary(w, camp, record);
+            w.Turn++;
             var diagnostics = w.Diagnostics;
             if (diagnostics != null && diagnostics.Turn == prepared.Turn)
             {
@@ -306,6 +339,75 @@ namespace Anthropocene.Simulation
             }
             SmoothCalendar.CommitNextBoundary(w);
             LastMetrics.TotalMilliseconds = resolutionTimer.Elapsed.TotalMilliseconds; return record;
+        }
+
+        // Explicitly resets allowlisted turn-local [NonSerialized] runtime fields at the TurnResolver Close
+        // boundary so live worlds match SaveCodec.Load(SaveCodec.Save(world)) bit-for-bit without reflection hacks.
+        // Structural references and persistent caches (Camp.people, WorldState.map, terrainMetrics,
+        // MaterialIndex, HousingIndex, PendingTechnologyUnlocks, Diagnostics) are explicitly EXCLUDED.
+        public static void ClearTurnLocalState(WorldState world, IEnumerable<int> tileScope = null)
+        {
+            if (world == null) return;
+            if (world.Camps != null)
+            {
+                for (int i = 0; i < world.Camps.Count; i++)
+                {
+                    var camp = world.Camps[i];
+                    if (camp == null) continue;
+                    camp.KilnServiceUsed = 0;
+                    camp.ResolvedClothConsumed = 0;
+                    camp.ResolvedAnimalFabricConsumed = 0;
+                    camp.DemographicDeficitMergeWeight = 0;
+                    camp.PendingDispatchConsumers = 0;
+                    camp.DraftRuntime = null;
+                    camp.LivestockSavingsTarget = 0;
+                    camp.PastureRuntime = null;
+                    camp.ExpeditionRuntime = null;
+                    camp.SanitationWaterDelivered = 0;
+                    camp.ActiveSanitationCapital = 0;
+                    camp.UseActiveSanitationCapital = false;
+                    camp.TradeExports = null;
+                    camp.TradeOwed = null;
+                    camp.TradeImports = null;
+                    camp.GoodsStorage = null;
+                    camp.EconomicLabor?.ClearTurnLocalState();
+                }
+            }
+            if (world.Hunters != null)
+            {
+                for (int i = 0; i < world.Hunters.Count; i++)
+                {
+                    var hunter = world.Hunters[i];
+                    if (hunter != null) hunter.DemographicDeficitMergeWeight = 0;
+                }
+            }
+            if (world.Tiles != null)
+            {
+                if (tileScope != null)
+                {
+                    foreach (int id in tileScope)
+                        if (id >= 0 && id < world.Tiles.Length && world.Tiles[id].CultivationOperatingFraction != 0)
+                            world.Tiles[id].CultivationOperatingFraction = 0;
+                    if (world.Camps != null && world.Config != null)
+                    {
+                        var map = world.Map;
+                        for (int i = 0; i < world.Camps.Count; i++)
+                        {
+                            var camp = world.Camps[i];
+                            if (camp == null || camp.Tile < 0 || camp.Tile >= world.Tiles.Length) continue;
+                            foreach (int id in map.Radius(camp.Tile, 1))
+                                if (world.Tiles[id].CultivationOperatingFraction != 0)
+                                    world.Tiles[id].CultivationOperatingFraction = 0;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < world.Tiles.Length; i++)
+                        if (world.Tiles[i] != null && world.Tiles[i].CultivationOperatingFraction != 0)
+                            world.Tiles[i].CultivationOperatingFraction = 0;
+                }
+            }
         }
 
         public static int HerdDestination(WorldState w, Herd herd, PlanningIndex index = null, FieldDomestication fields = null)
@@ -432,7 +534,7 @@ namespace Anthropocene.Simulation
         }
 
         private static void Move(WorldState w, List<Order> orders, HashSet<int> establishedHunters, Dictionary<int, int> herds, CampPlacement placement,
-            IReadOnlyCollection<int> abandoningVillages, PlanningIndex planning, TurnRecord record)
+            IReadOnlyCollection<int> abandoningVillages, PlanningIndex planning, TurnRecord record, ResolutionMetrics metrics = null)
         {
             foreach (int id in placement.Blocked.OrderBy(id => id))
                 record.Log("Camp " + id + " movement blocked by another camp.");
@@ -456,6 +558,11 @@ namespace Anthropocene.Simulation
                         foreach (int id in w.Map.Radius(camp.Tile, 1))
                             if (w.Tiles[id].CultivationOperator == camp.Id)
                             {
+                                if (metrics?.EconomicCapture == true)
+                                    metrics.EconomicTransfers.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+                                    { ["kind"] = "field-abandonment", ["phase"] = "movement-before-economy",
+                                        ["sourceCamp"] = camp.Id, ["destinationCamp"] = camp.Id,
+                                        ["fieldId"] = id, ["capital"] = Math.Max(0, w.Tiles[id].CultivationCapital) });
                                 w.Tiles[id].CultivationOperator = -1;
                                 w.Tiles[id].CultivationOperatingFraction = 0;
                             }
@@ -463,6 +570,15 @@ namespace Anthropocene.Simulation
                         camp.IsVillage = false;
                         camp.VillageTurns = 0;
                         record.Log("Village " + camp.Id + " abandoned its fields and became a camp.");
+                    }
+                    else if (metrics?.EconomicCapture == true)
+                    {
+                        foreach (int id in w.Map.Radius(camp.Tile, 1))
+                            if (w.Tiles[id].CultivationOperator == camp.Id && w.Map.Distance(target, id) > 1)
+                                metrics.EconomicTransfers.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+                                { ["kind"] = "field-abandonment", ["phase"] = "movement-before-economy",
+                                    ["sourceCamp"] = camp.Id, ["destinationCamp"] = camp.Id,
+                                    ["fieldId"] = id, ["capital"] = Math.Max(0, w.Tiles[id].CultivationCapital) });
                     }
                     // Fishery capital remains at its physical site, but an
                     // accepted move immediately releases the departing owner.
@@ -480,6 +596,7 @@ namespace Anthropocene.Simulation
                     // Settled expectations survive abandonment, so fixed
                     // housing left behind hurts QoL under the same formula.
                     if (!abandoning) camp.StationaryYears = 0;
+                    camp.SiteYears = 0;
                     record.Log("Camp " + camp.Id + " moved from " + camp.Tile + " to " + target + ".");
                 }
                 else camp.StationaryTurns++;
@@ -596,13 +713,15 @@ namespace Anthropocene.Simulation
         }
         public static void Breakthrough(WorldState w, Camp camp, TurnRecord record)
         { Ownership.Bind(w); BreakthroughBound(w, camp, record); }
-        private static void BreakthroughBound(WorldState w, Camp camp, TurnRecord record)
+        private static void BreakthroughBound(WorldState w, Camp camp, TurnRecord record, ResolutionMetrics metrics = null)
         {
             if (w.LinkedPopulation(camp) <= 0) return;
             var progression = camp.People.Progression;
             if (progression.Era != Era.Paleolithic) return;
             double elapsed = w.Days - progression.EraStartDays;
-            int best = Enumerable.Range(0, 3).OrderByDescending(i => camp.Experience[i]).ThenBy(i => i).First();
+            var allowed = Enumerable.Range(0, 3).Where(i => !w.Config.TrainingWithheld((Technology)(i + 1))).ToArray();
+            if (allowed.Length == 0) allowed = new[] { 0, 1, 2 };
+            int best = allowed.OrderByDescending(i => camp.Experience[i]).ThenBy(i => i).First();
             double total = camp.Experience.Sum();
             if (camp.Technology == Technology.None)
             {
@@ -619,7 +738,7 @@ namespace Anthropocene.Simulation
                     // Keep accumulated experience intact; carryover is stored as progress separately at transition display/save.
                 }
                 progression.Era = Era.Neolithic; progression.CompletionDays = w.Days; progression.CompletionTurn = w.Turn; progression.CompletionRule = threshold ? "Mastery" : majority ? "Maturity" : "Forced";
-                OpeningTransitions.Apply(w, camp, camp.Technology);
+                OpeningTransitions.Apply(w, camp, camp.Technology, metrics);
                 if (!economyBefore && EconomicTransition.Enabled(w, camp.People))
                     EconomicTransition.Begin(w, camp.People);
                 TechnologyDiscovery.QueueEligible(w, camp.People);

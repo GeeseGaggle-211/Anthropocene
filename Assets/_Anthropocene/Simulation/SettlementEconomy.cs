@@ -43,14 +43,17 @@ namespace Anthropocene.Simulation
         }
 
         public static HerdConsumptionProfile Owned(WorldState world, Camp camp)
+            => FromHerds(world, world.Herds.Where(h => h.DomesticCamp == camp.Id).OrderBy(h => h.Id), camp);
+
+        public static HerdConsumptionProfile FromHerds(WorldState world, IEnumerable<Herd> ownedInIdOrder, Camp camp = null)
         {
             double animals = 0, food = 0, water = 0;
-            foreach (var herd in world.Herds.Where(h => h.DomesticCamp == camp.Id && h.Animals > 0)
-                .OrderBy(h => h.Id))
+            foreach (var herd in ownedInIdOrder.Where(h => h.Animals > 0))
             {
                 var species = world.Config.GetSpecies(herd.Species);
                 animals += herd.Animals;
-                food += herd.Animals * Math.Max(0, species.FoodConsumption) * SubsistenceTechnology.ForageMultiplier(world, camp, herd.Species);
+                double forageMult = camp != null ? SubsistenceTechnology.ForageMultiplier(world, camp, herd.Species) : 1;
+                food += herd.Animals * Math.Max(0, species.FoodConsumption) * forageMult;
                 water += herd.Animals * Math.Max(0, species.FreshwaterConsumption);
             }
             return animals > 0
@@ -330,7 +333,8 @@ namespace Anthropocene.Simulation
 
         internal static RetainedSettlementPortfolio Select(WorldState world,
             Camp camp, CampProductionDemand demand, EconomicIntent settings,
-            SettlementSiteEvaluation site)
+            SettlementSiteEvaluation site, ElderDirective directive = null,
+            List<ElderIntervention> interventions = null)
         {
             var cfg = world.Config;
             double years = cfg.TurnDays / cfg.DaysPerYear;
@@ -441,6 +445,12 @@ namespace Anthropocene.Simulation
                     (int)Math.Floor(toolKink + Epsilon)));
                 farmerBreaks.Add(beforeKink);
                 farmerBreaks.Add(Math.Min(maximumFarmers, beforeKink + 1));
+                if (directive != null)
+                {
+                    double requestedWorkers = WorkersFor(ElderRLContract.Unit(directive.RetainedFieldOperation));
+                    farmerBreaks.Add(Math.Min(maximumFarmers, Math.Max(0, (int)Math.Floor(requestedWorkers + Epsilon))));
+                    farmerBreaks.Add(Math.Min(maximumFarmers, Math.Max(0, (int)Math.Ceiling(requestedWorkers - Epsilon))));
+                }
             }
 
             var herderBreaks = new SortedSet<int> { 0, residents };
@@ -680,6 +690,22 @@ namespace Anthropocene.Simulation
                     Math.Abs(option.Target - herdOptions.Last().Target) <= Epsilon) continue;
                 herdOptions.Add(option);
             }
+            if (directive != null && profile.Exists)
+            {
+                int requestedTarget = (int)Math.Round(Math.Min(
+                    site.Herd.AbsoluteCapacity, profile.Animals *
+                    ElderRLContract.Unit(directive.RetainedHerdFraction)),
+                    MidpointRounding.AwayFromZero);
+                requestedTarget = Math.Min(requestedTarget,
+                    (int)Math.Floor(HerdingTooling.AnimalsManagedBy(world,
+                        camp, years, residents) + Epsilon));
+                var exact = BuildHerdOption(requestedTarget);
+                if (!herdOptions.Any(h => h.Herders == exact.Herders && Math.Abs(h.Target - exact.Target) <= Epsilon))
+                {
+                    herdOptions.Add(exact);
+                    herdOptions = herdOptions.OrderBy(h => h.Target).ThenBy(h => h.Herders).ToList();
+                }
+            }
             if (herdOptions.Count == 0) herdOptions.Add(new HerdOption());
 
             int retainedField = 0;
@@ -767,41 +793,78 @@ namespace Anthropocene.Simulation
                 return candidate.Herd.Target > incumbent.Herd.Target + Epsilon;
             }
 
-            // Merge the two prefix chains by their next finite-horizon marginal
-            // return.  This visits F + H states, not F x H combinations.
-            int fi = 0, hi = 0;
-            result.AlternativesEvaluated = 1;
-            while (fi + 1 < fields.Count || hi + 1 < herdOptions.Count)
+            if (directive == null)
             {
-                double fieldMarginal = fi + 1 < fields.Count
-                    ? (fields[fi + 1].MergeValue - fields[fi].MergeValue) /
-                        Math.Max(Epsilon, fields[fi + 1].Farmers -
-                            fields[fi].Farmers) : double.NegativeInfinity;
-                double herdMarginal = hi + 1 < herdOptions.Count
-                    ? (herdOptions[hi + 1].MergeValue -
-                        herdOptions[hi].MergeValue) /
-                        Math.Max(Epsilon, herdOptions[hi + 1].Herders -
-                            herdOptions[hi].Herders) : double.NegativeInfinity;
-                if (fieldMarginal >= herdMarginal) fi++; else hi++;
-                var candidate = Evaluate(fields[fi], herdOptions[hi]);
-                result.AlternativesEvaluated++;
-                if (Better(candidate, best)) best = candidate;
-            }
-
-            // Existing field capital whose own finite continuation is
-            // non-negative is a retained-capital portfolio, not a fresh
-            // Agriculture commitment.  Give that physical portfolio a bounded
-            // one-dimensional herd scan; distress can still beat it through the
-            // hard Survival comparison.  This is independent of technology
-            // order and does not form a field x herd search.
-            if (retainedField > 0)
-            {
-                foreach (var herd in herdOptions)
+                // Merge the two prefix chains by their next finite-horizon marginal
+                // return.  This visits F + H states, not F x H combinations.
+                int fi = 0, hi = 0;
+                result.AlternativesEvaluated = 1;
+                while (fi + 1 < fields.Count || hi + 1 < herdOptions.Count)
                 {
-                    var candidate = Evaluate(fields[retainedField], herd);
+                    double fieldMarginal = fi + 1 < fields.Count
+                        ? (fields[fi + 1].MergeValue - fields[fi].MergeValue) /
+                            Math.Max(Epsilon, fields[fi + 1].Farmers -
+                                fields[fi].Farmers) : double.NegativeInfinity;
+                    double herdMarginal = hi + 1 < herdOptions.Count
+                        ? (herdOptions[hi + 1].MergeValue -
+                            herdOptions[hi].MergeValue) /
+                            Math.Max(Epsilon, herdOptions[hi + 1].Herders -
+                                herdOptions[hi].Herders) : double.NegativeInfinity;
+                    if (fieldMarginal >= herdMarginal) fi++; else hi++;
+                    var candidate = Evaluate(fields[fi], herdOptions[hi]);
                     result.AlternativesEvaluated++;
                     if (Better(candidate, best)) best = candidate;
                 }
+
+                // Existing field capital whose own finite continuation is
+                // non-negative is a retained-capital portfolio, not a fresh
+                // Agriculture commitment.  Give that physical portfolio a bounded
+                // one-dimensional herd scan; distress can still beat it through the
+                // hard Survival comparison.  This is independent of technology
+                // order and does not form a field x herd search.
+                if (retainedField > 0)
+                {
+                    foreach (var herd in herdOptions)
+                    {
+                        var candidate = Evaluate(fields[retainedField], herd);
+                        result.AlternativesEvaluated++;
+                        if (Better(candidate, best)) best = candidate;
+                    }
+                }
+            }
+            else
+            {
+                double requestedField = ElderRLContract.Unit(directive.RetainedFieldOperation);
+                double requestedAnimals = profile.Animals * ElderRLContract.Unit(directive.RetainedHerdFraction);
+                int fieldIndex = Enumerable.Range(0, fields.Count)
+                    .OrderBy(index => Math.Abs(fields[index].Operation - requestedField))
+                    .ThenBy(index => fields[index].Operation > requestedField ? 1 : 0).First();
+                int herdIndex = Enumerable.Range(0, herdOptions.Count)
+                    .Where(index => fields[fieldIndex].Farmers + herdOptions[index].Herders <= residents)
+                    .OrderBy(index => Math.Abs(herdOptions[index].Target - requestedAnimals))
+                    .ThenBy(index => herdOptions[index].Target > requestedAnimals ? 1 : 0)
+                    .DefaultIfEmpty(0).First();
+                best = Evaluate(fields[fieldIndex], herdOptions[herdIndex]);
+                result.AlternativesEvaluated = 1;
+                double acceptedHerd = profile.Animals > Epsilon ? best.Herd.Target / profile.Animals : 0;
+                if (Math.Abs(best.Field.Operation - requestedField) > Epsilon)
+                    interventions?.Add(new ElderIntervention
+                    {
+                        Kind = ElderInterventionKind.PhysicalConstraint,
+                        Control = "retained-field-operation",
+                        Reason = "nearest feasible field-operation option",
+                        Requested = requestedField,
+                        Accepted = best.Field.Operation
+                    });
+                if (Math.Abs(acceptedHerd - ElderRLContract.Unit(directive.RetainedHerdFraction)) > Epsilon)
+                    interventions?.Add(new ElderIntervention
+                    {
+                        Kind = ElderInterventionKind.PhysicalConstraint,
+                        Control = "retained-herd-fraction",
+                        Reason = "whole-animal, ecology and shared-labor limit",
+                        Requested = ElderRLContract.Unit(directive.RetainedHerdFraction),
+                        Accepted = acceptedHerd
+                    });
             }
 
             // H_sustainable is still the zero-displacement ceiling under the
@@ -852,7 +915,7 @@ namespace Anthropocene.Simulation
             // Survival never replaces the joint optimum.  This happens before
             // compilation, so food, labor, slaughter and target all describe
             // the same evaluated field/herd pair.
-            if (profile.Exists && sustainable > Epsilon)
+            if (directive == null && profile.Exists && sustainable > Epsilon)
             {
                 double retainedTarget = Math.Min(profile.Animals, sustainable);
                 var retainedHerd = herdOptions
@@ -878,8 +941,18 @@ namespace Anthropocene.Simulation
                     var seed = BuildHerdOption(seedTarget);
                     if (best.Field.Farmers + seed.Herders <= residents)
                     {
+                        double before = profile.Animals > Epsilon ? best.Herd.Target / profile.Animals : 0;
                         best = Evaluate(best.Field, seed);
                         result.AlternativesEvaluated++;
+                        if (directive != null)
+                            interventions?.Add(new ElderIntervention
+                            {
+                                Kind = ElderInterventionKind.LegalConstraint,
+                                Control = "retained-herd-fraction",
+                                Reason = "seed herd: MinimumHerdHerders keeps one herder's worth of animals",
+                                Requested = before,
+                                Accepted = profile.Animals > Epsilon ? best.Herd.Target / profile.Animals : 0
+                            });
                     }
                 }
             }
@@ -897,7 +970,20 @@ namespace Anthropocene.Simulation
                     {
                         var kept = Evaluate(best.Field, keep);
                         result.AlternativesEvaluated++;
-                        if (kept.Unmet <= best.Unmet + Epsilon) best = kept;
+                        if (kept.Unmet <= best.Unmet + Epsilon)
+                        {
+                            double before = profile.Animals > Epsilon ? best.Herd.Target / profile.Animals : 0;
+                            best = kept;
+                            if (directive != null)
+                                interventions?.Add(new ElderIntervention
+                                {
+                                    Kind = ElderInterventionKind.LegalConstraint,
+                                    Control = "retained-herd-fraction",
+                                    Reason = "herd transition limit: at most HerdCullLimitPerTurn of the herd is culled in one turn",
+                                    Requested = before,
+                                    Accepted = profile.Animals > Epsilon ? best.Herd.Target / profile.Animals : 0
+                                });
+                        }
                     }
                 }
             }

@@ -24,7 +24,13 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double PrimitiveAgricultureSupportedIntensity = .40, StoneFarmToolsSupportedIntensity = .45;
         // One preserves the historical quadratic worker cost. Values above one
         // multiply marginal build and maintenance effort per additional .1 q.
+        [System.Runtime.Serialization.OptionalField] public double ElderRawMaterialUnitsPerResident = .05;
+        [System.Runtime.Serialization.OptionalField] public double ElderRawMaterialMinimumUnits = 1;
+        [System.Runtime.Serialization.OptionalField] public double ElderRawMaterialMaximumUnits = 8;
         [System.Runtime.Serialization.OptionalField] public double CultivationMarginalEffortMultiplierPerTenth = 16;
+        [System.Runtime.Serialization.OptionalField] public bool ExperimentalCultivationEffortKneeOverride, ExperimentalFishingEffortKneeOverride;
+        [System.Runtime.Serialization.OptionalField] public double CultivationMarginalEffortKneeQ = .40, FishingMarginalEffortKneeQ = .40;
+        [System.Runtime.Serialization.OptionalField] public double PrimitiveFishingSupportedIntensity = .40, SailingFishingSupportedIntensity = .40, CopperFishingSupportedIntensity = .40;
         [System.Runtime.Serialization.OptionalField] public double PloughSupportedIntensity = .52, CopperFarmToolsSupportedIntensity = .62, IronFarmToolsSupportedIntensity = .78, PoweredFarmToolsSupportedIntensity = 1.0;
         [System.Runtime.Serialization.OptionalField] public double FarmToolFarmerYearsPerUnit = 20;
         [System.Runtime.Serialization.OptionalField] public double StoneHerdingToolAnimalsPerHerder = 2.69;
@@ -58,6 +64,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double LightHousingBuilderOutputPerBaseDays = .03125;
         public double PlantFoodPerFabricUnit = 1, HousingMaterialUnitsPerHousing = 1;
         [System.Runtime.Serialization.OptionalField] public double AnimalFabricPerLightHousing = 1;
+        [System.Runtime.Serialization.OptionalField] public double ClothPerLightHousing = 1.5;
         public double StonePerHandTool = 1, ClayPerPot = 1, WoodPerFarmTool = 1, StonePerTool = 1, WoodPerTool = 1;
         public double ToolCoveragePerWorker = 1, CraftMasteryThreshold = 400;
         [System.Runtime.Serialization.OptionalField] public double UsefulFinishedGoodsReserveYears = 20;
@@ -66,6 +73,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double LightHousingDecayPerReferenceTurn = .10;
         [System.Runtime.Serialization.OptionalField] public double PotStorageFoodPerUnit = 80, PotDecayPerReferenceTurn = .10;
         public double RudimentaryWeightClothing = .5, RudimentaryWeightHousing = .5, RudimentaryExpectationFloor = .25, RudimentaryExpectationRampYears = 100;
+        [System.Runtime.Serialization.OptionalField] public bool SubsistenceNeedsCovered;
         public double BuildWorkerYearsPerTileE => ReferencePopulation * ReferenceTurnYears * IntensificationTurns / ReferenceFootprintTiles;
         public double MaintenanceWorkersPerTileE(double coefficient) => ReferencePopulation * coefficient / ReferenceFootprintTiles;
         [System.Runtime.Serialization.OnDeserializing]
@@ -79,6 +87,8 @@ namespace Anthropocene.Simulation
             UsefulFinishedGoodsReserveTurns = double.NaN;
             PotStorageFoodPerUnit = 80;
             PotDecayPerReferenceTurn = .10;
+            ClothPerLightHousing = 1.5;
+            SubsistenceNeedsCovered = false;
             // Missing portable-housing fields mean the historical shared
             // Housing values. The deserialized shared values are copied in the
             // OnDeserialized migration after present fields overwrite these NaNs.
@@ -91,7 +101,17 @@ namespace Anthropocene.Simulation
             SpecialistScaleOnsetPopulation = 100;
             SpecialistScalePopulation = 400;
             PrimitiveAgricultureSupportedIntensity = .40;
+            ElderRawMaterialUnitsPerResident = .05;
+            ElderRawMaterialMinimumUnits = 1;
+            ElderRawMaterialMaximumUnits = 8;
             CultivationMarginalEffortMultiplierPerTenth = 1;
+            ExperimentalCultivationEffortKneeOverride = false;
+            ExperimentalFishingEffortKneeOverride = false;
+            CultivationMarginalEffortKneeQ = .40;
+            FishingMarginalEffortKneeQ = .40;
+            PrimitiveFishingSupportedIntensity = .40;
+            SailingFishingSupportedIntensity = .40;
+            CopperFishingSupportedIntensity = .40;
             StoneFarmToolsSupportedIntensity = .45;
             PloughSupportedIntensity = .52;
             CopperFarmToolsSupportedIntensity = .62;

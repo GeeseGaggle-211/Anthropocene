@@ -207,12 +207,13 @@ namespace Anthropocene.Simulation
             HashSet<int> visible, IReadOnlyDictionary<int, TileObservation> observedTiles, bool forValidation)
         {
             if (forValidation || camp?.People == null || !FishingEconomy.FeatureEnabled(world, camp)) return Array.Empty<FishingGroundObservation>();
-            bool IsFisheryWater(EnvironmentKind environment) => environment == EnvironmentKind.Shallows || environment == EnvironmentKind.Lake;
+            bool IsFisheryWater(EnvironmentKind environment) => environment == EnvironmentKind.Shallows || environment == EnvironmentKind.Lake ||
+                FishingEconomy.SailingEnabled(world, camp) && environment == EnvironmentKind.Ocean;
             bool InObservationRange(int tile) => tile >= 0 && tile < world.Tiles.Length &&
-                world.Map.Distance(camp.Tile, tile) <= FishingEconomy.GroundRange + 1;
+                world.Map.Distance(camp.Tile, tile) <= FishingEconomy.Range(world, camp) + 1;
             var environmentByTile = new Dictionary<int, EnvironmentKind>();
-            foreach (var tile in observedTiles.Values.Where(t => t.Aquatic && InObservationRange(t.Id)).OrderBy(t => t.Id)) environmentByTile[tile.Id] = tile.Environment;
-            foreach (var tile in index.Remembered(camp.People, camp.Player).Where(t => t.Aquatic && IsFisheryWater(t.Environment) && InObservationRange(t.Id)).OrderBy(t => t.Id))
+            foreach (var tile in observedTiles.Values.Where(t => IsFisheryWater(t.Environment) && InObservationRange(t.Id)).OrderBy(t => t.Id)) environmentByTile[tile.Id] = tile.Environment;
+            foreach (var tile in index.Remembered(camp.People, camp.Player).Where(t => IsFisheryWater(t.Environment) && InObservationRange(t.Id)).OrderBy(t => t.Id))
                 if (!environmentByTile.ContainsKey(tile.Id)) environmentByTile[tile.Id] = tile.Environment;
             var snapshots = (camp.People.FishingGroundKnowledge ?? new List<FishingGroundSnapshot>()).OrderBy(s => s.TileId).ToDictionary(s => s.TileId);
             foreach (int tile in (camp.LastSelectedFishingGrounds ?? new List<int>()).Where(InObservationRange))
@@ -289,11 +290,12 @@ namespace Anthropocene.Simulation
     }
     public sealed class AgentObservation
     {
-        public const int SchemaVersion = 32;
-        public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
+        public const int SchemaVersion = 33;
+        public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed, Season;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
+        public readonly double NextIntervalYears, PreviousIntervalYears, SeasonPhase;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, SmoothCalendarActive;
         internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn;
         internal readonly int ProspectRadius;
         public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
@@ -336,6 +338,12 @@ namespace Anthropocene.Simulation
                 Settlements = Array.AsReadOnly(index.OwnCamps(camp.Player).Select(c => new SettlementObservation(c, index, recommendEconomy, forValidation)).ToArray());
             SmoothCalendar.RequireCurrentBoundary(w);
             Days = w.Days;
+            NextIntervalYears = w.Config.DaysPerYear > 0 ? w.Config.TurnDays / w.Config.DaysPerYear : 0;
+            PreviousIntervalYears = w.Config.DaysPerYear > 0 && w.History != null && w.History.Count > 0
+                ? w.History[w.History.Count - 1].Duration / w.Config.DaysPerYear : 0;
+            Season = w.Season;
+            SeasonPhase = w.Config.DaysPerYear > 0 ? (w.Days % w.Config.DaysPerYear) / w.Config.DaysPerYear : 0;
+            SmoothCalendarActive = w.Config.SmoothCalendar != null;
             var preferences = camp.People.Policy; HuntingInclination = preferences.HuntingInclination; GatheringInclination = preferences.GatheringInclination; FishingInclination = preferences.FishingInclination;
             Player = camp.Player; CampId = camp.Id; CampTile = camp.Tile; CampPopulation = camp.Population; GathererPopulation = camp.GathererPopulation; LinkedPopulation = index.Population(camp);
             FoodCondition = Knowledge.Band(camp.Food, Math.Max(1, LinkedPopulation * w.Config.Consumption * w.Config.GenerationIntervals), w.Config);
@@ -362,7 +370,7 @@ namespace Anthropocene.Simulation
             {
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
                     : index.Remembered(camp.People, Player).ToDictionary(t => t.Id));
-                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(camp.People));
+                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(w, camp.People));
                 DiscoveredDistantSources = forValidation || !ExpeditionsEnabled || w.MaterialKnowledge == null
                     ? Array.Empty<DiscoveredMaterialObservation>()
                     : MaterialAccessIndex.For(w).KnownBySociety(camp.SocietyId)
@@ -691,6 +699,11 @@ namespace Anthropocene.Simulation
     }
     public sealed class HeuristicTribePolicy : IAgentPolicy
     {
+        private readonly bool boundFieldCapitalByService;
+        public HeuristicTribePolicy(bool boundFieldCapitalByService = true)
+        {
+            this.boundFieldCapitalByService = boundFieldCapitalByService;
+        }
         private sealed class Candidate
         {
             public Order Order;
@@ -1442,6 +1455,20 @@ namespace Anthropocene.Simulation
                 ScoutHomeReturn = false
             };
             return OrderRules.Validate(o, dispatch) == null ? dispatch : null;
+        }
+
+        internal static int PreviewScoutDispatchPopulation(WorldState world, Camp camp)
+        {
+            if (world == null || camp == null || !ExpeditionEconomy.Enabled(world) || camp.Population <= 0)
+                return 0;
+            if (camp.ExpeditionPolicy != null && !camp.ExpeditionPolicy.AllowScouting)
+                return 0;
+            var index = new PlanningIndex(world);
+            var obs = new AgentObservationBuilder().Build(world, camp.Player, index, false, true);
+            var settlement = obs.Settlements.FirstOrDefault(s => s.Id == camp.Id);
+            if (settlement == null) return 0;
+            var order = TryBuildScoutDispatch(obs, settlement);
+            return order != null ? Math.Max(0, order.Population) : 0;
         }
 
         private static Order DecideScoutOrder(AgentObservation o, UnitObservation hunter, int plannedCamp, DecisionTrace trace)

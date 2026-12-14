@@ -34,6 +34,7 @@ namespace Anthropocene.Simulation
         // (Docs/Fission.md, Distress fission); absent in older saves, which read as Crowding and zero.
         [OptionalField] public FissionTrigger Trigger;
         [OptionalField] public double DaughterGain;
+        [OptionalField] public double ExitOpportunityPressure;
         [OptionalField] public double ParentMortalityBefore, ParentMortalityAfter, DaughterMortality, DaughterNetRate;
         [OptionalField] public double DaughterNutrition, DaughterClothingCoverage, DaughterHousingCoverage;
         [OptionalField] public bool DaughterNetNonnegative, HigherQoLWorseMortality;
@@ -555,7 +556,7 @@ namespace Anthropocene.Simulation
                     e.Decision=checkedDecision;e.Workforce=checkedWorkforce;
                     UpdateDecision(e,checkedDecision,EffectiveMoverThreshold(w,e.Camp));
                 }
-                Found(w, e, record, knowledge, demographics);
+                Found(w, e, record, knowledge, demographics, metrics);
                 if(!legacyDecision&&w.Config.SharedRelocationFoodEnabled)
                 {
                     context.Forecasts.RefreshCompetition(w.Camps.Last());
@@ -1043,7 +1044,7 @@ namespace Anthropocene.Simulation
 
         // Commits one daughter settlement. Every ledger is conserved exactly: people, typed food, inventory, herds and fractional
         // progress move in the daughter's people fraction; the parent keeps its site, fields, fixed Housing and controller.
-        private static void Found(WorldState w, Evaluation e, TurnRecord record, Dictionary<int, List<MaterialKnowledge>> knowledge, Dictionary<int, DemographicReport> demographics)
+        private static void Found(WorldState w, Evaluation e, TurnRecord record, Dictionary<int, List<MaterialKnowledge>> knowledge, Dictionary<int, DemographicReport> demographics, ResolutionMetrics metrics = null)
         {
             var parent = e.Camp; var ps = parent.People; int before = parent.Population, n = e.Daughter; double f = n / (double)before;
             double parentMortalityBefore = PhysicalDemography.Enabled(w.Config)
@@ -1067,7 +1068,7 @@ namespace Anthropocene.Simulation
                 ParentSociety = ps.Id, KinAffinity = Kinship.PolicyAffinity(parent.FissionPolicy)
             };
             w.Societies.Add(society);
-            var camp = new Camp { Id = w.NextId++, Tile = e.Tile, Population = n, DemographicGrowthMultiplier = parent.DemographicGrowthMultiplier };
+            var camp = new Camp { Id = w.NextId++, ParentCampId = parent.Id, Tile = e.Tile, Population = n, DemographicGrowthMultiplier = parent.DemographicGrowthMultiplier };
             if (PhysicalDemography.Enabled(w.Config))
             {
                 // Settlement formation transfers people; physical survival and welfare history cannot be reset by fission.
@@ -1089,6 +1090,10 @@ namespace Anthropocene.Simulation
                 camp.StarvationMortalityRate = parent.StarvationMortalityRate;
                 camp.FissionEligibleTurn = checked(w.Turn + 1 + w.Config.FissionDaughterCooldownTurns);
             }
+            camp.SettledExpectationEstablished = parent.SettledExpectationEstablished;
+            camp.SettlingYears = parent.SettlingYears;
+            camp.SiteYears = 0;
+            if (camp.SettledExpectationEstablished && camp.RudimentaryExpectation > 0) camp.RudimentaryExpectation = 1;
             camp.Bind(society); w.Camps.Add(camp);
             // A daughter has no newly resolved needs until her first turn; her committed QoL is the estimate that justified the split
             // (never the unset 1.0). It remains a welfare/planning signal and is not a mortality input.
@@ -1102,6 +1107,10 @@ namespace Anthropocene.Simulation
                 double value = (double)field.GetValue(parent.Inventory), moved = value * f;
                 field.SetValue(camp.Inventory, moved); field.SetValue(parent.Inventory, value - moved);
             }
+            if (metrics?.EconomicCapture == true) metrics.EconomicTransfers.Add(new Dictionary<string, object>
+            { ["kind"] = "fission-inventory", ["phase"] = "close-after-demography", ["sourceCamp"] = parent.Id, ["destinationCamp"] = camp.Id,
+                ["people"] = n, ["plantFood"] = plant, ["animalFood"] = animal, ["aquaticFood"] = aquatic,
+                ["inventory"] = InventoryFields.ToDictionary(field => field.Name, field => (object)(double)field.GetValue(camp.Inventory)) });
             double growth = parent.GrowthRemainder * f, death = parent.DeathRemainder * f;
             camp.GrowthRemainder = growth; parent.GrowthRemainder -= growth; camp.DeathRemainder = death; parent.DeathRemainder -= death;
             if (PhysicalDemography.Enabled(w.Config))
@@ -1141,6 +1150,9 @@ namespace Anthropocene.Simulation
                 herd.AnimalFoodPotential -= split.AnimalFoodPotential; herd.AnimalFoodProduced -= split.AnimalFoodProduced;
                 herd.StartingAnimals -= split.StartingAnimals; herd.SurvivingAnimals -= split.SurvivingAnimals; herd.NewbornAnimals -= split.NewbornAnimals; herd.StarvationDeaths -= split.StarvationDeaths;
                 herd.Animals -= moved; w.Herds.Add(split); animals += moved;
+                if (metrics?.EconomicCapture == true) metrics.EconomicTransfers.Add(new Dictionary<string, object>
+                { ["kind"] = "fission-herd", ["phase"] = "close-after-demography", ["sourceCamp"] = parent.Id, ["destinationCamp"] = camp.Id,
+                    ["parentHerdId"] = herd.Id, ["childHerdId"] = split.Id, ["animals"] = moved });
             }
             // Material discovery is knowledge; the daughter knows what the parent knew at fission.
             if (knowledge.TryGetValue(ps.Id, out var known))

@@ -144,6 +144,12 @@ namespace Anthropocene.Presentation
             }
             if (Array.IndexOf(args, "--expeditions") >= 0 || Array.IndexOf(args, "--anthropocene-expeditions") >= 0)
                 config.Expeditions ??= new ExpeditionSettings();
+            if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
+            {
+                var fishingProfile = Resources.Load<TextAsset>("FishingValidationConfig");
+                if (fishingProfile == null) { status = "Fishing validation profile is missing."; return; }
+                JsonUtility.FromJsonOverwrite(fishingProfile.text, config);
+            }
             var resourceOptions = new ResourceGenerationOptions();
             try
             {

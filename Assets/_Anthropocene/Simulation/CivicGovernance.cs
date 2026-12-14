@@ -1684,7 +1684,7 @@ namespace Anthropocene.Simulation
                     grainYears = double.IsInfinity(gy) ? double.MaxValue : gy;
                 }
                 double pots = NonNegativeFinite(c.Inventory?.Pots ?? 0);
-                double potStorage = NonNegativeFinite(cfg.Neolithic.PotStorageFoodPerUnit);
+                double potStorage = NonNegativeFinite(FoodPreservation.FoodPerPot(world, c));
                 double potFood = pots * potStorage;
                 double potYears;
                 if (!double.IsInfinity(potFood) && !double.IsInfinity(fYr))

@@ -58,6 +58,9 @@
     <Compile Include="AquaticChecks.cs" />
     <Compile Include="AquaticSeasonalPressureChecks.cs" />
     <Compile Include="FishingObservationChecks.cs" />
+    <Compile Include="FishingInspectionChecks.cs" />
+    <Compile Include="SailingChecks.cs" />
+    <Compile Include="FoodPreservationChecks.cs" />
     <Compile Include="FishingEconomyChecks.cs" />
     <Compile Include="FishingResourceChecks.cs" />
     <Compile Include="FishingStateChecks.cs" />
@@ -104,5 +107,14 @@
     <Compile Include="WP4aValueChecks.cs" />
     <Compile Include="SettlingChecks.cs" />
   <Compile Include="PastoralCraftChecks.cs" />
+    <Compile Include="ElderRLChecks.cs" />
+    <Compile Include="ElderModel9Checks.cs" />
+    <Compile Include="ElderModel9ContextChecks.cs" />
+    <Compile Include="ElderModel9PrivilegedChecks.cs" />
+    <Compile Include="ElderActorLaborChecks.cs" />
+    <Compile Include="ElderEconomicStaffingChecks.cs" />
+    <Compile Include="ElderHerdLedgerChecks.cs" />
+    <Compile Include="ElderModel9Tools.cs" />
+    <Compile Include="FlagOffCompatibilityChecks.cs" />
   </ItemGroup>
 </Project>

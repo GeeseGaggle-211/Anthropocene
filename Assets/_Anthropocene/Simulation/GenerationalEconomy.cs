@@ -327,7 +327,9 @@ namespace Anthropocene.Simulation
             var agriculturalLabor = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c =>
                 new AgriculturalLabor
                 {
-                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
+                    Gatherers = c.EconomicLabor?.ActorActivityAuthority == true
+                        ? Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c))
+                        : Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
                     Footprint = CultivationEconomy.Enabled(c) && !abandoningVillages.Contains(c.Id)
                         ? CultivationEconomy.Footprint(w, c) : Array.Empty<int>()
                 });
@@ -386,7 +388,10 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
                 var labor = agriculturalLabor[camp.Id];
-                double gatherers = labor.Gatherers;
+                // Resolve the shared pool to food-only labor once, before claims.
+                double gatherers = PassiveFoodGathererIntervals(camp,
+                    needs.TryGetValue(camp.Id, out var preparedNeeds) ? preparedNeeds : null,
+                    labor.Gatherers, intervals, abandoningVillages.Contains(camp.Id));
                 if (CultivationEconomy.Enabled(camp) && !abandoningVillages.Contains(camp.Id))
                 {
                     // Field and nearby gathering tiles receive one turn-horizon
@@ -520,7 +525,7 @@ namespace Anthropocene.Simulation
                     var labor = agriculturalLabor[camp.Id];
                     double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
                     labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
-                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction);
+                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction, LastMetrics);
                     if (CultivationEconomy.Enabled(camp))
                     {
                         foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
@@ -539,7 +544,7 @@ namespace Anthropocene.Simulation
                     double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
                     labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
                     stages[camp.Id] = NeolithicProduction.BeginCampNeolithic(w, camp, horizon, record,
-                        Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id]);
+                        Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], LastMetrics);
                 }
                 // Step 4b: Proportional distant Perform Expedition extraction & Camp.Inventory delivery.
                 var delivered = ExpeditionEconomy.Resolve(w, record, horizon, touch);
@@ -548,7 +553,7 @@ namespace Anthropocene.Simulation
                 {
                     var labor = agriculturalLabor[camp.Id];
                     bool refreshHousing = delivered.TryGetValue(camp.Id, out var deliv) && (deliv.Clay > 1e-12 || deliv.Wood > 1e-12);
-                    NeolithicProduction.FinishCampNeolithic(w, stages[camp.Id], horizon, record, !tradeAfterProduction, refreshHousing);
+                    NeolithicProduction.FinishCampNeolithic(w, stages[camp.Id], horizon, record, !tradeAfterProduction, refreshHousing, LastMetrics);
                     if (CultivationEconomy.Enabled(camp))
                     {
                         foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
@@ -560,14 +565,17 @@ namespace Anthropocene.Simulation
             {
                 Trade.SettleAfterProduction(w, trade, record);
                 foreach (var camp in neolithicCamps)
-                    if (camp.Population > 0) NeolithicProduction.ResolveNeeds(w, camp, horizon.Years, needs[camp.Id]?.Residents ?? camp.Population);
+                    if (camp.Population > 0) NeolithicProduction.ResolveNeeds(w, camp, horizon.Years, needs[camp.Id]?.Residents ?? camp.Population, LastMetrics, record);
             }
+            if (w.Config.ElderRawMaterialsEnabled &&
+                w.Config.EconomicAllocation == EconomicAllocationStrategy.DemandControl)
+                MaterialEconomy.SettleElderRawMaterials(w, needs, record);
             LastMetrics.ProductionMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             LastMetrics.ProductionReceipts = record.Production.Count;
             if (PhysicalDemography.Enabled(w.Config))
             {
                 ReconcilePhysicalDemography(w, record, years, physicalCampFood, physicalHunterFood,
-                    pendingPhysicalCamps, pendingPhysicalHunters);
+                    pendingPhysicalCamps, pendingPhysicalHunters, LastMetrics);
                 // Remote provisions may have been refunded after person-year closure.
                 Supply.Finish(w, record);
             }
@@ -604,6 +612,23 @@ namespace Anthropocene.Simulation
             FinishDemographicReports(w, record, orders);
         }
 
+        internal static double PassiveFoodGathererIntervals(Camp camp, TurnNeeds needs, double availableFoodGatherers, double intervals, bool abandoning = false)
+        {
+            if (camp?.EconomicLabor?.ActorActivityAuthority == true)
+                return Math.Max(0, Math.Min(availableFoodGatherers,
+                    camp.EconomicLabor.ActorFoodGathererWorkers));
+            if (camp?.EconomicLabor?.PolicyAuthority == true)
+                return Math.Max(0, availableFoodGatherers - camp.EconomicLabor.MaterialGatherers);
+            double baseGatherers = Math.Max(0, availableFoodGatherers - (abandoning ? 0 : camp?.EconomicLabor?.MaterialGatherers ?? 0));
+            if (needs?.Order?.RawMaterialAllowances == null || needs.Order.RawMaterialAllowances.Count == 0)
+                return baseGatherers;
+            double phaseA = needs?.Order?.PhaseAExtractionIntervals != null &&
+                needs.Order.PhaseAExtractionIntervals.TryGetValue(WorkforceRoles.Gatherer, out double frozen)
+                    ? frozen : 0;
+            double phaseB = needs?.Order?.RawMaterialAllowances?.Where(a => a.Role == WorkforceRoles.Gatherer).Sum(a => a.WorkerIntervals) ?? 0;
+            return Math.Max(0, availableFoodGatherers - (phaseA + phaseB) / Math.Max(1e-12, intervals));
+        }
+
         // Membership is fixed after movement; all quantities below are refreshed at
         // each seasonal barrier. Scratch claims never escape into saved receipts.
         internal sealed class AgriculturalClaimScratch
@@ -631,6 +656,8 @@ namespace Anthropocene.Simulation
         // The ordinary mobile-camp claim path is shared with read-only food
         // forecasts. In particular an accepted village departure uses this
         // path, with bridge-level access on its former fields and no farm work.
+        // gatherers is already food-only labor. Callers own material/authority
+        // reservations; debiting them here would charge a prepared pool twice.
         internal static void AddPassiveCampClaims(WorldState w, Camp camp, double gatherers,
             double startDays, double durationDays, double intervals, bool abandoning,
             Func<int, double> availability, List<Demand> claims)
@@ -709,7 +736,7 @@ namespace Anthropocene.Simulation
             Allocate(null, Math.Min(gatherCapacity - gatheredInput, biological - farm), false, false);
         }
 
-        private static void ResolveManagedHerds(WorldState w, TurnRecord record, TurnHorizon horizon, Dictionary<int, TurnNeeds> needs)
+        private void ResolveManagedHerds(WorldState w, TurnRecord record, TurnHorizon horizon, Dictionary<int, TurnNeeds> needs)
         {
             var tractionByCamp=(record.Traction??new List<TractionReceipt>()).ToDictionary(r=>r.Camp);
             double intervals = horizon.ReferenceIntervals;
@@ -720,8 +747,21 @@ namespace Anthropocene.Simulation
             var managementPlans = new Dictionary<int, HerdingManagementPlan>();
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
-                var plan = HerdingTooling.Plan(w, camp, horizon);
+                int totalHerders = camp.Workforce.Assignments
+                    .Where(assignment => assignment.Role == WorkforceRoles.Herder)
+                    .Sum(assignment => assignment.Population);
+                var plan = camp.EconomicLabor?.ActorActivityAuthority == true
+                    ? HerdingTooling.PlanActor(w, camp, horizon.Years,
+                        camp.EconomicLabor.ActorHerdManagementWorkers, totalHerders)
+                    : HerdingTooling.Plan(w, camp, horizon);
                 managementPlans[camp.Id] = plan;
+                if (activeElderDecisions.TryGetValue(camp.Id, out var elderDecision))
+                {
+                    elderDecision.ResolvedHerdDevelopmentPeople =
+                        camp.EconomicLabor?.ActorActivityAuthority == true
+                            ? Math.Max(0, camp.EconomicLabor.ActorHerdExpansionWorkers)
+                            : Math.Max(0, totalHerders - elderDecision.AcceptedRetainedHerdPeople);
+                }
                 foreach (var herd in w.Herds.Where(h => h.DomesticCamp == camp.Id && h.Animals > 0).OrderBy(h => h.Id))
                     managementByHerd[herd.Id] = plan.Fulfillment;
             }
@@ -776,7 +816,16 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
                 if (!managementPlans.TryGetValue(camp.Id, out var plan)) continue;
-                if (plan.ToolsConsumed > 0) camp.Inventory.HerdingTools = Math.Max(0, camp.Inventory.HerdingTools - plan.ToolsConsumed);
+                if (plan.ToolsConsumed > 0)
+                {
+                    double before = camp.Inventory.HerdingTools;
+                    camp.Inventory.HerdingTools = Math.Max(0, camp.Inventory.HerdingTools - plan.ToolsConsumed);
+                    if (LastMetrics.EconomicCapture)
+                        LastMetrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/service/HerdingTools",
+                            camp.Id, "final-service-fulfilment", "HerdingTools", "good-units",
+                            Math.Max(0, before - camp.Inventory.HerdingTools), "out",
+                            phase: "work-before-production");
+                }
             }
             // Project the entire potential receipt through the same growth/input
             // solver used by SustainGeneration.  Then cap the receipt and make
@@ -1267,7 +1316,8 @@ namespace Anthropocene.Simulation
         // gross events at the turn boundary. Only B-D changes the workforce: equilibrium turnover cannot erase roles.
         private static void ReconcilePhysicalDemography(WorldState w, TurnRecord record, double years,
             Dictionary<int, PhysicalFoodEnvelope> campFood, Dictionary<int, PhysicalFoodEnvelope> hunterFood,
-            List<PhysicalCampEvents> pendingCamps, List<PhysicalHunterEvents> pendingHunters)
+            List<PhysicalCampEvents> pendingCamps, List<PhysicalHunterEvents> pendingHunters,
+            ResolutionMetrics metrics = null)
         {
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
@@ -1306,8 +1356,36 @@ namespace Anthropocene.Simulation
                 camp.Inventory.AnimalFabric = Math.Max(0, initialAnimalFabric - animalUsed);
                 camp.ResolvedClothConsumed = clothUsed; camp.ResolvedAnimalFabricConsumed = animalUsed;
                 camp.FabricConsumed = clothUsed + animalUsed;
+                if (metrics?.EconomicCapture == true)
+                {
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/service-final/Cloth",
+                        camp.Id, "final-service-fulfilment", "Cloth", "good-units", clothUsed, "out",
+                        phase: "needs-after-production");
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/service-final/AnimalFabric",
+                        camp.Id, "final-service-fulfilment", "AnimalFabric", "good-units", animalUsed, "out",
+                        phase: "needs-after-production");
+                }
 
+                double preRefundPlant = 0, preRefundAnimal = 0, preRefundAquatic = 0;
+                if (metrics?.EconomicCapture == true)
+                {
+                    preRefundPlant = camp.PlantFood;
+                    preRefundAnimal = camp.AnimalFood;
+                    preRefundAquatic = camp.AquaticFood;
+                }
                 RefundCampFood(camp, food, Math.Max(0, food.Total - result.FoodConsumed));
+                if (metrics?.EconomicCapture == true)
+                {
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/human-consumption/PlantFood",
+                        camp.Id, "human-food-consumption", "PlantFood", "food",
+                        food.Plant - (camp.PlantFood - preRefundPlant), "out", phase: "needs-after-production");
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/human-consumption/AnimalFood",
+                        camp.Id, "human-food-consumption", "AnimalFood", "food",
+                        food.Animal - (camp.AnimalFood - preRefundAnimal), "out", phase: "needs-after-production");
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/human-consumption/AquaticFood",
+                        camp.Id, "human-food-consumption", "AquaticFood", "food",
+                        food.Aquatic - (camp.AquaticFood - preRefundAquatic), "out", phase: "needs-after-production");
+                }
                 camp.LastConsumed = result.FoodConsumed;
                 camp.FoodDeficit = Math.Max(0, PhysicalDemography.FoodPerPersonYear(w.Config) * result.PersonYears - result.FoodConsumed);
                 camp.FoodNeedsMetRatio = result.Nutrition;

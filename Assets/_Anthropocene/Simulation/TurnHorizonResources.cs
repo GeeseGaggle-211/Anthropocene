@@ -67,7 +67,7 @@ namespace Anthropocene.Simulation
                 {
                     activeTiles.Add(ground.TileId);
                     affectedSites.Add(ground.TileId);
-                    if (plan.Departing || !plan.OperatorEligible ||
+                    if (ground.Offshore || plan.Departing || !plan.OperatorEligible ||
                         ground.AssignedFisherYears <= 1e-12 ||
                         ground.KnowledgeSource == FishingKnowledgeSource.ConservativePrior ||
                         !camps.TryGetValue(plan.CampId, out camp) ||
@@ -106,7 +106,9 @@ namespace Anthropocene.Simulation
                     var site = SiteAt(tile);
                     double opening = site == null ? 0
                         : FishingEconomy.ProjectedCapital(world, site, horizon.StartDays);
-                    var capital = FishingEconomy.AllocateCapital(world, opening,
+                    int managerId = state.Operators[tile];
+                    camps.TryGetValue(managerId, out var manager);
+                    var capital = FishingEconomy.AllocateCapital(world, manager, opening,
                         ground.CapitalWorkerYears, horizon.Years);
                     state.Overlays[tile] = new AquaticEcologyOverlay(capital.OpeningCapital,
                         capital.AverageCapital, capital.EndingCapital, capital.OperationFraction);
@@ -210,8 +212,16 @@ namespace Anthropocene.Simulation
                 var labor = CultivationEconomy.PrepareHorizon(w, camp, horizon.StartDays,
                     horizon.Years, budget, campScratch.Footprint);
                 agriculturalLabor[camp.Id] = labor;
+                if (activeElderDecisions.TryGetValue(camp.Id, out var elderDecision))
+                {
+                    elderDecision.ResolvedRetainedFieldOperation =
+                        labor.RequiredMaintenance > 0
+                            ? Numbers.Clamp(labor.EffectiveMaintenanceFarmers / labor.RequiredMaintenance, 0, 1)
+                            : labor.EffectiveMaintenanceFarmers > 0 ? 1 : 0;
+                    elderDecision.ResolvedFieldDevelopmentPeople = Math.Max(0, labor.ExpansionFarmers);
+                }
                 CampFieldWorkDiagnostic fieldWork = null;
-                if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
+                if (LastMetrics.CaptureWork)
                 {
                     fieldWork = LastMetrics.CraftFieldWorkFor(camp.Id);
                     fieldWork.ResidentWorkerYears = Math.Max(0, camp.Population) * horizon.Years;
@@ -234,6 +244,8 @@ namespace Anthropocene.Simulation
                         needs[camp.Id].PlantFeedstockGap));
                 double provisionalBridge = provisionalFood / Math.Max(1e-12, w.Config.GatherPerPerson)
                     * w.Config.BaseDays / w.Config.DaysPerYear;
+                if (fieldWork != null)
+                    fieldWork.ProvisionalGatheringBridgeCreditWorkerYears = provisionalBridge;
                 var allocation = CultivationEconomy.PlanHorizonExpansion(w, camp, horizon.Years,
                     labor.ExpansionFarmers * horizon.Years, provisionalBridge,
                     budget, campScratch.Footprint);
@@ -460,8 +472,13 @@ namespace Anthropocene.Simulation
                             w.Config.Neolithic.FishingToolFisherYearsPerUnit);
                         double available = Math.Min(Math.Max(0, fisherCamp.Inventory.FishingTools),
                             Math.Max(0, plan.FishingToolsAtOpen));
+                        double consumed = Math.Min(available, plannedUse);
                         fisherCamp.Inventory.FishingTools = Math.Max(0,
-                            fisherCamp.Inventory.FishingTools - Math.Min(available, plannedUse));
+                            fisherCamp.Inventory.FishingTools - consumed);
+                        if (LastMetrics.EconomicCapture)
+                            LastMetrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + fisherCamp.Id + "/service/FishingTools",
+                                fisherCamp.Id, "final-service-fulfilment", "FishingTools", "good-units",
+                                consumed, "out", phase: "work-before-production");
                     }
 
             foreach (var camp in agriculturalCamps)
@@ -471,7 +488,25 @@ namespace Anthropocene.Simulation
                     * w.Config.BaseDays / w.Config.DaysPerYear;
                 var corrected = CultivationEconomy.ReconcileHorizonBridge(w, camp,
                     allocations[camp.Id], bridge, farmToolBudgets[camp.Id]);
-                if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
+                if (LastMetrics.EconomicCapture)
+                {
+                    var rows = new List<Dictionary<string, object>>();
+                    for (int i = 0; i < corrected.Tiles.Length; i++)
+                    {
+                        double decayed = CultivationEconomy.Decay(w.Config, corrected.StartCapital[i],
+                            corrected.StartOperatingFractions[i], horizon.Years);
+                        double added = Math.Max(0, corrected.EndCapital[i] - decayed);
+                        double lost = Math.Max(0, corrected.StartCapital[i] - decayed);
+                        rows.Add(new Dictionary<string, object>
+                        { ["fieldId"] = corrected.Tiles[i], ["openingCapital"] = corrected.StartCapital[i],
+                            ["meanCapital"] = corrected.AverageCapital[i], ["decayedCapital"] = decayed,
+                            ["capitalAdded"] = added, ["capitalLost"] = lost,
+                            ["endingCapital"] = corrected.EndCapital[i],
+                            ["residual"] = corrected.StartCapital[i] + added - lost - corrected.EndCapital[i] });
+                    }
+                    LastMetrics.EconomicFields[camp.Id] = rows;
+                }
+                if (LastMetrics.CaptureWork)
                 {
                     var fieldWork = LastMetrics.CraftFieldWorkFor(camp.Id);
                     if (fieldWork != null)
@@ -495,7 +530,7 @@ namespace Anthropocene.Simulation
                     }
                 }
                 CultivationEconomy.CommitHorizonExpansion(w, camp, corrected, record,
-                    farmToolBudgets[camp.Id], allocations[camp.Id]);
+                    farmToolBudgets[camp.Id], allocations[camp.Id], LastMetrics);
             }
             // Preserve the pre-fishing path exactly when the feature is disabled:
             // only agricultural camps are visited and no fishing indexes are built.

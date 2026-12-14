@@ -27,13 +27,45 @@ namespace Anthropocene.Simulation
         // trade curve key, read lagged by the next handshake in place of the provisional curves. Recorded only while
         // trade is enabled and the fulfilment rule publishes; absent in older saves (null: every curve provisional).
         [System.Runtime.Serialization.OptionalField] public List<TradeValueSchedule> TradeValues;
+        // Turn-local RL policy / actor activity authority fields; never persisted and cleared at TurnResolver Close.
+        [NonSerialized] public bool PolicyAuthority;
+        [NonSerialized] public bool PostGrowthHerdRetentionSet;
+        [NonSerialized] public double PostGrowthHerdRetention;
+        [NonSerialized] public bool ActorActivityAuthority;
+        [NonSerialized] public double ActorIdleWorkers;
+        [NonSerialized] public double ActorFoodGathererWorkers;
+        [NonSerialized] public double ActorFieldOperationWorkers;
+        [NonSerialized] public double ActorFieldExpansionWorkers;
+        [NonSerialized] public double ActorHerdManagementWorkers;
+        [NonSerialized] public double ActorHerdExpansionWorkers;
+        [NonSerialized] public double ActorFishingHarvestWorkers;
+        [NonSerialized] public double ActorFishingDevelopmentWorkers;
+        [NonSerialized] public double[][] ActorActivityWorkers;
         public EconomicLaborPlan Copy()
         {
             var copy = (EconomicLaborPlan)MemberwiseClone();
             copy.TradeValues = TradeValues?.Select(s => s?.Copy()).ToList();
+            copy.ActorActivityWorkers = ActorActivityWorkers?.Select(row => row == null ? null : (double[])row.Clone()).ToArray();
             return copy;
         }
         public IEnumerable<double> Values() => new[] { MaterialGatherers, ExpansionFarmers, EquipmentTarget };
+        // Explicitly clears all turn-local [NonSerialized] labor authority fields at TurnResolver Close.
+        internal void ClearTurnLocalState()
+        {
+            PolicyAuthority = false;
+            PostGrowthHerdRetentionSet = false;
+            PostGrowthHerdRetention = 0;
+            ActorActivityAuthority = false;
+            ActorIdleWorkers = 0;
+            ActorFoodGathererWorkers = 0;
+            ActorFieldOperationWorkers = 0;
+            ActorFieldExpansionWorkers = 0;
+            ActorHerdManagementWorkers = 0;
+            ActorHerdExpansionWorkers = 0;
+            ActorFishingHarvestWorkers = 0;
+            ActorFishingDevelopmentWorkers = 0;
+            ActorActivityWorkers = null;
+        }
     }
     [Serializable]
     public sealed class EconomicIntent

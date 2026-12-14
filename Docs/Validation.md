@@ -1,5 +1,66 @@
 # Validation - September 25, 2026
 
+## Food preservation — 30 November 2026
+
+[Food preservation](FoodPreservation.md) passes all **78 registered headless
+suites**, including **39 new assertions**, plus six native 80-founder
+Archipelagos playthroughs over 2,000 years (1,020 turns). Sailing and growth-aware
+mobility stay enabled in both arms; only preservation differs. All runs pass
+invariants, occupancy/village spacing, zero rejected orders, pure census/Prepare
+and exact live/save continuation. The reducer verifies receipts, route limits,
+input/binary/final-save hashes and pre-mastery agreement. Disabled controls
+exactly reproduce preceding Sailing-on endpoints.
+
+Preservation emerges naturally around years 712–834 and is known by 119 endpoint
+settlements, including 13 fishing villages with pottery support. Population
+changes **−0.0152%**, fish **+0.0165%**, pot stock **−23.4486%**, and stored food
+**+0.6911%**. Villages/mobile camps remain 312/84; civic bands remain 215/3/94.
+No catch occurs beyond range three. These are descriptive results from three
+paired seeds. Both Release builds and contract/whitespace checks pass. Unity
+is unavailable on this host, so the inspector changes remain unverified there.
+The final focused extension passes **42 preservation assertions**, adding
+actual access-plan retention and immutable/current-stock preparation checks.
+
+## Sailing on Archipelagos — 29 November 2026
+
+The [Archipelagos follow-up](SailingArchipelagosValidation.md) completes six
+additional matched native 80-founder, 2,000-year playthroughs (1,020 turns).
+Fishing villages increase from five per Continents arm to 56 per Archipelagos
+arm. Sailing changes aggregate population **1,208,685 → 1,207,832 (−0.071%)**,
+resident fish +0.510% and fish per Fisher-year +0.781%. Villages change 310 →
+312; the stratified count stays 94, with little civic distribution change.
+One hundred settlements actually use Sailing and 15 harvest offshore, but 95%
+of catch remains adjacent, offshore contributes 0.112%, and distance four/five
+is unused. All six runs pass invariants, zero rejected orders, ordinary access
+and route limits, occupancy/village spacing, census/Prepare purity and exact
+live/save continuation. The reducer verifies matching hashes/dates, reconciles
+receipts and confirms pre-mastery equivalence. The final harness builds; its
+reducer retains earlier Continents results. Production code is unchanged, so
+the existing integration suite results below remain the engine validation.
+Three seeds are descriptive evidence; distant-water native balance and Unity
+remain unverified. Full integration evidence now comprises 12 runs/2,056 turns.
+
+## Sailing above the subsistence integration — 29 November 2026
+
+[The Sailing integration](SailingSubsistenceIntegration.md) combines PR47 with
+PR54 and completes six matched native 80-founder, 2,000-year playthroughs
+(1,036 turns). Both arms enable growth-aware mobility; only Sailing differs
+within the same executable. All runs pass invariants, zero rejected orders,
+ordinary access and route limits, occupancy/village spacing, census/Prepare
+purity and live/save continuation. All 77 integrated headless suites pass;
+the final inspector follow-up passes 341 focused assertions.
+
+Sailing changes population **1,420,690 → 1,408,268 (−0.87%)**, almost entirely
+seed 47 (−2.84%); the other seeds differ by +14 and +3 people. Village counts
+change 349 → 348 and median residents 3,061 → 3,060. Fish per Fisher-year rises
+0.37%, total fish is effectively unchanged, and three settlements actually
+harvest 1,429 offshore food units. No native catch occurs beyond distance three.
+Village civic complexity and stratification distributions change little.
+PR47's other corrections separately change population −1.98% versus old PR54;
+that must not be attributed to Sailing. This limited Continents sample does
+not establish statistical significance or Archipelagos balance. Unity remains
+unverified; feature gates stay opt-in.
+
 ## Optional camp growth planning — 29 November 2026
 
 [The camp growth audit](CampGrowthMobilityValidation.md) completes three matched

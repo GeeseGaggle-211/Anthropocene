@@ -23,6 +23,10 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class SimulationConfig
     {
+        // Training fixtures only (model9 curriculum): bitmask over Technology (1 << (int)technology) withheld from discovery.
+        [NonSerialized] public int TrainingWithheldTechnologies;
+        public bool TrainingWithheld(Technology technology)
+            => technology != Technology.None && (TrainingWithheldTechnologies & (1 << (int)technology)) != 0;
         [System.Runtime.Serialization.OptionalField] public NeolithicConfig Neolithic = new NeolithicConfig();
         [System.Runtime.Serialization.OptionalField] public AgriculturalTechnologySettings Agriculture;
         // Absent/null is legacy fixed timing. Enabled only by an explicit new-game profile.
@@ -35,6 +39,13 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public LivestockSettings Livestock;
         [System.Runtime.Serialization.OptionalField] public ExpeditionSettings Expeditions;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
+        [System.Runtime.Serialization.OptionalField] public FoodPreservationSettings Preservation;
+        // Opt-in one-time settling grace and plant-cloth tents (SaveCodec v16 XML header).
+        [System.Runtime.Serialization.OptionalField] public bool SettlingGraceOnce;
+        [System.Runtime.Serialization.OptionalField] public bool PlantTentsEnabled;
+        // Opt-in Round-3 model9 raw-material stock requests. Absent in old saves: off.
+        [System.Runtime.Serialization.OptionalField] public bool ElderRawMaterialsEnabled;
+        public bool UsesSave16Extensions() => SettlingGraceOnce || PlantTentsEnabled || (Neolithic != null && Neolithic.SubsistenceNeedsCovered);
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -51,6 +62,10 @@ namespace Anthropocene.Simulation
             SmoothCalendar = null;
             Civic = null;
             Expeditions = null;
+            Preservation = null;
+            SettlingGraceOnce = false;
+            PlantTentsEnabled = false;
+            ElderRawMaterialsEnabled = false;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -100,7 +115,7 @@ namespace Anthropocene.Simulation
             AnimalTextileNeedFirst = false; HerdCullLimitPerTurn = 1;
             // Resident Fishing and the aquatic-pressure correction are separate opt-in
             // compatibility gates. Saves that predate either feature stay feature-off.
-            NeolithicFishingEnabled = false; CorrectedAquaticSeasonalPressureEnabled = false;
+            NeolithicFishingEnabled = false; CorrectedAquaticSeasonalPressureEnabled = false; NeolithicSailingEnabled = false;
             LandBiomassMultiplier = 1;
             LandSafeUseRatio = 1;
             LandFoodRegenerationInitialized = false;
@@ -238,6 +253,7 @@ namespace Anthropocene.Simulation
         // several turns instead of slaughtering it at once. Absent in older saves: 1 (no limit).
         [System.Runtime.Serialization.OptionalField] public double HerdCullLimitPerTurn = .5;
         [System.Runtime.Serialization.OptionalField] public bool NeolithicFishingEnabled;
+        [System.Runtime.Serialization.OptionalField] public bool NeolithicSailingEnabled;
         [System.Runtime.Serialization.OptionalField] public bool CorrectedAquaticSeasonalPressureEnabled;
         public int StartSeparation = 12, StarvationGraceTurns = 2;
         public double StartingFood = 48, StartingReserveGenerations = 1, Consumption = 1, Mortality = .18;
@@ -323,8 +339,9 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
-            Subsistence?.Validate();Pastures?.Validate();Livestock?.Validate();Expeditions?.Validate();
+            Subsistence?.Validate(); Pastures?.Validate(); Livestock?.Validate(); Expeditions?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
+            Preservation?.Validate();
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
             if (double.IsNaN(LandFoodRegeneration) || double.IsInfinity(LandFoodRegeneration)
@@ -358,6 +375,8 @@ namespace Anthropocene.Simulation
                 throw new ArgumentException("Invalid physical demographic calibration or numerical controls.");
             if (MinimumHerdHerders < 0 || MinimumHerdHerders > 1000)
                 throw new ArgumentException("Invalid herd-labour configuration: MinimumHerdHerders must be between 0 and 1000.");
+            if (NeolithicSailingEnabled && !NeolithicFishingEnabled)
+                throw new ArgumentException("Sailing requires resident Fishing.");
             if (NeolithicFishingEnabled && !CorrectedAquaticSeasonalPressureEnabled)
                 throw new ArgumentException("Neolithic Fishing requires corrected aquatic seasonal pressure.");
             if (NeolithicFishingEnabled && EconomicAllocation != EconomicAllocationStrategy.DemandControl)
@@ -521,12 +540,18 @@ namespace Anthropocene.Simulation
         {
             // Deserializers do not run field initializers. Values present in the save,
             // including legitimate zeros, overwrite these absent-field defaults.
+            ParentCampId = -1;
+            PhysicalClothingPerCapita = null;
+            SettledExpectationEstablished = false;
+            SettlingYears = SiteYears = 0;
             CultivationFocusTile = -1; StonePriority = ClayPriority = WoodPriority = 1;
             QoL = FoodNeedsMetRatio = WaterNeedsMetRatio = ClothPerCapita = HousingPerCapita = 1;
             DemographicGrowthMultiplier = 1;
             LastSelectedFishingGrounds = null;
         }
         public int Id, Player, SocietyId, Tile, Population, DeficitTurns;
+        // Founding settlement ID recorded in Fission.Found; -1 for founding camps and older saves.
+        [System.Runtime.Serialization.OptionalField] public int ParentCampId = -1;
         public double PlantFood, AnimalFood, AquaticFood;
         public double Food
         {
@@ -551,7 +576,10 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double KilnServiceUsed;
         [System.Runtime.Serialization.OptionalField] public int CultivationFocusTile = -1;
         [System.Runtime.Serialization.OptionalField] public double QoL = 1.0, FoodNeedsMetRatio = 1.0, ClothPerCapita = 1.0, HousingPerCapita = 1.0;
+        [System.Runtime.Serialization.OptionalField] public double? PhysicalClothingPerCapita;
         [System.Runtime.Serialization.OptionalField] public double StationaryYears, RudimentaryExpectation, WaterNeedsMetRatio = 1;
+        [System.Runtime.Serialization.OptionalField] public bool SettledExpectationEstablished;
+        [System.Runtime.Serialization.OptionalField] public double SettlingYears, SiteYears;
         [System.Runtime.Serialization.OptionalField] public double FabricConsumed, HousingDemand, HousingReplacementDemand, HousingGrowthDemand;
         // Turn-local provenance of FabricConsumed. Physical demography may reconcile the finite textile envelope after
         // needs resolve; these values are never authoritative save state.
@@ -606,6 +634,10 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double SanitationWaterDelivered;
         [NonSerialized] internal double ActiveSanitationCapital;
         [NonSerialized] internal bool UseActiveSanitationCapital;
+        // Opt-in, settlement-local Elder institution state. Null settlements incur no update cost in ordinary gameplay.
+        [System.Runtime.Serialization.OptionalField] public ElderInstitutionMemory ElderMemory;
+        // Transient planning preview only: dispatched residents still need food before their new detachment exists in Hunters.
+        [NonSerialized] internal int PendingDispatchConsumers;
         [NonSerialized] private Society people = new Society();
         public Society People => people ?? (people = new Society());
         internal void Bind(Society owner) { people = owner; SocietyId = owner.Id; Player = owner.Player; }
@@ -860,8 +892,10 @@ namespace Anthropocene.Simulation
             {
                 camp.LastSelectedFishingGrounds ??= new List<int>();
                 if (camp.LastSelectedFishingGrounds.Count > 3 || camp.LastSelectedFishingGrounds.Any(t => t < 0 || world.Tiles == null || t >= world.Tiles.Length ||
-                    !(world.Tiles[t].Environment == EnvironmentKind.Shallows || world.Tiles[t].Environment == EnvironmentKind.Lake)) ||
-                    camp.LastSelectedFishingGrounds.Distinct().Count() != camp.LastSelectedFishingGrounds.Count)
+                    !(world.Tiles[t].Environment == EnvironmentKind.Shallows || world.Tiles[t].Environment == EnvironmentKind.Lake ||
+                        world.Config.NeolithicSailingEnabled && world.Tiles[t].Environment == EnvironmentKind.Ocean)) ||
+                    camp.LastSelectedFishingGrounds.Distinct().Count() != camp.LastSelectedFishingGrounds.Count ||
+                    camp.LastSelectedFishingGrounds.Count(t => world.Tiles[t].Environment == EnvironmentKind.Ocean) > 1)
                     throw new InvalidOperationException("Invalid last-selected Fishing grounds.");
                 camp.LastSelectedFishingGrounds.Sort();
             }
@@ -869,7 +903,9 @@ namespace Anthropocene.Simulation
             {
                 society.FishingGroundKnowledge ??= new List<FishingGroundSnapshot>();
                 if (society.FishingGroundKnowledge.Any(s => s == null || s.TileId < 0 || world.Tiles == null || s.TileId >= world.Tiles.Length ||
-                    !(world.Tiles[s.TileId].Environment == EnvironmentKind.Shallows || world.Tiles[s.TileId].Environment == EnvironmentKind.Lake) ||
+                    !(world.Tiles[s.TileId].Environment == EnvironmentKind.Shallows || world.Tiles[s.TileId].Environment == EnvironmentKind.Lake ||
+                        world.Config.NeolithicSailingEnabled && world.Tiles[s.TileId].Environment == EnvironmentKind.Ocean &&
+                        s.Capital == 0 && s.OperationFraction == 0 && s.OperatorCampId == -1) ||
                     s.OperatorCampId < -1 || s.OperatorCampId >= 0 && !campIds.Contains(s.OperatorCampId) ||
                     !Finite(s.AccessibleFood) || s.AccessibleFood < 0 || !Finite(s.Biomass) || s.Biomass < 0 ||
                     !Finite(s.Condition) || s.Condition < 0 || s.Condition > 1 || !Finite(s.Capital) || s.Capital < 0 ||
@@ -896,6 +932,9 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class WorldState
     {
+        // Environment-owned reporting switches; never persisted or fingerprinted.
+        [NonSerialized] internal bool EconomicDiagnosticCapture;
+        [NonSerialized] internal bool DemandAllocationCapture;
         public const int GeneratorVersion = 16;
         public int Version = 7, Seed, Turn = 1, NextId = 1;
         // Live player-slot count (WP10a): fission creates AI slots mid-game. 0 means not recorded (older saves and hand-built worlds);

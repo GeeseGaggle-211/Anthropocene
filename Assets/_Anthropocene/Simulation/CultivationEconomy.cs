@@ -87,35 +87,63 @@ namespace Anthropocene.Simulation
             => Math.Min(1, config.ReferenceIntensity * Math.Sqrt(Math.Max(0, capital)));
 
         public static double EffortForCapital(SimulationConfig config, double capital)
+            => EffortForCapital(config, capital, config.Neolithic.CultivationMarginalEffortKneeQ);
+
+        public static double EffortForCapital(SimulationConfig config, double capital, double kneeQ)
         {
             double e = Math.Max(0, capital);
             double factor = config.Neolithic.CultivationMarginalEffortMultiplierPerTenth;
-            if (factor <= 1 || e <= 1) return e;
+            double reference = config.ReferenceIntensity;
+            double knee = Numbers.Clamp(kneeQ, 1e-12, 1);
+            double kneeCapital = Math.Pow(knee / reference, 2);
+            if (factor <= 1 || e <= kneeCapital) return e;
             double rate = Math.Log(factor) / .1;
             double q = Intensity(config, e);
-            return 1 + 2 / (config.ReferenceIntensity * rate) *
-                (Math.Exp(rate * (q - config.ReferenceIntensity)) - 1);
+            if (knee == reference)
+                return 1 + 2 / (reference * rate) *
+                    (Math.Exp(rate * (q - reference)) - 1);
+            return kneeCapital + 2 * knee /
+                (reference * reference * rate) *
+                (Math.Exp(rate * (q - knee)) - 1);
         }
 
         public static double AdditionalEffort(SimulationConfig config,
             double fromCapital, double toCapital)
+            => AdditionalEffort(config, fromCapital, toCapital,
+                config.Neolithic.CultivationMarginalEffortKneeQ);
+
+        public static double AdditionalEffort(SimulationConfig config,
+            double fromCapital, double toCapital, double kneeQ)
         {
             if (toCapital <= fromCapital) return 0;
             if (config.Neolithic.CultivationMarginalEffortMultiplierPerTenth <= 1)
                 return toCapital - fromCapital;
-            return Math.Max(0, EffortForCapital(config, toCapital) -
-                EffortForCapital(config, fromCapital));
+            return Math.Max(0, EffortForCapital(config, toCapital, kneeQ) -
+                EffortForCapital(config, fromCapital, kneeQ));
         }
 
         public static double CapitalForEffort(SimulationConfig config, double effort)
+            => CapitalForEffort(config, effort, config.Neolithic.CultivationMarginalEffortKneeQ);
+
+        public static double CapitalForEffort(SimulationConfig config, double effort, double kneeQ)
         {
             double weight = Math.Max(0, effort);
             double factor = config.Neolithic.CultivationMarginalEffortMultiplierPerTenth;
-            if (factor <= 1 || weight <= 1) return weight;
+            double reference = config.ReferenceIntensity;
+            double knee = Numbers.Clamp(kneeQ, 1e-12, 1);
+            double kneeCapital = Math.Pow(knee / reference, 2);
+            if (factor <= 1 || weight <= kneeCapital) return weight;
             double rate = Math.Log(factor) / .1;
-            double q = config.ReferenceIntensity + Math.Log(1 +
-                (weight - 1) * config.ReferenceIntensity * rate / 2) / rate;
-            return Math.Pow(Math.Min(1, q) / config.ReferenceIntensity, 2);
+            if (knee == reference)
+            {
+                double legacyQ = reference + Math.Log(1 +
+                    (weight - 1) * reference * rate / 2) / rate;
+                return Math.Pow(Math.Min(1, legacyQ) / reference, 2);
+            }
+            double q = knee + Math.Log(1 +
+                (weight - kneeCapital) * reference * reference * rate /
+                (2 * knee)) / rate;
+            return Math.Pow(Math.Min(1, q) / reference, 2);
         }
 
         public static double Decay(SimulationConfig config, double capital,
@@ -146,10 +174,19 @@ namespace Anthropocene.Simulation
         // first derivative agree with the legacy quadratic curve at qt.
         public static double EffortForCapital(SimulationConfig c, double capital)
             => NeolithicCapital.EffortForCapital(c, capital);
+        public static double EffortForCapital(WorldState w, Camp camp, double capital)
+            => NeolithicCapital.EffortForCapital(w.Config, capital,
+                SettlementProductionFrontier.EffectiveCultivationEffortKnee(w, camp));
         public static double AdditionalEffort(SimulationConfig c, double fromCapital, double toCapital)
             => NeolithicCapital.AdditionalEffort(c, fromCapital, toCapital);
+        public static double AdditionalEffort(WorldState w, Camp camp, double fromCapital, double toCapital)
+            => NeolithicCapital.AdditionalEffort(w.Config, fromCapital, toCapital,
+                SettlementProductionFrontier.EffectiveCultivationEffortKnee(w, camp));
         public static double CapitalForEffort(SimulationConfig c, double effort)
             => NeolithicCapital.CapitalForEffort(c, effort);
+        public static double CapitalForEffort(WorldState w, Camp camp, double effort)
+            => NeolithicCapital.CapitalForEffort(w.Config, effort,
+                SettlementProductionFrontier.EffectiveCultivationEffortKnee(w, camp));
         public static double Decay(SimulationConfig c, double capital, double operatingFraction, double years)
             => NeolithicCapital.Decay(c, capital, operatingFraction, years);
         public static double MeanDecayedCapital(SimulationConfig c, double capital,
@@ -168,7 +205,7 @@ namespace Anthropocene.Simulation
                 (t.Environment == EnvironmentKind.Temperate || t.Environment == EnvironmentKind.Tropical || t.Environment == EnvironmentKind.Cold);
             return !wooded ? n.OpenBuild : vegetation == VegetationTier.High ? n.ForestBuild : n.WoodlandBuild;
         }
-        private static double MaintenanceMultiplier(SimulationConfig c, Tile t, VegetationTier vegetation)
+        internal static double MaintenanceMultiplier(SimulationConfig c, Tile t, VegetationTier vegetation)
         {
             var n = c.Neolithic;
             bool wooded = t.Land && vegetation >= VegetationTier.Medium &&
@@ -325,8 +362,14 @@ namespace Anthropocene.Simulation
         }
         internal static AgriculturalLabor CalculateLabor(WorldState w, Camp camp, int[] footprint, FarmToolWorkBudget toolBudget = null, double segmentYears = 0)
         {
-            var plan = new AgriculturalLabor { Gatherers = Math.Max(0, camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(camp)) };
-            plan.FoodGatherers = Math.Max(0, plan.Gatherers - (camp.EconomicLabor?.MaterialGatherers ?? 0));
+            bool actor = camp.EconomicLabor?.ActorActivityAuthority == true;
+            var plan = new AgriculturalLabor
+            {
+                Gatherers = Math.Max(0, (actor ? Workers(camp, WorkforceRoles.Gatherer) : camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer)) - ExpeditionEconomy.CommittedCrew(camp))
+            };
+            plan.FoodGatherers = actor
+                ? Math.Max(0, Math.Min(plan.Gatherers, camp.EconomicLabor.ActorFoodGathererWorkers))
+                : Math.Max(0, plan.Gatherers - (camp.EconomicLabor?.MaterialGatherers ?? 0));
             if (!Enabled(camp) || camp.Population <= 0) return plan;
             plan.Footprint = footprint;
             plan.HarvestProductivity = HarvestProductivity(w, camp, footprint);
@@ -336,16 +379,20 @@ namespace Anthropocene.Simulation
                 var t = w.Tiles[id];
                 if (t.CultivationOperator != camp.Id) continue;
                 Factors(w.Config, t, out _, out double maint);
-                required += w.Config.Neolithic.MaintenanceWorkersPerTileE(w.Config.MaintenanceCoefficient) * maint * EffortForCapital(w.Config, t.CultivationCapital);
+                required += w.Config.Neolithic.MaintenanceWorkersPerTileE(w.Config.MaintenanceCoefficient) * maint * EffortForCapital(w, camp, t.CultivationCapital);
             }
             plan.RequiredMaintenance = required;
             double farmers = Workers(camp, WorkforceRoles.Farmer);
             // The shared portfolio may deliberately let existing fields decay
             // while building a more productive local field. Its explicit build
             // work cannot first be spent maintaining the abandoned capital.
-            double buildFarmers = w.Config.SharedCropHerdAllocationEnabled
+            double buildFarmers = actor
+                ? Math.Min(farmers, Math.Max(0, camp.EconomicLabor.ActorFieldExpansionWorkers))
+                : (w.Config.SharedCropHerdAllocationEnabled || camp.EconomicLabor?.PolicyAuthority == true)
                 ? Math.Min(farmers, Math.Max(0, camp.EconomicLabor?.ExpansionFarmers ?? 0)) : 0;
-            double upkeepFarmers = farmers - buildFarmers;
+            double upkeepFarmers = actor
+                ? Math.Min(Math.Max(0, farmers - buildFarmers), Math.Max(0, camp.EconomicLabor.ActorFieldOperationWorkers))
+                : farmers - buildFarmers;
             double years = segmentYears > 0 ? segmentYears : w.Config.TurnDays / w.Config.DaysPerYear;
             double efficiency = AgriculturalTechnology.MaintenanceEfficiency(w, camp);
             double availableCovered = Math.Min(upkeepFarmers, (toolBudget ?? new FarmToolWorkBudget(w, camp)).AvailableWorkerYears(w.Config.Neolithic.FarmToolFarmerYearsPerUnit) / years);
@@ -362,9 +409,12 @@ namespace Anthropocene.Simulation
             {
                 // Maintenance is a minimum, not a ceiling on harvesting employment.
                 // Explicit expansion time cannot simultaneously harvest or do upkeep.
-                plan.ExpansionFarmers = w.Config.SharedCropHerdAllocationEnabled ? buildFarmers
+                plan.ExpansionFarmers = actor ? buildFarmers
+                    : (w.Config.SharedCropHerdAllocationEnabled || camp.EconomicLabor.PolicyAuthority) ? buildFarmers
                     : Math.Min(plan.ExpansionFarmers, camp.EconomicLabor.ExpansionFarmers);
-                plan.OperatingFarmers = established ? farmers - plan.ExpansionFarmers : 0;
+                plan.OperatingFarmers = established
+                    ? (actor ? upkeepFarmers : farmers - plan.ExpansionFarmers)
+                    : 0;
             }
             if (AgriculturalTechnology.Plough(w, camp) && w.Config.Agriculture.PloughHarvest > 1 + 1e-9)
             {
@@ -395,7 +445,7 @@ namespace Anthropocene.Simulation
                 if (t.CultivationOperator >= 0 && t.CultivationOperator != camp.Id) continue;
                 var projected = LazyEcology.ProjectEcology(w, id, Math.Max(w.Days, t.LastEcologyUpdateDays));
                 double maintenance = MaintenanceMultiplier(w.Config, t, projected.CurrentVegetation);
-                required += w.Config.Neolithic.MaintenanceWorkersPerTileE(w.Config.MaintenanceCoefficient) * maintenance * EffortForCapital(w.Config, projected.CultivationCapital);
+                required += w.Config.Neolithic.MaintenanceWorkersPerTileE(w.Config.MaintenanceCoefficient) * maintenance * EffortForCapital(w, camp, projected.CultivationCapital);
             }
             return required;
         }
@@ -416,8 +466,8 @@ namespace Anthropocene.Simulation
                 double e = Math.Max(0, projected.CultivationCapital);
                 if (e >= ceiling - 1e-12) continue;
                 double bridgeCeiling = Math.Min(ceiling, Math.Pow(w.Config.GathererBridgeCeiling / w.Config.ReferenceIntensity, 2));
-                double openRoom = AdditionalEffort(w.Config, e, Math.Max(e, bridgeCeiling));
-                double woodedRoom = AdditionalEffort(w.Config, Math.Max(e, bridgeCeiling), ceiling);
+                double openRoom = AdditionalEffort(w, camp, e, Math.Max(e, bridgeCeiling));
+                double woodedRoom = AdditionalEffort(w, camp, Math.Max(e, bridgeCeiling), ceiling);
                 total += w.Config.Neolithic.BuildWorkerYearsPerTileE *
                     (openRoom * w.Config.Neolithic.OpenBuild + woodedRoom * BuildMultiplier(w.Config, t, projected.CurrentVegetation));
             }
@@ -702,7 +752,7 @@ namespace Anthropocene.Simulation
                     if (!cached[i])
                     {
                         cached[i] = true;
-                        NextStep(w, field, bridge, years, out scores[i], out steps[i], out costsPerEffort[i], out gains[i], cache);
+                        NextStep(w, camp, field, bridge, years, out scores[i], out steps[i], out costsPerEffort[i], out gains[i], cache);
                     }
                     double score = scores[i];
                     bool focused = field.Tile == camp.CultivationFocusTile;
@@ -715,12 +765,12 @@ namespace Anthropocene.Simulation
                 double usedE = unbounded ? bestStep
                     : c.Neolithic.CultivationMarginalEffortMultiplierPerTenth <= 1
                     ? Math.Min(bestStep, remaining / bestCostPerEffort)
-                    : Math.Min(bestStep, Math.Max(0, CapitalForEffort(c,
-                        EffortForCapital(c, currentE) + remaining / bestCostPerEffort) - currentE));
+                    : Math.Min(bestStep, Math.Max(0, CapitalForEffort(w, camp,
+                        EffortForCapital(w, camp, currentE) + remaining / bestCostPerEffort) - currentE));
                 if (usedE <= 1e-12) break;
                 candidates[best].Capital = Math.Min(ceiling, currentE + usedE);
                 double chargedEffort = c.Neolithic.CultivationMarginalEffortMultiplierPerTenth <= 1
-                    ? usedE : AdditionalEffort(c, currentE, candidates[best].Capital);
+                    ? usedE : AdditionalEffort(w, camp, currentE, candidates[best].Capital);
                 remaining = Math.Max(0, remaining - chargedEffort * bestCostPerEffort);
                 if (record != null)
                 {
@@ -743,7 +793,7 @@ namespace Anthropocene.Simulation
         // charged): the single definition the allocator and the planner's
         // expansion ladder share. score is 0 when the field cannot step;
         // annualGain is the step's annualised retained food (for that score).
-        private static void NextStep(WorldState w, HorizonCandidate field, bool bridge, double years,
+        private static void NextStep(WorldState w, Camp camp, HorizonCandidate field, bool bridge, double years,
             out double score, out double step, out double costPerEffort, out double annualGain, PlanningKernelCache cache = null)
         {
             score = 0; step = 0; costPerEffort = 0; annualGain = 0;
@@ -766,17 +816,17 @@ namespace Anthropocene.Simulation
             if (cost <= 0) return;
             double maintenance = MaintenanceMultiplier(c, tile, field.Ecology.CurrentVegetation);
             if (cache != null) cache.Investments++;
-            var investment = HorizonMarginalInvestment(w, tile, field.Ecology, e, de, years, cost, maintenance);
+            var investment = HorizonMarginalInvestment(w, tile, field.Ecology, e, de, years, cost, maintenance, camp);
             score = Math.Max(0, investment.AnnualizedFoodPerWorkerYear);
             step = de; costPerEffort = cost; annualGain = investment.AnnualizedRetainedFoodGain;
         }
 
         internal static double HorizonMarginalScore(WorldState w, Tile tile, EcologyView opening,
-            double capital, double step, double years, double costPerEffort, double maintenance)
-            => Math.Max(0, HorizonMarginalInvestment(w, tile, opening, capital, step, years, costPerEffort, maintenance).AnnualizedFoodPerWorkerYear);
+            double capital, double step, double years, double costPerEffort, double maintenance, Camp camp = null)
+            => Math.Max(0, HorizonMarginalInvestment(w, tile, opening, capital, step, years, costPerEffort, maintenance, camp).AnnualizedFoodPerWorkerYear);
 
         internal static FoodInvestmentForecast HorizonMarginalInvestment(WorldState w, Tile tile, EcologyView opening,
-            double capital, double step, double years, double costPerEffort, double maintenance)
+            double capital, double step, double years, double costPerEffort, double maintenance, Camp camp = null)
         {
             var c = w.Config; var n = c.Neolithic;
             // Field investment is spread across the horizon for efficacy, while
@@ -784,7 +834,7 @@ namespace Anthropocene.Simulation
             // Compare actual retained next-boundary food from the shared kernel;
             // gross managed flow that overfills the same pool has zero value.
             double chargedEffort = n.CultivationMarginalEffortMultiplierPerTenth <= 1
-                ? step : AdditionalEffort(c, capital, capital + step);
+                ? step : camp != null ? AdditionalEffort(w, camp, capital, capital + step) : AdditionalEffort(c, capital, capital + step);
             return FoodHorizonForecast.Investment(w, tile.Id, opening.Days,
                 years * c.DaysPerYear, capital, capital + .5 * step,
                 capital + step, 1, chargedEffort * costPerEffort,
@@ -797,7 +847,8 @@ namespace Anthropocene.Simulation
         // the once-reconciled bridge difference and tool service are written here.
         // The mean efficacy that served claims remains the preclaim estimate.
         public static void CommitHorizonExpansion(WorldState w, Camp camp, HorizonCultivationAllocation plan,
-            TurnRecord record, FarmToolWorkBudget toolBudget, HorizonCultivationAllocation preclaim = null)
+            TurnRecord record, FarmToolWorkBudget toolBudget, HorizonCultivationAllocation preclaim = null,
+            ResolutionMetrics metrics = null)
         {
             if (plan == null || plan.CampId != camp.Id) throw new ArgumentException("Invalid horizon cultivation proposal.");
             if (preclaim != null && (preclaim.CampId != camp.Id || !plan.Tiles.SequenceEqual(preclaim.Tiles)))
@@ -805,9 +856,14 @@ namespace Anthropocene.Simulation
             if (toolBudget != null)
             {
                 if (toolBudget.HorizonCommitted) throw new InvalidOperationException("Horizon farm tool service was already committed.");
+                double beforeTools = camp.Inventory.FarmTools;
                 double covered = toolBudget.ReservedMaintenanceWorkerYears + plan.CoveredFarmerWorkerYears;
                 double actual = toolBudget.Consume(covered, w.Config.Neolithic.FarmToolFarmerYearsPerUnit);
                 if (actual + 1e-8 < covered) throw new InvalidOperationException("Farm tool horizon budget changed after planning.");
+                if (metrics?.EconomicCapture == true)
+                    metrics.CapturePhysicalEvent("turn/" + record.Turn + "/camp/" + camp.Id + "/service/FarmTools",
+                        camp.Id, "final-service-fulfilment", "FarmTools", "good-units",
+                        Math.Max(0, beforeTools - camp.Inventory.FarmTools), "out", phase: "work-before-production");
                 toolBudget.HorizonCommitted = true;
             }
             Dictionary<int, EcologyBalance> balances = null;
@@ -914,7 +970,7 @@ namespace Anthropocene.Simulation
                     if (bridge || Intensity(c, e) < c.GathererBridgeCeiling) vb = n.OpenBuild;
                     double affordableE = n.CultivationMarginalEffortMultiplierPerTenth <= 1
                         ? remaining / (n.BuildWorkerYearsPerTileE * vb)
-                        : Math.Max(0, CapitalForEffort(c, EffortForCapital(c, e) +
+                        : Math.Max(0, CapitalForEffort(w, camp, EffortForCapital(w, camp, e) +
                             remaining / (n.BuildWorkerYearsPerTileE * vb)) - e);
                     double de = Math.Min(n.AllocationStepE, Math.Min(ceiling - e, affordableE));
                     if (!bridge && Intensity(c, e) < c.GathererBridgeCeiling) de = Math.Min(de, Math.Pow(c.GathererBridgeCeiling / c.ReferenceIntensity, 2) - e);
@@ -943,7 +999,7 @@ namespace Anthropocene.Simulation
                             gain += (afterFlow - beforeFlow) * c.DaysPerYear / 4;
                         }
                         double addedEffort = n.CultivationMarginalEffortMultiplierPerTenth <= 1
-                            ? de : AdditionalEffort(c, e, e + de);
+                            ? de : AdditionalEffort(w, camp, e, e + de);
                         double buildCost = addedEffort * n.BuildWorkerYearsPerTileE * vb;
                         score = gain / Math.Max(1e-12, buildCost + n.PlanningHorizonYears * n.MaintenanceWorkersPerTileE(c.MaintenanceCoefficient) * vm * addedEffort);
                         cache.Capital = e;
@@ -954,7 +1010,7 @@ namespace Anthropocene.Simulation
                         cache.HasScore = true;
                     }
                     double candidateEffort = n.CultivationMarginalEffortMultiplierPerTenth <= 1
-                        ? de : AdditionalEffort(c, e, e + de);
+                        ? de : AdditionalEffort(w, camp, e, e + de);
                     double candidateCost = candidateEffort * n.BuildWorkerYearsPerTileE * vb;
                     bool focused = id == camp.CultivationFocusTile;
                     if (score > 0 && (best < 0 || focused || best != camp.CultivationFocusTile && score > bestScore)) { best = id; bestIndex = candidateIndex; bestScore = score; step = de; cost = candidateCost; }

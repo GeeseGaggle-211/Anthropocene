@@ -14,8 +14,14 @@ namespace Anthropocene.Simulation
     public sealed class SettlementContact
     {
         public int Camp, Owner, Tile, Turn;
+#pragma warning disable SYSLIB0050
+        [OptionalField] public double ObservedDays = double.NaN;
+        [OptionalField] public int PopulationBand;
+#pragma warning restore SYSLIB0050
         public ContactSource Source;
         public bool Moved;
+        [OnDeserializing]
+        private void InitializeOptionalFields(StreamingContext context) { ObservedDays = double.NaN; PopulationBand = 0; }
         public SettlementContact Copy() => (SettlementContact)MemberwiseClone();
     }
 
@@ -135,12 +141,14 @@ namespace Anthropocene.Simulation
             while (lo <= hi) { int mid = (lo + hi) >> 1, c = Contacts[mid].Camp.CompareTo(camp); if (c == 0) return mid; if (c < 0) lo = mid + 1; else hi = mid - 1; }
             return ~lo;
         }
-        internal void Upsert(int camp, int owner, int tile, int turn, ContactSource source)
+        internal void Upsert(int camp, int owner, int tile, int turn, double observedDays, ContactSource source, int populationBand = 0)
         {
             int at = Index(camp);
-            if (at >= 0) { var c = Contacts[at]; c.Owner = owner; c.Tile = tile; c.Turn = turn; c.Source = source; c.Moved = false; }
-            else Contacts.Insert(~at, new SettlementContact { Camp = camp, Owner = owner, Tile = tile, Turn = turn, Source = source });
+            if (at >= 0) { var c = Contacts[at]; c.Owner = owner; c.Tile = tile; c.Turn = turn; c.ObservedDays = observedDays; c.Source = source; c.Moved = false; c.PopulationBand = populationBand; }
+            else Contacts.Insert(~at, new SettlementContact { Camp = camp, Owner = owner, Tile = tile, Turn = turn, ObservedDays = observedDays, Source = source, PopulationBand = populationBand });
         }
+        internal void Upsert(int camp, int owner, int tile, int turn, ContactSource source)
+            => Upsert(camp, owner, tile, turn, double.NaN, source, 0);
     }
 
     // A remembered tile: static geography only. It deliberately has no
@@ -166,10 +174,16 @@ namespace Anthropocene.Simulation
     // location is unknown; Turn is when it was last learned or refreshed.
     public sealed class SettlementContactObservation
     {
-        public readonly int Camp, Owner, Tile, Turn;
+        public readonly int Camp, Owner, Tile, Turn, PopulationBand;
+        public readonly double ObservedDays;
         public readonly ContactSource Source;
         public readonly bool Moved;
-        internal SettlementContactObservation(SettlementContact c) { Camp = c.Camp; Owner = c.Owner; Tile = c.Moved ? -1 : c.Tile; Turn = c.Turn; Source = c.Source; Moved = c.Moved; }
+        internal SettlementContactObservation(SettlementContact c, double fallbackObservedDays = 0)
+        {
+            Camp = c.Camp; Owner = c.Owner; Tile = c.Moved ? -1 : c.Tile; Turn = c.Turn;
+            ObservedDays = double.IsNaN(c.ObservedDays) ? fallbackObservedDays : c.ObservedDays;
+            Source = c.Source; Moved = c.Moved; PopulationBand = c.PopulationBand;
+        }
     }
 
     // Remembered knowledge: explored static geography and known-settlement
@@ -182,10 +196,12 @@ namespace Anthropocene.Simulation
     // Society; nothing scales with elapsed years or map size. Memory: 16 bytes per occupied 8x8 block plus ~32 bytes per contact, per Society.
     public static class ContactKnowledge
     {
+        // Coarse public population band: 1 + floor(log2 N) for N >= 1, 0 for an empty or unknown camp.
+        public static int PopulationBand(int population) => population <= 0 ? 0 : 1 + (int)Math.Floor(Math.Log(population, 2) + 1e-12);
         public static bool Remembers(Society s) => s.Progression.Era != Era.Paleolithic || s.Technology != Technology.None;
         public static ContactMemory MemoryOf(WorldState w, Society s) => s.Memory ?? (s.Memory = new ContactMemory(w.Config.Width));
 
-        private sealed class Sighting { public int Camp, Owner, Tile; }
+        private sealed class Sighting { public int Camp, Owner, Tile, Band; }
         private sealed class Update { public Society Society; public int[] Tiles; public HashSet<int> Vision; public Sighting[] Seen; }
 
         // Hinterland radius of a camp that has stayed `stationaryTurns` turns with `population` residents: it grows by HinterlandRingsPerTurn
@@ -229,7 +245,7 @@ namespace Anthropocene.Simulation
                 var seen = new List<Sighting>();
                 foreach (int tile in vision)
                     if (campsByTile.TryGetValue(tile, out var here))
-                        foreach (var c in here) if (c.SocietyId != s.Id) seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile });
+                        foreach (var c in here) if (c.SocietyId != s.Id) seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile, Band = PopulationBand(c.Population) });
                 seen.Sort((a, b) => a.Camp.CompareTo(b.Camp));
                 return new Update { Society = s, Tiles = explore.ToArray(), Vision = vision, Seen = seen.ToArray() };
             });
@@ -240,7 +256,7 @@ namespace Anthropocene.Simulation
                 // Blocks stamped at the load turn (saves that predate decay) first, then this turn's marks, then forgetting.
                 memory.Explored.StampUnstamped(turn);
                 foreach (int tile in u.Tiles) memory.Explored.Add(tile, turn);
-                foreach (var s in u.Seen) memory.Upsert(s.Camp, s.Owner, s.Tile, turn, ContactSource.Sighting);
+                foreach (var s in u.Seen) memory.Upsert(s.Camp, s.Owner, s.Tile, turn, w.Days, ContactSource.Sighting, s.Band);
                 // A recorded tile now in view without its camp means the camp moved away.
                 foreach (var c in memory.Contacts)
                     if (c.Turn != turn && !c.Moved && u.Vision.Contains(c.Tile)) { c.Moved = true; c.Tile = -1; }
@@ -254,7 +270,7 @@ namespace Anthropocene.Simulation
         public static void RecordTrade(WorldState w, Society society, Camp partner)
         {
             if (!Remembers(society) || partner.SocietyId == society.Id) return;
-            MemoryOf(w, society).Upsert(partner.Id, partner.Player, partner.Tile, w.Turn, ContactSource.Trade);
+            MemoryOf(w, society).Upsert(partner.Id, partner.Player, partner.Tile, w.Turn, w.Days, ContactSource.Trade, PopulationBand(partner.Population));
         }
 
         // Migration hook (WP10b): people moved between two known settlements, so each Society learns the other camp's
@@ -262,7 +278,7 @@ namespace Anthropocene.Simulation
         public static void RecordMigration(WorldState w, Society society, Camp other)
         {
             if (!Remembers(society) || other.SocietyId == society.Id) return;
-            MemoryOf(w, society).Upsert(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Migration);
+            MemoryOf(w, society).Upsert(other.Id, other.Player, other.Tile, w.Turn, w.Days, ContactSource.Migration, PopulationBand(other.Population));
         }
 
         // Kin hook (called by later fission work). The daughter receives a plain copy of
@@ -281,9 +297,9 @@ namespace Anthropocene.Simulation
                     copy.Contacts.RemoveAll(c => c.Camp == daughterCamp.Id || c.Camp == parentCamp.Id);
                     daughter.Memory = copy;
                 }
-                parentMemory.Upsert(daughterCamp.Id, daughterCamp.Player, daughterCamp.Tile, w.Turn, ContactSource.Kin);
+                parentMemory.Upsert(daughterCamp.Id, daughterCamp.Player, daughterCamp.Tile, w.Turn, w.Days, ContactSource.Kin, PopulationBand(daughterCamp.Population));
             }
-            if (Remembers(daughter)) MemoryOf(w, daughter).Upsert(parentCamp.Id, parentCamp.Player, parentCamp.Tile, w.Turn, ContactSource.Kin);
+            if (Remembers(daughter)) MemoryOf(w, daughter).Upsert(parentCamp.Id, parentCamp.Player, parentCamp.Tile, w.Turn, w.Days, ContactSource.Kin, PopulationBand(parentCamp.Population));
         }
 
         // Read side for observations: remembered static geography outside current
@@ -294,6 +310,9 @@ namespace Anthropocene.Simulation
             var corners = new HexCorners(w.Config.Width, w.Config.Height);
             return s.Memory.Explored.Tiles().Where(t => !visible.Contains(t)).OrderBy(t => t).Select(t => new RememberedTileObservation(w, w.Tiles[t], corners)).ToArray();
         }
+        internal static SettlementContactObservation[] Contacts(WorldState w, Society s)
+            => s.Memory == null ? Array.Empty<SettlementContactObservation>()
+                : s.Memory.Contacts.Select(c => new SettlementContactObservation(c, Math.Min(w.Days, Math.Max(0, c.Turn) * w.Config.TurnDays))).ToArray();
         internal static SettlementContactObservation[] Contacts(Society s)
             => s.Memory == null ? Array.Empty<SettlementContactObservation>() : s.Memory.Contacts.Select(c => new SettlementContactObservation(c)).ToArray();
 

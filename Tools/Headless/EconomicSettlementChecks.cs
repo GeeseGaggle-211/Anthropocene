@@ -113,6 +113,51 @@ internal static class EconomicSettlementChecks
         };
     }
 
+    private static void ScaleLocalPlantProductivity(WorldState world, double scale)
+    {
+        foreach (int id in world.Map.Radius(world.Camps[0].Tile, 1))
+        {
+            var tile = world.Tiles[id];
+            tile.Food *= scale; tile.PotentialFood *= scale;
+            for (int season = 0; season < tile.Seasons.Length; season++)
+            {
+                var profile = tile.Seasons[season];
+                profile.MaxFood = (float)(profile.MaxFood * scale);
+                profile.MaxPotentialFood = (float)(profile.MaxPotentialFood * scale);
+                tile.Seasons[season] = profile;
+            }
+        }
+    }
+
+    internal static WorldState DiagnosticVillage(int animals,
+        bool husbandry = true, Technology primary = Technology.Cultivation,
+        bool fields = true, double housing = 30, bool village = true)
+        => Village(animals, husbandry, primary, fields, housing, village);
+
+    internal static WorldState DiagnosticProductiveVillage(int animals = 8)
+    {
+        var world = Village(animals);
+        ScaleLocalPlantProductivity(world, 1000);
+        world.Config.DemographicModel = DemographicModel.LegacyQoLNetGrowth;
+        return world;
+    }
+
+    internal static WorldState DiagnosticMobileMixed(bool cultivation,
+        bool productive = false, int animals = 80)
+    {
+        var world = Village(animals, husbandry: true,
+            primary: Technology.AnimalHusbandry, fields: false,
+            housing: 0, village: false);
+        var camp = world.Camps[0];
+        camp.Technologies[(int)Technology.Cultivation] = cultivation;
+        world.Config.SecondaryTechnologyThreshold = 1e12;
+        if (productive) ScaleLocalPlantProductivity(world, 100000);
+        return world;
+    }
+
+    internal static WorldState DiagnosticPastoralOpportunity(Technology primary)
+        => PastoralOpportunity(primary);
+
     private static Order Movement(WorldState world)
     {
         var camp = world.Camps.OrderBy(c => c.Id).First();

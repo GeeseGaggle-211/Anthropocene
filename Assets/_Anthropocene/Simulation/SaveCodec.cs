@@ -12,10 +12,18 @@ namespace Anthropocene.Simulation
 {
     public static class SaveCodec
     {
-        private const string Magic = "ANTHROPOCENE-11", ExtendedMagic = "ANTHROPOCENE-12", LegacyMagic10 = "ANTHROPOCENE-10", LegacyMagic9 = "ANTHROPOCENE-9", LegacyMagic8 = "ANTHROPOCENE-8";
+        private const string Magic = "ANTHROPOCENE-11";
+        internal const string UnifiedMagic = "ANTHROPOCENE-16";
+        private const string LegacyMagic12 = "ANTHROPOCENE-12";
+        private const string LegacyMagic13 = "ANTHROPOCENE-13";
+        private const string LegacyMagic14 = "ANTHROPOCENE-14";
+        private const string LegacyMagic15 = "ANTHROPOCENE-15";
+        private const string LegacyMagic10 = "ANTHROPOCENE-10", LegacyMagic9 = "ANTHROPOCENE-9", LegacyMagic8 = "ANTHROPOCENE-8";
+        internal const ushort UnifiedMaskInt64Metadata = 1;
         // Shared writer/reader policy; this is a streaming byte limit, never an
-        // allocation size. Envelope 12 extends only the metadata length to Int64.
+        // allocation size. Unified envelope 16 extends metadata length to Int64.
         internal const long MaximumMetadataBytes = 8L * 1024 * 1024 * 1024;
+        private const int MaximumLegacyHeaderBytes = 512 * 1024 * 1024;
         private static DataContractSerializer Serializer(Type type) => new DataContractSerializer(type, new DataContractSerializerSettings { MaxItemsInObjectGraph = int.MaxValue });
         public static byte[] Save(WorldState world)
         {
@@ -30,6 +38,8 @@ namespace Anthropocene.Simulation
         public static void Save(WorldState world, Stream destination)
         {
             FisheryState.Normalize(world);
+            NormalizePhysicalContactTimes(world);
+            ValidateCampExtensionFields(world);
             RequireBoundOwnership(world);
             using (var zip = new GZipStream(destination, CompressionLevel.Fastest, true)) WritePayload(zip, world);
         }
@@ -37,6 +47,40 @@ namespace Anthropocene.Simulation
         {
             var owners = world.Societies.ToDictionary(s => s.Id);
             if (world.Camps.Any(c => !owners.TryGetValue(c.SocietyId, out var owner) || !ReferenceEquals(c.People, owner))) throw new InvalidOperationException("Bind society ownership at the world-construction boundary before saving.");
+        }
+        internal static bool UsesUnifiedEnvelope(WorldState world)
+        {
+            if (world?.Config != null && world.Config.UsesSave16Extensions()) return true;
+            if (world?.Camps != null)
+            {
+                for (int i = 0; i < world.Camps.Count; i++)
+                {
+                    var c = world.Camps[i];
+                    if (c == null) continue;
+                    if (c.PhysicalClothingPerCapita.HasValue || c.SettledExpectationEstablished || c.SettlingYears != 0 || c.SiteYears != 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+        private static void ValidateCampExtensionFields(WorldState world)
+        {
+            if (world?.Camps == null) return;
+            foreach (var camp in world.Camps)
+            {
+                if (camp == null) continue;
+                if (camp.ParentCampId < -1)
+                    throw new InvalidDataException("Invalid parent camp identity.");
+                if (camp.PhysicalClothingPerCapita.HasValue)
+                {
+                    double value = camp.PhysicalClothingPerCapita.Value;
+                    if (double.IsNaN(value) || double.IsInfinity(value) || value < 0 || value > 1)
+                        throw new InvalidDataException("Invalid physical clothing coverage.");
+                }
+                if (double.IsNaN(camp.SettlingYears) || double.IsInfinity(camp.SettlingYears) || camp.SettlingYears < 0 ||
+                    double.IsNaN(camp.SiteYears) || double.IsInfinity(camp.SiteYears) || camp.SiteYears < 0)
+                    throw new InvalidDataException("Invalid settling tenure.");
+            }
         }
         // The uncompressed save payload. Save compresses it; Fingerprint hashes
         // it directly, so state hashing never depends on compressor output or cost.
@@ -47,15 +91,16 @@ namespace Anthropocene.Simulation
             {
                 // Geography dominates the save. Fixed primitive records avoid reflection and repeated XML member names for every tile.
                 var metadata = CopyWithoutTiles(world, true);
+                bool unified = UsesUnifiedEnvelope(world);
                 // Count then emit the same committed graph. Two linear passes
                 // avoid a metadata-sized array or temporary file, and preserve
-                // envelope-11 payloads/fingerprints below the Int32 boundary.
+                // envelope-11 payloads/fingerprints below the Int32 boundary when opt-in flags are off.
                 long length;
                 using (var counter = new MetadataWriteStream(null, MaximumMetadataBytes))
                 {
                     WriteMetadata(counter, metadata); length = counter.Length;
                 }
-                WriteMetadataPrefix(writer, length);
+                WriteMetadataPrefix(writer, length, unified);
                 using (var emitted = new MetadataWriteStream(buffered, length))
                 {
                     WriteMetadata(emitted, metadata);
@@ -93,30 +138,155 @@ namespace Anthropocene.Simulation
                 return Load(input);
         }
         public static WorldState Load(Stream input)
+            => LoadCore(input, allowCanonicalNullGeneration: false, out _);
+
+        private static bool IsCurrentTileModel(string magic)
+            => magic == Magic || magic == UnifiedMagic || magic == LegacyMagic12 || magic == LegacyMagic13 || magic == LegacyMagic14 || magic == LegacyMagic15;
+
+        private static bool IsBinaryXmlElementStart(byte b) => b >= 0x40 && b <= 0x77;
+
+        private static byte[] ReadExactBytes(BinaryReader reader, int count)
+        {
+            var data = new byte[count];
+            for (int read = 0; read < count;)
+            {
+                int n = reader.Read(data, read, count - read);
+                if (n <= 0) throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+                read += n;
+            }
+            return data;
+        }
+
+        private static byte[] SerializeMetadataBytes(WorldState world)
+        {
+            using (var output = new MemoryStream())
+            {
+                WriteMetadata(output, world);
+                return output.ToArray();
+            }
+        }
+
+        private static WorldState LoadCore(Stream input, bool allowCanonicalNullGeneration, out string magic)
         {
             using (var zip = new GZipStream(input, CompressionMode.Decompress, true))
             using (var buffered = new BufferedStream(zip, 65536))
             using (var reader = new BinaryReader(buffered))
             {
-                string magic = reader.ReadString();
-                if (magic != Magic && magic != ExtendedMagic && magic != LegacyMagic10 && magic != LegacyMagic9 && magic != LegacyMagic8) throw new InvalidDataException("Unsupported save format: this opening requires separate regional and local moisture. The older save is preserved.");
-                bool currentModel = magic == Magic || magic == ExtendedMagic;
-                long headerLength = magic == ExtendedMagic ? reader.ReadInt64() : reader.ReadInt32();
+                magic = reader.ReadString();
+                bool currentModel = IsCurrentTileModel(magic);
+                if (!currentModel && magic != LegacyMagic10 && magic != LegacyMagic9 && magic != LegacyMagic8)
+                    throw new InvalidDataException("Unsupported save format: this opening requires separate regional and local moisture. The older save is preserved.");
+                if (allowCanonicalNullGeneration && !currentModel)
+                    throw new InvalidDataException("Unsupported canonical fingerprint-save envelope.");
+
+                bool legacyHistory = false, legacySubsistence = false, legacySave15 = false;
+                long headerLength;
+                Stream metadataSource = buffered;
+                if (magic == UnifiedMagic)
+                {
+                    ushort extensionMask = reader.ReadUInt16();
+                    if (extensionMask != UnifiedMaskInt64Metadata)
+                        throw new InvalidDataException("Unsupported ANTHROPOCENE-16 extension mask.");
+                    headerLength = reader.ReadInt64();
+                }
+                else if (magic == LegacyMagic12)
+                {
+                    // Non-seeking 8-byte probe distinguishes b39ce24 Int64 extended saves from
+                    // legacy r5 Int32 + Binary XML HistoryMagic saves on non-seekable GZipStream.
+                    byte[] probe = ReadExactBytes(reader, 8);
+                    long rawInt64 = BinaryPrimitives.ReadInt64LittleEndian(probe);
+                    int rawInt32 = BinaryPrimitives.ReadInt32LittleEndian(probe);
+                    if (rawInt64 >= 1 && rawInt64 <= MaximumMetadataBytes)
+                    {
+                        headerLength = rawInt64;
+                    }
+                    else if (rawInt32 >= 4 && rawInt32 <= MaximumLegacyHeaderBytes && IsBinaryXmlElementStart(probe[4]))
+                    {
+                        headerLength = rawInt32;
+                        metadataSource = new PrefixedReadStream(new[] { probe[4], probe[5], probe[6], probe[7] }, buffered);
+                        legacyHistory = true;
+                    }
+                    else
+                    {
+                        ValidateMetadataLength(rawInt64);
+                        headerLength = rawInt64;
+                    }
+                }
+                else if (magic == LegacyMagic13)
+                {
+                    legacyHistory = true;
+                    headerLength = reader.ReadInt32();
+                }
+                else if (magic == LegacyMagic14)
+                {
+                    byte flags = reader.ReadByte();
+                    if ((flags & ~3) != 0 || ((flags & 2) != 0 && (flags & 1) == 0))
+                        throw new InvalidDataException("Invalid Save14 extension flags.");
+                    legacyHistory = (flags & 1) != 0;
+                    legacySubsistence = true;
+                    headerLength = reader.ReadInt32();
+                }
+                else if (magic == LegacyMagic15)
+                {
+                    byte flags = reader.ReadByte();
+                    if ((flags & ~7) != 0 || ((flags & 2) != 0 && (flags & 1) == 0))
+                        throw new InvalidDataException("Invalid Save15 extension flags.");
+                    legacyHistory = (flags & 1) != 0;
+                    legacySubsistence = (flags & 4) != 0;
+                    legacySave15 = true;
+                    headerLength = reader.ReadInt32();
+                }
+                else
+                {
+                    headerLength = reader.ReadInt32();
+                }
+
                 ValidateMetadataLength(headerLength);
                 WorldState world;
-                using (var header = new MetadataReadStream(buffered, headerLength))
-                using (var xml = XmlDictionaryReader.CreateBinaryReader(header, XmlDictionaryReaderQuotas.Max))
+                if (allowCanonicalNullGeneration)
                 {
-                    world = (WorldState)Serializer(typeof(WorldState)).ReadObject(xml);
-                    if (xml.MoveToContent() != XmlNodeType.None || header.Remaining != 0)
-                        throw new InvalidDataException("Trailing save metadata.");
+                    if (headerLength > MaximumLegacyHeaderBytes)
+                        throw new InvalidDataException("Canonical fingerprint header exceeds supported size.");
+                    var headerBytes = new byte[headerLength];
+                    using (var header = new MetadataReadStream(metadataSource, headerLength))
+                    {
+                        int offset = 0;
+                        while (offset < headerBytes.Length)
+                        {
+                            int n = header.Read(headerBytes, offset, headerBytes.Length - offset);
+                            if (n <= 0) throw new EndOfStreamException("Truncated save metadata.");
+                            offset += n;
+                        }
+                        if (header.Remaining != 0) throw new InvalidDataException("Trailing save metadata.");
+                    }
+                    using (var xml = XmlDictionaryReader.CreateBinaryReader(headerBytes, XmlDictionaryReaderQuotas.Max))
+                    {
+                        world = (WorldState)Serializer(typeof(WorldState)).ReadObject(xml);
+                        if (xml.MoveToContent() != XmlNodeType.None)
+                            throw new InvalidDataException("Trailing save metadata.");
+                    }
+                    if (world.Generation != null || !SerializeMetadataBytes(world).SequenceEqual(headerBytes))
+                        throw new InvalidDataException("Canonical fingerprint header is not the complete canonical serialized header.");
+                    world.Generation = new GenerationReport();
+                }
+                else
+                {
+                    using (var header = new MetadataReadStream(metadataSource, headerLength))
+                    using (var xml = XmlDictionaryReader.CreateBinaryReader(header, XmlDictionaryReaderQuotas.Max))
+                    {
+                        world = (WorldState)Serializer(typeof(WorldState)).ReadObject(xml);
+                        if (xml.MoveToContent() != XmlNodeType.None || header.Remaining != 0)
+                            throw new InvalidDataException("Trailing save metadata.");
+                    }
                 }
                 // Generators 8-11 change profiles already stored in this format. Preserve old
                 // profiles and generator metadata; aquatic condition uses its original rules
                 // for pre-11 saves. No implicit geography or plankton regeneration.
-                if (world.Version != 7 || world.Config.Version != 7 || world.Generation.GeneratorVersion < 7 || world.Generation.GeneratorVersion > WorldState.GeneratorVersion) throw new InvalidDataException("Unsupported save version; regeneration is never implicit.");
+                if (world.Version != 7 || world.Config.Version != 7 || world.Generation == null || world.Generation.GeneratorVersion < 7 || world.Generation.GeneratorVersion > WorldState.GeneratorVersion) throw new InvalidDataException("Unsupported save version; regeneration is never implicit.");
+                if (legacySubsistence) world.Config.Neolithic.SubsistenceNeedsCovered = true;
                 Ownership.Bind(world);
                 MigrateGenerationalDefaults(world);
+                NormalizePhysicalContactTimes(world);
                 world.Config.MigrateMissingPhysicalFoodHorizons();
                 world.Config.Neolithic.MigrateLegacyMaterialReserveDuration(world.Config.TurnDays / world.Config.DaysPerYear);
                 if (!currentModel)
@@ -168,6 +338,51 @@ namespace Anthropocene.Simulation
                     world.Tiles[i] = tile;
                 }
                 world.Resources = currentModel || magic == LegacyMagic10 ? (reader.ReadBoolean() ? ResourceCodec.Read(reader, count) : null) : (magic == LegacyMagic9 ? ResourceCodec.Read(reader, count) : null);
+                if (legacyHistory)
+                {
+                    // Legacy r5 v12-v15 trailing AutonomousElderHistorySave block (v3-v5 receipts retired).
+                    // Validate length and consume exact bytes so any Save14/Save15 tail aligns cleanly.
+                    int extLength = reader.ReadInt32();
+                    if (extLength < 1 || extLength > 16 * 1024 * 1024)
+                        throw new InvalidDataException("Invalid autonomous history extension length.");
+                    ReadExactBytes(reader, extLength);
+                }
+                if (legacySubsistence)
+                {
+                    if (reader.ReadInt32() != world.Camps.Count) throw new InvalidDataException("Invalid Save14 camp count.");
+                    foreach (var camp in world.Camps.OrderBy(c => c.Id))
+                    {
+                        if (reader.ReadInt32() != camp.Id) throw new InvalidDataException("Invalid Save14 camp identity.");
+                        if (!reader.ReadBoolean()) continue;
+                        double value = reader.ReadDouble();
+                        if (double.IsNaN(value) || double.IsInfinity(value) || value < 0 || value > 1)
+                            throw new InvalidDataException("Invalid Save14 physical clothing coverage.");
+                        camp.PhysicalClothingPerCapita = value;
+                    }
+                }
+                if (legacySave15)
+                {
+                    byte rules = reader.ReadByte();
+                    if ((rules & ~3) != 0 || rules == 0) throw new InvalidDataException("Invalid Save15 rule flags.");
+                    world.Config.SettlingGraceOnce = (rules & 1) != 0; world.Config.PlantTentsEnabled = (rules & 2) != 0;
+                    double clothPerTent = reader.ReadDouble();
+                    if (double.IsNaN(clothPerTent) || double.IsInfinity(clothPerTent) || clothPerTent < 0)
+                        throw new InvalidDataException("Invalid Save15 cloth per tent.");
+                    world.Config.Neolithic.ClothPerLightHousing = clothPerTent;
+                    if (reader.ReadInt32() != world.Camps.Count) throw new InvalidDataException("Invalid Save15 camp count.");
+                    foreach (var camp in world.Camps.OrderBy(c => c.Id))
+                    {
+                        if (reader.ReadInt32() != camp.Id) throw new InvalidDataException("Invalid Save15 camp identity.");
+                        camp.SettledExpectationEstablished = reader.ReadBoolean();
+                        camp.SettlingYears = reader.ReadDouble(); camp.SiteYears = reader.ReadDouble();
+                        if (double.IsNaN(camp.SettlingYears) || double.IsInfinity(camp.SettlingYears) || camp.SettlingYears < 0 ||
+                            double.IsNaN(camp.SiteYears) || double.IsInfinity(camp.SiteYears) || camp.SiteYears < 0)
+                            throw new InvalidDataException("Invalid Save15 settling tenure.");
+                    }
+                }
+                if (allowCanonicalNullGeneration && buffered.ReadByte() != -1)
+                    throw new InvalidDataException("Trailing bytes after canonical fingerprint payload.");
+                ValidateCampExtensionFields(world);
                 NeolithicProduction.NormalizeFixedHousing(world);
                 IrrigationEconomy.Validate(world);
                 FisheryState.Normalize(world);
@@ -187,8 +402,11 @@ namespace Anthropocene.Simulation
         }
         // Fixed tile record: 109 bytes of tile fields plus four 16-float season profiles.
         // Envelopes 8/9 lack Cultivation; envelope 10 lacks capital and operator.
-        private static int TileRecordBytes(string magic) => 93 + 4 * 16 * 4
-            + (magic == Magic || magic == ExtendedMagic || magic == LegacyMagic10 ? 4 : 0) + (magic == Magic || magic == ExtendedMagic ? 12 : 0);
+        private static int TileRecordBytes(string magic)
+        {
+            bool current = IsCurrentTileModel(magic);
+            return 93 + 4 * 16 * 4 + (current || magic == LegacyMagic10 ? 4 : 0) + (current ? 12 : 0);
+        }
         private static void WriteMetadata(Stream stream, WorldState metadata)
         {
             using (var xml = XmlDictionaryWriter.CreateBinaryWriter(stream, null, null, false)) Serializer(typeof(WorldState)).WriteObject(xml, metadata);
@@ -197,11 +415,54 @@ namespace Anthropocene.Simulation
         {
             if (length < 1 || length > MaximumMetadataBytes) throw new InvalidDataException("Invalid save metadata size (supported range: 1 byte to 8 GiB).");
         }
-        internal static void WriteMetadataPrefix(BinaryWriter writer, long length)
+        internal static void WriteMetadataPrefix(BinaryWriter writer, long length, bool forceUnified = false)
         {
             ValidateMetadataLength(length);
-            writer.Write(length <= int.MaxValue ? Magic : ExtendedMagic);
-            if (length <= int.MaxValue) writer.Write((int)length); else writer.Write(length);
+            if (!forceUnified && length <= int.MaxValue)
+            {
+                writer.Write(Magic);
+                writer.Write((int)length);
+            }
+            else
+            {
+                writer.Write(UnifiedMagic);
+                writer.Write(UnifiedMaskInt64Metadata);
+                writer.Write(length);
+            }
+        }
+        // Lightweight non-seeking stream prefix for legacy ANTHROPOCENE-12 dispatch on GZipStream.
+        // Never owns or disposes the tail stream.
+        internal sealed class PrefixedReadStream : Stream
+        {
+            private readonly byte[] prefix;
+            private readonly Stream tail;
+            private int position;
+            internal PrefixedReadStream(byte[] prefix, Stream tail)
+            {
+                this.prefix = prefix ?? throw new ArgumentNullException(nameof(prefix));
+                this.tail = tail ?? throw new ArgumentNullException(nameof(tail));
+            }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                if (count <= 0) return 0;
+                if (position < prefix.Length)
+                {
+                    int copy = Math.Min(count, prefix.Length - position);
+                    Buffer.BlockCopy(prefix, position, buffer, offset, copy);
+                    position += copy;
+                    return copy;
+                }
+                return tail.Read(buffer, offset, count);
+            }
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
         // These wrappers never own their underlying stream. All counters are
         // Int64; neither path allocates from an untrusted declared length.
@@ -269,6 +530,17 @@ namespace Anthropocene.Simulation
         private static int GetInt(byte[] b, ref int o) { int value = BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(b, o, 4)); o += 4; return value; }
         private static float GetFloat(byte[] b, ref int o) => BitConverter.Int32BitsToSingle(GetInt(b, ref o));
         private static double GetDouble(byte[] b, ref int o) { double value = BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(new ReadOnlySpan<byte>(b, o, 8))); o += 8; return value; }
+        private static void NormalizePhysicalContactTimes(WorldState world)
+        {
+            foreach (var society in world.Societies ?? new System.Collections.Generic.List<Society>())
+                foreach (var contact in society.Memory?.Contacts ?? new System.Collections.Generic.List<SettlementContact>())
+                {
+                    if (double.IsNaN(contact.ObservedDays))
+                        contact.ObservedDays = Math.Min(world.Days, Math.Max(0, contact.Turn) * world.Config.TurnDays);
+                    if (double.IsInfinity(contact.ObservedDays) || contact.ObservedDays < 0 || contact.ObservedDays > world.Days + 1e-8)
+                        throw new InvalidDataException("Invalid physical contact timestamp.");
+                }
+        }
         private static void MigrateGenerationalDefaults(WorldState world)
         {
             var config = world.Config;
@@ -349,6 +621,46 @@ namespace Anthropocene.Simulation
             }
         }
         private static WorldState CopyWithoutTiles(WorldState w, bool canonicalizeSocieties = false) => new WorldState { PastureAgreements=w.PastureAgreements?.OrderBy(a=>a.Id).ToList(), NextPastureAgreement=w.NextPastureAgreement, Weirs = w.Weirs?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), Kilns = w.Kilns?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), SubsistenceClaims = w.SubsistenceClaims?.OrderBy(c => c.Tile).ThenBy(c => c.Resource).ToList(), Canals = w.Canals?.OrderBy(s => s.Id).ToList(), IrrigatedFields = w.IrrigatedFields?.OrderBy(f => f.Tile).ToList(), MaterialSources = w.MaterialSources, MaterialKnowledge = w.MaterialKnowledge?.OrderBy(k => k == null ? int.MinValue : k.Society).ThenBy(k => k == null ? int.MinValue : k.Tile).ThenBy(k => k == null ? null : k.Source, StringComparer.Ordinal).ThenBy(k => k == null ? -1 : (int)k.Material).ThenBy(k => k == null ? double.NegativeInfinity : k.SurveyedDays).ThenBy(k => k == null ? double.NegativeInfinity : k.DiscoveredDays).ThenBy(k => k == null ? int.MinValue : k.ObservedBand).ToList(), FixedHousing = w.FixedHousing?.OrderBy(s => s.CampId).ThenBy(s => s.Tile).ToList(), FisherySites = w.FisherySites?.OrderBy(s => s.TileId).ToList(), DemographicMigrations = w.DemographicMigrations, Version = w.Version, Seed = w.Seed, Turn = w.Turn, NextId = w.NextId, PlayerCount = w.PlayerCount, Days = w.Days, Config = w.Config, Camps = w.Camps, Societies = canonicalizeSocieties ? w.Societies?.Select(s => s?.WithSortedSurveyMemory()).ToList() : w.Societies, Improvements = w.Improvements, Hunters = w.Hunters, Herds = w.Herds, Rivers = w.Rivers, History = w.History, Generation = w.Generation, Tiles = null };
+        private static WorldState CanonicalForFingerprint(WorldState w)
+        {
+            FisheryState.Normalize(w);
+            NormalizePhysicalContactTimes(w);
+            ValidateCampExtensionFields(w);
+            var copy = new WorldState
+            {
+                PastureAgreements = w.PastureAgreements?.OrderBy(a => a.Id).ToList(),
+                NextPastureAgreement = w.NextPastureAgreement,
+                Weirs = w.Weirs?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value),
+                Kilns = w.Kilns?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value),
+                SubsistenceClaims = w.SubsistenceClaims?.OrderBy(c => c.Tile).ThenBy(c => c.Resource).ToList(),
+                Canals = w.Canals?.OrderBy(s => s.Id).ToList(),
+                IrrigatedFields = w.IrrigatedFields?.OrderBy(f => f.Tile).ToList(),
+                MaterialSources = w.MaterialSources,
+                MaterialKnowledge = w.MaterialKnowledge,
+                FixedHousing = w.FixedHousing?.OrderBy(s => s.CampId).ThenBy(s => s.Tile).ToList(),
+                FisherySites = w.FisherySites?.OrderBy(s => s.TileId).ToList(),
+                DemographicMigrations = w.DemographicMigrations,
+                Version = w.Version,
+                Seed = w.Seed,
+                Turn = w.Turn,
+                NextId = w.NextId,
+                PlayerCount = w.PlayerCount,
+                Days = w.Days,
+                Config = w.Config,
+                Tiles = w.Tiles,
+                Camps = w.Camps.OrderBy(c => c.Id).ToList(),
+                Societies = w.Societies.OrderBy(s => s.Id).ToList(),
+                Improvements = w.Improvements.OrderBy(i => i.Id).ToList(),
+                Hunters = w.Hunters.OrderBy(h => h.Id).ToList(),
+                Herds = w.Herds.OrderBy(h => h.Id).ToList(),
+                Rivers = w.Rivers,
+                History = w.History,
+                Generation = null,
+                Resources = w.Resources
+            };
+            RequireBoundOwnership(copy);
+            return copy;
+        }
         public static string ConfigurationHash(SimulationConfig config)
         {
             using (var output = new MemoryStream())
@@ -360,13 +672,49 @@ namespace Anthropocene.Simulation
         public static string Fingerprint(WorldState w)
         {
             // Exclude wall-clock generation timings and memory warnings from authoritative state hashing.
-            FisheryState.Normalize(w);
-            var copy = new WorldState { PastureAgreements=w.PastureAgreements?.OrderBy(a=>a.Id).ToList(), NextPastureAgreement=w.NextPastureAgreement, Weirs = w.Weirs?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), Kilns = w.Kilns?.OrderBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value), SubsistenceClaims = w.SubsistenceClaims?.OrderBy(c => c.Tile).ThenBy(c => c.Resource).ToList(), Canals = w.Canals?.OrderBy(s => s.Id).ToList(), IrrigatedFields = w.IrrigatedFields?.OrderBy(f => f.Tile).ToList(), MaterialSources = w.MaterialSources, MaterialKnowledge = w.MaterialKnowledge, FixedHousing = w.FixedHousing?.OrderBy(s => s.CampId).ThenBy(s => s.Tile).ToList(), FisherySites = w.FisherySites?.OrderBy(s => s.TileId).ToList(), DemographicMigrations = w.DemographicMigrations, Version = w.Version, Seed = w.Seed, Turn = w.Turn, NextId = w.NextId, PlayerCount = w.PlayerCount, Days = w.Days, Config = w.Config, Tiles = w.Tiles, Camps = w.Camps.OrderBy(c => c.Id).ToList(), Societies = w.Societies.OrderBy(s => s.Id).ToList(), Improvements = w.Improvements.OrderBy(i => i.Id).ToList(), Hunters = w.Hunters.OrderBy(h => h.Id).ToList(), Herds = w.Herds.OrderBy(h => h.Id).ToList(), Rivers = w.Rivers, History = w.History, Generation = null, Resources = w.Resources };
-            RequireBoundOwnership(copy);
+            var copy = CanonicalForFingerprint(w);
             using (var hash = SHA256.Create())
             {
                 using (var hashing = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write)) WritePayload(hashing, copy);
                 return BitConverter.ToString(hash.Hash).Replace("-", "");
+            }
+        }
+        public static string PayloadFingerprint(byte[] snapshot)
+        {
+            using (var input = new MemoryStream(snapshot))
+            using (var zip = new GZipStream(input, CompressionMode.Decompress))
+            using (var hash = SHA256.Create())
+                return BitConverter.ToString(hash.ComputeHash(zip)).Replace("-", "");
+        }
+        // Single authoritative export for bridge canonical fingerprint snapshots (eliminating duplicate WorldState field copies).
+        public static byte[] SaveCanonicalFingerprintPayload(WorldState world)
+        {
+            var copy = CanonicalForFingerprint(world);
+            using (var output = new MemoryStream())
+            {
+                using (var zip = new GZipStream(output, CompressionLevel.Fastest, true)) WritePayload(zip, copy);
+                return output.ToArray();
+            }
+        }
+        // Validates and loads a canonical fingerprint snapshot (v11..v16), verifying Generation==null,
+        // canonical XML header equality, zero trailing bytes, full uncompressed payload SHA-256 parity
+        // on current envelopes, and optional expectedFingerprint match.
+        public static WorldState ValidateCanonicalFingerprintPayload(byte[] snapshot, string expectedFingerprint = null)
+        {
+            if (snapshot == null || snapshot.Length == 0)
+                throw new InvalidDataException("Empty canonical fingerprint snapshot.");
+            using (var input = new MemoryStream(snapshot))
+            {
+                var world = LoadCore(input, allowCanonicalNullGeneration: true, out string magic);
+                string payloadFp = (magic == Magic || magic == UnifiedMagic || expectedFingerprint != null) ? PayloadFingerprint(snapshot) : null;
+                string worldFp = (magic == Magic || magic == UnifiedMagic || expectedFingerprint != null) ? Fingerprint(world) : null;
+                if ((magic == Magic || magic == UnifiedMagic) && payloadFp != worldFp)
+                    throw new InvalidDataException("Canonical fingerprint payload hash does not match validated WorldState.");
+                if (expectedFingerprint != null &&
+                    (!string.Equals(payloadFp, expectedFingerprint, StringComparison.OrdinalIgnoreCase) ||
+                     !string.Equals(worldFp, expectedFingerprint, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("Canonical fingerprint snapshot does not match expected fingerprint.");
+                return world;
             }
         }
         // Compare pre-overlay authoritative fields without mutating the original world.

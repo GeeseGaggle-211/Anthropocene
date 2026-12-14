@@ -43,6 +43,8 @@ namespace Anthropocene.Simulation
         public readonly int Turn;
         public long PlanCalls, ForecastCalls, LocalSourceQueries, SourceLookups, DepositEdges, BodyScans;
         public long FoodForecastQueries, FoodInvestmentComparisons;
+        // Elder raw settlement: structural visits proving one global camp index plus local allowance work.
+        public long RawSettlementCampIndexEntries, RawSettlementNeedRows, RawSettlementAllowanceRows, RawSettlementSourceQueries;
         // Planner work counts (Docs/SharedAllocationValidation.md, planner cost):
         // transient, opt-in through ResolutionMetrics.CaptureDetailedCounters.
         public long SharedAllocations, SharedOperationChoices, SharedHerdChoices, ExpansionLadderBuilds, HerdLadderBuilds, PastureScans;
@@ -61,6 +63,14 @@ namespace Anthropocene.Simulation
     public static class AiPlanning
     {
         public static PlanningResult Decide(WorldState world, PhaseExecution execution = null, int excludedPlayer = -1)
+            => DecideCore(world, execution, excludedPlayer, true);
+
+        internal static PlanningResult DecideWithEconomicDiagnostics(
+            WorldState world, PhaseExecution execution,
+            bool boundFieldCapitalByService, int excludedPlayer = -1)
+            => DecideCore(world, execution, excludedPlayer, boundFieldCapitalByService);
+
+        private static PlanningResult DecideCore(WorldState world, PhaseExecution execution, int excludedPlayer, bool boundFieldCapitalByService)
         {
             SmoothCalendar.RequireCurrentBoundary(world);
             using var profile = PhaseProfile.Scope("Decide");
@@ -71,7 +81,7 @@ namespace Anthropocene.Simulation
             // AI chooses movement from the filtered view. Economic automation
             // runs once in TurnPlanner after effective camp destinations are
             // fixed, so observation construction never triggers an early plan.
-            var decisions = (execution ?? new PhaseExecution()).Map(camps, c => new HeuristicTribePolicy().Decide(new AgentObservationBuilder().Build(world, c.Player, index), c.Mandate));
+            var decisions = (execution ?? new PhaseExecution()).Map(camps, c => new HeuristicTribePolicy(boundFieldCapitalByService).Decide(new AgentObservationBuilder().Build(world, c.Player, index), c.Mandate));
             for (int i = 0; i < camps.Length; i++) { result.Orders[camps[i].Player] = decisions[i].Orders; result.Traces.Add(decisions[i].Trace); }
             result.Milliseconds = timer.Elapsed.TotalMilliseconds; return result;
         }
@@ -85,6 +95,47 @@ namespace Anthropocene.Simulation
         // validation harness opts in; it is transient and never enters a save,
         // observation, or authoritative turn record.
         public static bool CaptureCraftWorkDiagnostics;
+        internal bool EconomicCapture;
+        internal Dictionary<int, List<Dictionary<string, object>>> EconomicFields = new Dictionary<int, List<Dictionary<string, object>>>();
+        internal List<Dictionary<string, object>> EconomicTransfers = new List<Dictionary<string, object>>();
+        internal List<Dictionary<string, object>> EconomicTradeLifecycle = new List<Dictionary<string, object>>();
+        internal List<Dictionary<string, object>> EconomicPhysicalEvents = new List<Dictionary<string, object>>();
+        public long EconomicIndexedPhysicalEvents { get; internal set; }
+        public long EconomicIndexedTradeRows { get; internal set; }
+        public long EconomicIndexedTransferRows { get; internal set; }
+        public long EconomicCapturedCampRows { get; internal set; }
+        private readonly object economicEventLock = new object();
+        internal void CapturePhysicalEvent(Dictionary<string, object> row)
+        {
+            if (!EconomicCapture || row == null) return;
+            lock (economicEventLock) EconomicPhysicalEvents.Add(row);
+        }
+        internal void CapturePhysicalEvent(string eventId, int campId, string category,
+            string item, string unit, double quantity, string direction,
+            string recipe = null, string receiptId = null, string phase = null,
+            string sourceRequestId = null)
+        {
+            if (!EconomicCapture || !(quantity > 1e-12)) return;
+            var row = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["eventId"] = eventId,
+                ["campId"] = campId,
+                ["category"] = category,
+                ["item"] = item,
+                ["unit"] = unit,
+                ["quantity"] = quantity,
+                ["direction"] = direction
+            };
+            if (recipe != null) row["recipe"] = recipe;
+            if (receiptId != null) row["receiptId"] = receiptId;
+            if (phase != null) row["phase"] = phase;
+            if (sourceRequestId != null) row["sourceRequestId"] = sourceRequestId;
+            CapturePhysicalEvent(row);
+        }
+        internal Dictionary<string, Dictionary<int, EconomicBoundary>> EconomicBoundaries = new Dictionary<string, Dictionary<int, EconomicBoundary>>();
+        internal void CaptureBoundary(string phase, WorldState world)
+        { if (EconomicCapture) EconomicBoundaries[phase] = EconomicBoundary.Capture(world); }
+        internal bool CaptureWork => CaptureCraftWorkDiagnostics || EconomicCapture;
         // Retaining a DemandControl allocation keeps its complete request/bundle
         // graph alive through Prepare. Ordinary play has no consumer for it; the
         // opt-in recovery harness uses it to close planned grants against receipts.
@@ -94,7 +145,7 @@ namespace Anthropocene.Simulation
         public List<FoodClaimDiagnostic> FoodClaims { get; private set; }
         internal CampFieldWorkDiagnostic CraftFieldWorkFor(int camp)
         {
-            if (!CaptureCraftWorkDiagnostics) return null;
+            if (!CaptureWork) return null;
             if (CraftFieldWork == null) CraftFieldWork = new Dictionary<int, CampFieldWorkDiagnostic>();
             if (!CraftFieldWork.TryGetValue(camp, out var value))
                 CraftFieldWork[camp] = value = new CampFieldWorkDiagnostic { Camp = camp };
@@ -102,7 +153,7 @@ namespace Anthropocene.Simulation
         }
         internal CampFoodFlowDiagnostic CraftFoodFlowFor(int camp)
         {
-            if (!CaptureCraftWorkDiagnostics) return null;
+            if (!CaptureWork) return null;
             if (CraftFoodFlow == null) CraftFoodFlow = new Dictionary<int, CampFoodFlowDiagnostic>();
             if (!CraftFoodFlow.TryGetValue(camp, out var value))
                 CraftFoodFlow[camp] = value = new CampFoodFlowDiagnostic { Camp = camp };
@@ -110,7 +161,7 @@ namespace Anthropocene.Simulation
         }
         internal void CaptureFoodClaim(FoodClaimDiagnostic claim)
         {
-            if (!CaptureCraftWorkDiagnostics || claim == null) return;
+            if (!CaptureWork || claim == null) return;
             if (FoodClaims == null) FoodClaims = new List<FoodClaimDiagnostic>();
             FoodClaims.Add(claim);
         }
@@ -168,6 +219,9 @@ namespace Anthropocene.Simulation
         public double MaintenanceWorkerYears, HarvestEquivalentWorkerYears;
         public double ReconciledFarmerWorkerYears;
         public double ExpansionWorkUsedWorkerYears, FarmToolCoveredWorkerYears;
+        // TurnHorizonResources' initial preclaim estimate, retained only to
+        // verify the authoritative post-gather bridge reconciliation.
+        public double ProvisionalGatheringBridgeCreditWorkerYears;
         // The bridge is derived from realized gathering receipts. It is
         // reported as a side effect and must not be added to labor totals.
         public double GatheringBridgeCreditWorkerYears;
