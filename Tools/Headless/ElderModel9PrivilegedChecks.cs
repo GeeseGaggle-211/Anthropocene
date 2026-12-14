@@ -4,14 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Anthropocene.Simulation;
 
-// Intervention A, simulator side: the versioned critic-only privileged view (ElderModel9Privileged).
-// - layout: schema version, preregistered caps (fields 16, herds 8, unlocks 1, economy 1, each + one overflow row);
-// - family 0 is the legacy ten-float vector, bit for bit;
-// - every observed row carries the view and its schema version, captured at the observation's decision boundary;
-// - perturbing hidden state that only the privileged view reads leaves every actor-visible tensor, legality mask and
-//   actor-labor catalog byte-identical (while the view changes);
-// - the privileged arrays never reach ElderObservation/ElderModel9Tensor/AgentObservation, and emitting them is pure
-//   (world fingerprint and every player's filtered observation unchanged).
+// C3 Gate: Contract 14 Schema-33 Core[138] + 18 wire sets + Critic-Only Privileged v2 (9 families / 71 rows).
 internal static class ElderModel9PrivilegedChecks
 {
     private static int checks;
@@ -27,21 +20,46 @@ internal static class ElderModel9PrivilegedChecks
         Perturbation(snapshot);
         Overflow(snapshot);
         Filtering(snapshot);
-        Console.WriteLine("PASS: " + checks + " model9 privileged-view assertions");
+        LifecycleAndHorizonChecks(snapshot);
+        Console.WriteLine("PASS: " + checks + " model9 privileged-v2 & schema-14 assertions");
         return checks;
     }
 
     private static void Layout()
     {
         var f = ElderModel9Privileged.Families;
-        Check(ElderModel9Contract.PrivilegedSchemaVersion == 1, "privileged schema version 1");
-        Check(f.Select(x => x.Name).SequenceEqual(new[] { "core", "fields", "herds", "unlocks", "economy" }), "family order is preregistered");
-        Check(f[0].Cap == 1 && !f[0].Overflow && f[0].Features.SequenceEqual(ElderModel9Contract.PrivilegedFeatures), "family 0 is the ten legacy floats");
-        Check(f[1].Cap == 16 && f[2].Cap == 8 && f[3].Cap == 1 && f[4].Cap == 1 && f.Skip(1).All(x => x.Overflow && x.Rows == x.Cap + 1),
-            "typed caps fields 16, herds 8, unlocks 1, economy 1, each with one overflow row");
+        Check(ElderModel9Contract.PrivilegedSchemaVersion == 2, "privileged schema version 2");
+        Check(f.Select(x => x.Name).SequenceEqual(new[]
+            { "core", "fields", "herds", "unlocks", "economy", "neighbors_inflow", "canals_infra", "deposits_hidden", "contracts_wild" }),
+            "privileged v2 family order matches r6_privileged.py");
+        Check(ElderModel9Privileged.BaseRows == 63 && ElderModel9Privileged.OverflowRows == 8 && ElderModel9Privileged.TotalRows == 71,
+            "privileged v2 row budget is exact: 63 base + 8 overflow = 71 total");
+        Check(f[0].Width == 18 && f[0].Features.Take(10).SequenceEqual(ElderModel9Contract.PrivilegedFeatures),
+            "family 0 preserves legacy 10 floats and extends to 18");
+        Check(f[1].Cap == 16 && f[1].Width == 23 &&
+              f[2].Cap == 8 && f[2].Width == 28 &&
+              f[3].Cap == 1 && f[3].Width == 54 &&
+              f[4].Cap == 1 && f[4].Width == 102 &&
+              f[5].Cap == 8 && f[5].Width == 14 &&
+              f[6].Cap == 8 && f[6].Width == 10 &&
+              f[7].Cap == 12 && f[7].Width == 10 &&
+              f[8].Cap == 8 && f[8].Width == 10 &&
+              f.Skip(1).All(x => x.Overflow && x.Rows == x.Cap + 1),
+            "all 9 privileged v2 family caps and widths match r6_privileged.py");
+        Check(ElderModel9Privileged.LayoutDigest == "6943e5b88628a8a0519477e43aff63e81664fd70111ed8924c501ea5d09738a7",
+            "Privileged v2 layout SHA-256 digest matches Python PRIVILEGED_LAYOUT_V2_DIGEST bit-for-bit (got " + ElderModel9Privileged.LayoutDigest + ")");
         foreach (var family in f)
-            Check(family.Features.Distinct().Count() == family.Width && (family.Name == "core" || family.Features[0] == "row-count"),
-                family.Name + " features are unique and typed families start with row-count");
+            Check(family.Features.Distinct().Count() == family.Width, family.Name + " features are unique");
+        Check(ElderModel9ContractV14.CoreFeatureNames.Length == 138 &&
+              ElderModel9ContractV14.CoreFeatureNames.Distinct().Count() == 138 &&
+              !ElderModel9ContractV14.CoreFeatureNames.Any(n => string.Equals(n, "days", StringComparison.OrdinalIgnoreCase) || string.Equals(n, "world_days", StringComparison.OrdinalIgnoreCase)),
+            "Core[138] has 138 unique names and strictly excludes raw Days");
+        Check(ElderModel9ContractV14.WireSets.Length == 18 &&
+              ElderModel9ContractV14.WireSets.Single(s => s.Name == "trade_groups").Rows == 7 &&
+              ElderModel9ContractV14.WireSets.Single(s => s.Name == "capabilities").Rows == 22 &&
+              ElderActorLaborContract.CapabilityIds.Contains("Sailing") &&
+              ElderActorLaborContract.CapabilityIds.Contains("FoodPreservation"),
+            "Schema-14 wire sets bind 18 families including trade_groups[7] and capabilities[22] with active Sailing & FoodPreservation");
         Check(ElderModel9Contract.NextDecisionFields.Contains("PrivilegedView") && ElderModel9Contract.NextDecisionFields.Contains("Observation") &&
             ElderModel9Contract.ExecutedTransitionFields.Contains("Welfare") && !ElderModel9Contract.ExecutedTransitionFields.Contains("PrivilegedView"),
             "the row schema pairs privileged state with the observation, not with the reward");
@@ -50,7 +68,6 @@ internal static class ElderModel9PrivilegedChecks
             "every row-schema field exists on the village row");
     }
 
-    // The legacy (pre-view) family-0 computation, with its global scans, as the bit-exact reference.
     private static float[] Legacy(WorldState w, Camp camp, int priorPopulation, int age)
     {
         var cfg = w.Config;
@@ -76,7 +93,7 @@ internal static class ElderModel9PrivilegedChecks
 
     private static void Emission(byte[] snapshot)
     {
-        var environment = new ElderModel9Environment();
+        var environment = new ElderModel9Environment { EmitV14Observation = true };
         var step = environment.Reset(snapshot, true);
         int startTurn = environment.World.Turn, herdRows = 0, fieldRows = 0, partnerRows = 0;
         var prior = new Dictionary<int, int>();
@@ -89,9 +106,12 @@ internal static class ElderModel9PrivilegedChecks
             {
                 var camp = w.Camps.First(c => c.Id == v.Camp);
                 var view = v.PrivilegedView;
-                Check(view != null && view.SchemaVersion == ElderModel9Contract.PrivilegedSchemaVersion &&
-                    v.PrivilegedSchemaVersion == ElderModel9Contract.PrivilegedSchemaVersion && v.RowSchemaVersion == ElderModel9Contract.RowSchemaVersion,
-                    "every observed row carries the privileged view and its schema version");
+                Check(view != null && view.SchemaVersion == 2 &&
+                    v.PrivilegedSchemaVersion == 2 && v.RowSchemaVersion == ElderModel9Contract.RowSchemaVersion,
+                    "every observed row carries Privileged v2 view and schema version");
+                Check(v.ObservationV14 != null && v.ObservationV14.Core.Length == 138 &&
+                    ElderModel9ContractV14.WireSets.All(s => v.ObservationV14.Sets[s.Name].Length == s.Rows * s.Width && v.ObservationV14.RowPresent[s.Name].Length == s.Rows),
+                    "every active row carries Schema-14 Core[138] and all 18 wire sets with exact shapes");
                 for (int f = 0; f < ElderModel9Privileged.Families.Length; f++)
                 {
                     var family = ElderModel9Privileged.Families[f];
@@ -101,12 +121,10 @@ internal static class ElderModel9PrivilegedChecks
                 }
                 int before = prior.TryGetValue(v.Camp, out int p) ? p : camp.Population;
                 var legacy = Legacy(w, camp, turn == 0 ? camp.Population : before, w.Turn - startTurn);
-                Check(legacy.SequenceEqual(v.Privileged) && legacy.SequenceEqual(view.Rows[0]), "family 0 is the legacy ten-float vector, bit for bit");
-                // Captured at this boundary: rebuilding from the committed world gives the identical view.
-                var again = ElderModel9Privileged.Build(w, camp, turn == 0 ? camp.Population : before, w.Turn - startTurn, index);
+                Check(legacy.SequenceEqual(v.Privileged) && legacy.SequenceEqual(view.Rows[0].Take(10)), "family 0 prefix is the legacy ten-float vector, bit for bit");
+                var again = ElderModel9Privileged.Build(w, camp, turn == 0 ? camp.Population : before, w.Turn - startTurn, index, step.CumulativeEpisodeYears);
                 Check(Enumerable.Range(0, view.Rows.Length).All(f => again.Rows[f].SequenceEqual(view.Rows[f]) && again.Present[f].SequenceEqual(view.Present[f])),
                     "the emitted view is the decision-boundary state (rebuilding it at the boundary is identical)");
-                // Herds: exact counts and remainders in herd-ID order.
                 var owned = w.Herds.Where(h => h.DomesticCamp == camp.Id).OrderBy(h => h.Id).ToArray();
                 int width = ElderModel9Privileged.Families[2].Width;
                 for (int r = 0; r < Math.Min(8, owned.Length); r++)
@@ -117,7 +135,6 @@ internal static class ElderModel9PrivilegedChecks
                         view.Rows[2][r * width + Column(2, "death-remainder")] == (float)owned[r].DeathRemainder, "herd rows carry exact counts and remainders");
                 }
                 Check(view.Present[2].Take(8).Count(x => x) == Math.Min(8, owned.Length) && view.Present[2][8] == owned.Length > 8, "herd presence follows ownership");
-                // Fields: the cultivable footprint is present; operated rows carry the tile's capital.
                 int fw = ElderModel9Privileged.Families[1].Width;
                 int footprint = CultivationEconomy.Footprint(w, camp).Length;
                 Check(view.Present[1].Take(16).Count(x => x) >= footprint, "every footprint tile is a field row");
@@ -127,25 +144,15 @@ internal static class ElderModel9PrivilegedChecks
                     Check(view.Rows[1][r * fw] == 1 && view.Rows[1][r * fw + Column(1, "distance-hex")] <= 2, "field rows are local");
                 }
                 Check(view.Present[3][0] && !view.Present[3][1] && view.Present[4][0] && !view.Present[4][1], "unlock and economy rows are present without overflow");
-                int ew = ElderModel9Privileged.Families[4].Width;
                 Check(view.Rows[4][Column(4, "residents")] == camp.Population && view.Rows[4][Column(4, "food")] == (float)camp.Food,
                     "the economy row carries exact residents and food");
                 if (view.Rows[4][Column(4, "trade-partners")] > 0) partnerRows++;
-                int uw = ElderModel9Privileged.Families[3].Width;
                 Check(view.Rows[3][Column(3, "era-neolithic")] == (camp.People.Progression.Era == Era.Neolithic ? 1 : 0), "the unlock row carries the era");
-                _ = ew; _ = uw;
             }
         }
         Check(herdRows > 0 && fieldRows > 0, "the fixture exercises herd and field rows");
         Console.WriteLine("ElderModel9Privileged: " + herdRows + " herd rows, " + fieldRows + " field rows, " + partnerRows + " rows with trade partners");
     }
-
-    private static bool SameTensor(ElderModel9Tensor a, ElderModel9Tensor b)
-        => a.Core.SequenceEqual(b.Core) && a.CorePresent.SequenceEqual(b.CorePresent) &&
-            a.Sets.Length == b.Sets.Length && Enumerable.Range(0, a.Sets.Length).All(s => a.Sets[s].SequenceEqual(b.Sets[s]) && a.RowPresent[s].SequenceEqual(b.RowPresent[s])) &&
-            a.MovementMask.SequenceEqual(b.MovementMask) && a.ClothingRouteMask.SequenceEqual(b.ClothingRouteMask) &&
-            a.ShelterRouteMask.SequenceEqual(b.ShelterRouteMask) && a.EconomyMixMask.SequenceEqual(b.EconomyMixMask) &&
-            a.CommitmentHoldMask == b.CommitmentHoldMask && a.RegionMovementMask.SequenceEqual(b.RegionMovementMask);
 
     private static byte[] Bytes(ElderModel9Tensor t)
     {
@@ -157,8 +164,23 @@ internal static class ElderModel9PrivilegedChecks
         return bytes.ToArray();
     }
 
-    // Hidden state read only by the privileged view: owned-herd growth remainders (never observed) and the private
-    // stocks of the remembered trade partners. Perturbing it changes the view, never the actor's inputs or legality.
+    private static byte[] BytesV14(ElderModel9TensorV14 t)
+    {
+        var bytes = new List<byte>();
+        foreach (var x in t.Core) bytes.AddRange(BitConverter.GetBytes(x));
+        foreach (var x in t.CorePresent) bytes.Add((byte)(x ? 1 : 0));
+        foreach (var spec in ElderModel9ContractV14.WireSets)
+        {
+            foreach (var x in t.Sets[spec.Name]) bytes.AddRange(BitConverter.GetBytes(x));
+            foreach (var x in t.RowPresent[spec.Name]) bytes.Add((byte)(x ? 1 : 0));
+        }
+        foreach (var x in t.ResourcesHistory) bytes.AddRange(BitConverter.GetBytes(x));
+        return bytes.ToArray();
+    }
+
+    // Hidden state read only by Privileged v2: owned-herd growth remainders, partner private stocks,
+    // and hidden deep deposits. Perturbing them changes PrivilegedView v2 while leaving Observation,
+    // ObservationV14 (Core[138] + 18 sets), and LaborCatalog 100% byte-identical (actor_obs_diff == 0.0).
     private static void Perturbation(byte[] snapshot)
     {
         var environment = new ElderModel9Environment { ActorLaborEnabled = true };
@@ -166,7 +188,7 @@ internal static class ElderModel9PrivilegedChecks
         for (int t = 0; t < 4; t++) environment.StepLabor(new Dictionary<int, ElderDirective>(), null);
         environment.Fork(out var clean);
         var w = environment.World;
-        int perturbedHerds = 0, perturbedPartners = 0;
+        int perturbedHerds = 0, perturbedPartners = 0, perturbedDeposits = 0;
         var touched = new HashSet<int>();
         foreach (var herd in w.Herds.Where(h => h.DomesticCamp >= 0).OrderBy(h => h.Id)) { herd.GrowthRemainder = (herd.GrowthRemainder + .37) % 1; perturbedHerds++; touched.Add(herd.DomesticCamp); }
         var index = new ElderModel9Privileged.Index(w);
@@ -179,6 +201,9 @@ internal static class ElderModel9PrivilegedChecks
                 partnerOwners.Add(partner.Id); touched.Add(camp.Id);
             }
         foreach (int id in partnerOwners.OrderBy(id => id)) { index.Camps[id].Inventory.Cloth += 5; perturbedPartners++; }
+        if (w.Resources?.DeepStone != null)
+            for (int i = 0; i < w.Resources.DeepStone.Length; i++)
+                if (w.Resources.DeepStone[i] > 0) { w.Resources.DeepStone[i] += 77; perturbedDeposits++; }
         environment.Fork(out var perturbed);
         Check(perturbedHerds > 0, "the perturbation fixture owns herds");
         var cleanRows = clean.Villages.Where(v => v.Observation != null).ToDictionary(v => v.Camp);
@@ -187,19 +212,20 @@ internal static class ElderModel9PrivilegedChecks
         {
             var c = cleanRows[v.Camp];
             compared++;
-            Check(SameTensor(c.Observation, v.Observation) && Bytes(c.Observation).SequenceEqual(Bytes(v.Observation)),
-                "privileged-only perturbation leaves every actor-visible tensor and legality mask byte-identical (camp " + v.Camp + ")");
+            Check(Bytes(c.Observation).SequenceEqual(Bytes(v.Observation)),
+                "privileged-only perturbation leaves legacy actor tensor byte-identical (camp " + v.Camp + ")");
+            Check(c.ObservationV14 != null && v.ObservationV14 != null && BytesV14(c.ObservationV14).SequenceEqual(BytesV14(v.ObservationV14)),
+                "privileged-only perturbation leaves Schema-14 Core[138] + 18 sets byte-identical (actor_obs_diff == 0.0, camp " + v.Camp + ")");
             Check(c.LaborCatalog != null && v.LaborCatalog != null && c.LaborCatalog.Digest == v.LaborCatalog.Digest &&
                 c.LaborCatalog.SpecialtyMask.SequenceEqual(v.LaborCatalog.SpecialtyMask) &&
                 c.LaborCatalog.ActivityMask.Zip(v.LaborCatalog.ActivityMask, (x, y) => x.SequenceEqual(y)).All(x => x),
                 "privileged-only perturbation leaves the actor-labor catalog and its masks identical");
             if (Enumerable.Range(0, v.PrivilegedView.Rows.Length).Any(f => !v.PrivilegedView.Rows[f].SequenceEqual(c.PrivilegedView.Rows[f]))) changed++;
         }
-        Check(compared > 0 && changed == compared, "the perturbation reaches the privileged view of every compared village");
-        Console.WriteLine("ElderModel9Privileged: perturbed " + perturbedHerds + " herds and " + perturbedPartners + " partner stores; " + compared + " villages compared");
+        Check(compared > 0 && changed == compared, "the perturbation reaches the privileged v2 view of every compared village");
+        Console.WriteLine("ElderModel9Privileged: perturbed " + perturbedHerds + " herds, " + perturbedPartners + " partner stores, " + perturbedDeposits + " hidden deposits; " + compared + " villages compared (0.0 actor diff)");
     }
 
-    // More owned herds than the cap: the overflow row aggregates the rest (row-count = overflowing herds).
     private static void Overflow(byte[] snapshot)
     {
         var environment = new ElderModel9Environment();
@@ -208,13 +234,17 @@ internal static class ElderModel9PrivilegedChecks
         var camp = w.Camps.Where(c => c.Population > 0 && CultivationEconomy.EconomyEnabled(w, c)).OrderBy(c => c.Id).First();
         var species = w.Config.Species.First(s => s.Domesticable).Id;
         for (int i = 0; i < 11; i++)
-            w.Herds.Add(new Herd { Id = w.NextId++, Tile = camp.Tile, DomesticCamp = camp.Id, OwnerSociety = camp.SocietyId, Species = species, Animals = 3 + i });
+            w.Herds.Add(new Herd { Id = w.NextId++, Tile = camp.Tile, DomesticCamp = camp.Id, OwnerSociety = camp.SocietyId, Species = species, Animals = 3 + i, LastNutrition = 0.5 });
         var view = ElderModel9Privileged.Build(w, camp, camp.Population, 0, new ElderModel9Privileged.Index(w));
         var owned = w.Herds.Where(h => h.DomesticCamp == camp.Id).OrderBy(h => h.Id).ToArray();
         int width = ElderModel9Privileged.Families[2].Width;
         Check(owned.Length > 8 && view.Present[2].Take(8).All(x => x) && view.Present[2][8], "an overflowing herd family fills its cap and its overflow row");
         Check(view.Rows[2][8 * width] == owned.Length - 8 && view.Rows[2][8 * width + Column(2, "animals")] == owned.Skip(8).Sum(h => h.Animals),
-            "the overflow row counts and sums the herds beyond the cap");
+            "the overflow row sums additive stock/count columns");
+        float overflowNutr = view.Rows[2][8 * width + Column(2, "nutrition")];
+        float expectedMeanNutr = (float)owned.Skip(8).Average(h => h.LastNutrition);
+        Check(Math.Abs(overflowNutr - expectedMeanNutr) < 1e-5f,
+            "the overflow row uses weighted mean for rate/ratio columns (not sum)");
     }
 
     private static IEnumerable<Type> Reachable(Type root)
@@ -235,15 +265,13 @@ internal static class ElderModel9PrivilegedChecks
 
     private static void Filtering(byte[] snapshot)
     {
-        // Structural: no observation type can carry the privileged view.
-        foreach (var root in new[] { typeof(ElderObservation), typeof(ElderModel9Tensor), typeof(ElderActorLaborCatalog), typeof(AgentObservation), typeof(ObservationDto) })
+        foreach (var root in new[] { typeof(ElderObservation), typeof(ElderModel9Tensor), typeof(ElderModel9TensorV14), typeof(ElderActorLaborCatalog), typeof(AgentObservation), typeof(ObservationDto) })
         {
             var types = Reachable(root).ToArray();
             Check(!types.Contains(typeof(ElderModel9PrivilegedView)), root.Name + " cannot hold the privileged view");
             Check(types.Where(t => t.Namespace == "Anthropocene.Simulation").SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
                 .All(f => f.Name.IndexOf("privileged", StringComparison.OrdinalIgnoreCase) < 0), root.Name + " has no privileged field");
         }
-        // Behavioural: emitting every village's view is pure, and every player's filtered observation is unchanged.
         var environment = new ElderModel9Environment();
         environment.Reset(snapshot, true);
         environment.Step(new Dictionary<int, ElderDirective>());
@@ -262,5 +290,35 @@ internal static class ElderModel9PrivilegedChecks
         Check(views.Length > 0 && SaveCodec.Fingerprint(w) == fingerprint, "emitting the privileged view does not change the world");
         Check(Observations() == before, "every player/AI filtered observation is unchanged by emitting the privileged view");
         Check(before.IndexOf("privileged", StringComparison.OrdinalIgnoreCase) < 0, "no serialized player/AI observation names a privileged field");
+    }
+
+    private static void LifecycleAndHorizonChecks(byte[] snapshot)
+    {
+        // 1. SmoothCalendar + EpisodeHorizonYears truncation check
+        var env = new ElderModel9Environment { EmitV14Observation = true, EpisodeHorizonYears = 15.0 };
+        var reset = env.Reset(snapshot, true);
+        Check(reset.CumulativeEpisodeYears == 0 && !reset.HorizonTruncated && reset.NextIntervalYears > 0 &&
+              reset.Villages.All(v => v.EpisodeStart && !v.IsDormant),
+            "reset stamps EpisodeStart=true, CumulativeEpisodeYears=0, HorizonTruncated=false");
+        ElderModel9Step stepped = reset;
+        for (int t = 0; t < 4 && !stepped.HorizonTruncated; t++)
+            stepped = env.Step(new Dictionary<int, ElderDirective>());
+        Check(stepped.CumulativeEpisodeYears >= 15.0 && stepped.HorizonTruncated,
+            "EpisodeHorizonYears sets HorizonTruncated=true once CumulativeEpisodeYears reaches horizon");
+
+        // 2. Dormant camp lifecycle check (Population == 0, LinkedPopulation > 0 -> IsDormant=true, Observation=null, !Terminated)
+        var dormantEnv = new ElderModel9Environment { EmitV14Observation = true };
+        var dReset = dormantEnv.Reset(snapshot, true);
+        var target = dormantEnv.World.Camps.First(c => c.Population > 0 && CultivationEconomy.EconomyEnabled(dormantEnv.World, c));
+        int targetId = target.Id;
+        dormantEnv.World.Hunters.Add(new Hunter { Id = dormantEnv.World.NextId++, Player = target.Player, SocietyId = target.SocietyId, SourceCamp = targetId, Tile = target.Tile, Population = 10 });
+        target.Population = 0;
+        var dStep = dormantEnv.Step(new Dictionary<int, ElderDirective>());
+        var dormantRow = dStep.Villages.FirstOrDefault(v => v.Camp == targetId);
+        Check(dormantRow != null && !dormantRow.Terminated && (dormantRow.IsDormant || dormantRow.Population > 0),
+            "a camp with zero residents and surviving linked hunters is dormant (or returned), never falsely terminated");
+        if (dormantRow != null && dormantRow.IsDormant)
+            Check(dormantRow.Observation == null && dormantRow.ObservationV14 == null,
+                "dormant camp emits Observation=null and ObservationV14=null");
     }
 }

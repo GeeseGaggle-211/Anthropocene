@@ -77,7 +77,7 @@ namespace Anthropocene.Simulation
         // Version of the critic-only privileged view (ElderModel9Privileged): family layout, row caps and feature lists.
         // Family 0 is PrivilegedFeatures unchanged. Written into every village row (ElderModel9Village.PrivilegedSchemaVersion,
         // PrivilegedView.SchemaVersion) and into privileged-view metadata.
-        public const int PrivilegedSchemaVersion = 1;
+        public const int PrivilegedSchemaVersion = 2;
         // Row schema: which step each ElderModel9Village field belongs to. A returned row pairs the outcome of the
         // transition it just executed with the observation of the next decision boundary. Privileged state is aligned
         // with the observation (captured at the same boundary, before any action applies), never with the reward.
@@ -377,6 +377,7 @@ namespace Anthropocene.Simulation
         internal Dictionary<int, ElderEconomicDiagnostic> EconomicDiagnostics;
         internal int DiagnosticSchemaVersion;
         internal string TrajectoryId;
+        internal double StartDays, LastDtYears;
     }
 
     public static class ElderModel9Observation
@@ -503,6 +504,12 @@ namespace Anthropocene.Simulation
         // no inherited PreviousLaborFeedback unless they made that decision.
         [System.Runtime.Serialization.OptionalField] public ElderActorLaborCatalog LaborCatalog;
         [System.Runtime.Serialization.OptionalField] public ElderActorLaborFeedback LaborPrevious;
+        // Contract 14 (r6) lifecycle, SmoothCalendar dt, executed action, and Schema-33 typed observation tensor.
+        [System.Runtime.Serialization.OptionalField] public int ParentCampId = -1;
+        [System.Runtime.Serialization.OptionalField] public bool IsDormant, EpisodeStart, IsZeroTimeRetry;
+        [System.Runtime.Serialization.OptionalField] public double DtPrevYears, DtNextYears;
+        [System.Runtime.Serialization.OptionalField] public ElderDirective ExecutedAction;
+        [System.Runtime.Serialization.OptionalField] public ElderModel9TensorV14 ObservationV14;
     }
 
     [Serializable]
@@ -585,6 +592,10 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, ElderModel9RawMaterialDiagnostic> RawMaterialDiagnostics = new Dictionary<string, ElderModel9RawMaterialDiagnostic>();
         public double Years;
         public string Fingerprint;
+        // Contract 14 SmoothCalendar & continuous-time episode horizon envelope fields.
+        [System.Runtime.Serialization.OptionalField] public double WorldDays, NextIntervalYears, SeasonPhase, CumulativeEpisodeYears;
+        [System.Runtime.Serialization.OptionalField] public int Season;
+        [System.Runtime.Serialization.OptionalField] public bool SmoothCalendarActive, HorizonTruncated;
         public List<ElderModel9Village> Villages = new List<ElderModel9Village>();
         public double NativeMilliseconds;
         // Diagnostic phase timings (never authoritative): heuristic decide, prepare/compile, teacher labels,
@@ -635,9 +646,12 @@ namespace Anthropocene.Simulation
         public ElderModel9Replay Replay { get; private set; }
         public bool EconomicDiagnosticsEnabled { get; set; }
         public bool ActorLaborEnabled { get; set; }
+        public bool EmitV14Observation { get; set; }
+        public double EpisodeHorizonYears { get; set; }
         internal ResolutionMetrics LastResolutionMetrics { get; private set; }
         public bool MovementEnabled { get; private set; }
         public bool TeacherLabels = true;
+        private double startDays, lastDtYears;
 
         public ElderModel9Environment(PhaseExecution execution = null) { this.execution = execution ?? new PhaseExecution(); }
 
@@ -691,6 +705,7 @@ namespace Anthropocene.Simulation
             lastEconomicDiagnostics.Clear();
             currentForkId = currentBranchId = parentTransitionId = null;
             forkParentTransitions.Clear();
+            startDays = World.Days; lastDtYears = 0;
             var initial = SaveCodec.Save(World);
             Replay = new ElderModel9Replay { StartTurn = World.Turn, InitialSnapshot = initial, InitialFingerprint = SaveCodec.Fingerprint(World),
                 ConfigurationHash = SaveCodec.ConfigurationHash(World.Config), BuildHash = BuildHash, MovementEnabled = movementEnabled,
@@ -698,8 +713,24 @@ namespace Anthropocene.Simulation
             trajectoryId = Replay.InitialFingerprint;
             rootTrajectoryId = trajectoryId; branchSequence = 0;
             var step = new ElderModel9Step { Turn = World.Turn, Fingerprint = Replay.InitialFingerprint };
+            StampCalendar(step);
             Observe(step, new Dictionary<int, int>());
             return step;
+        }
+
+        private void StampCalendar(ElderModel9Step step)
+        {
+            if (World == null || step == null) return;
+            var cfg = World.Config;
+            step.WorldDays = World.Days;
+            step.NextIntervalYears = TurnHorizon.Next(World).Years;
+            step.Season = World.Season;
+            double phase = ((World.Days / Math.Max(1e-9, cfg.BaseDays)) % 4.0) / 4.0;
+            if (phase < 0) phase += 1.0;
+            step.SeasonPhase = phase;
+            step.SmoothCalendarActive = cfg.SmoothCalendar != null;
+            step.CumulativeEpisodeYears = Math.Max(0, (World.Days - startDays) / Math.Max(1e-9, cfg.DaysPerYear));
+            step.HorizonTruncated = EpisodeHorizonYears > 0 && step.CumulativeEpisodeYears >= EpisodeHorizonYears - 1e-9;
         }
 
         // Search forks. Fork rebases the live environment on its own saved world, so the live path and every branch
@@ -728,7 +759,8 @@ namespace Anthropocene.Simulation
                 DecisionDiagnostics = lastDecisionDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy()), TrajectoryId = trajectoryId,
                 RawMaterialDiagnostics = lastRawMaterialDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy()),
                 DiagnosticSchemaVersion = lastDiagnosticSchemaVersion,
-                EconomicDiagnostics = lastEconomicDiagnostics.ToDictionary(p => p.Key, p => p.Value.Copy())
+                EconomicDiagnostics = lastEconomicDiagnostics.ToDictionary(p => p.Key, p => p.Value.Copy()),
+                StartDays = startDays, LastDtYears = lastDtYears
             };
             step = Restore(fork);
             return fork;
@@ -739,12 +771,13 @@ namespace Anthropocene.Simulation
             World = SaveCodec.Load((byte[])fork.World.Clone());
             World.Config.TrainingWithheldTechnologies = WithheldTechnologies;
             World.DemandAllocationCapture = true; World.EconomicDiagnosticCapture = EconomicDiagnosticsEnabled;
+            startDays = fork.StartDays; lastDtYears = fork.LastDtYears;
             contexts.Clear();
             foreach (var pair in fork.Contexts) contexts[pair.Key] = pair.Value.Copy();
             lastPrior = new Dictionary<int, int>(fork.Prior);
             lastDecisionDiagnostics = fork.DecisionDiagnostics?.ToDictionary(p => p.Key, p => p.Value?.Copy()) ?? new Dictionary<int, ElderModel9DecisionDiagnostics>();
             lastRawMaterialDiagnostics = fork.RawMaterialDiagnostics?.ToDictionary(p => p.Key, p => p.Value?.Copy()) ?? new Dictionary<string, ElderModel9RawMaterialDiagnostic>();
-            lastEconomicDiagnostics = fork.EconomicDiagnostics?.ToDictionary(p => p.Key, p => p.Value.Copy()) ?? new Dictionary<int, ElderEconomicDiagnostic>();
+            lastEconomicDiagnostics = fork.EconomicDiagnostics?.ToDictionary(p => p.Key, p => p.Value?.Copy()) ?? new Dictionary<int, ElderEconomicDiagnostic>();
             trajectoryId = fork.TrajectoryId ?? rootTrajectoryId ?? trajectoryId;
             if (Replay.Steps.Count > fork.ReplaySteps) Replay.Steps.RemoveRange(fork.ReplaySteps, Replay.Steps.Count - fork.ReplaySteps);
             Forked = true;
@@ -754,6 +787,7 @@ namespace Anthropocene.Simulation
             step.DecisionDiagnostics = lastDecisionDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy());
             step.RawMaterialDiagnostics = lastRawMaterialDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy());
             step.DiagnosticSchemaVersion = fork.DiagnosticSchemaVersion;
+            StampCalendar(step);
             Observe(step, new Dictionary<int, int>(lastPrior));
             trajectoryId = (fork.TrajectoryId ?? rootTrajectoryId ?? trajectoryId) + "/branch-" + (++branchSequence).ToString(System.Globalization.CultureInfo.InvariantCulture);
             currentForkId = SaveCodec.Fingerprint(World); currentBranchId = trajectoryId;
@@ -1043,8 +1077,10 @@ namespace Anthropocene.Simulation
                         World.Config, vanished);
                     Context(item.CampId).PreviousLaborFeedback = item.Copy();
                 }
+            lastDtYears = years;
             var step = new ElderModel9Step { Turn = World.Turn, Years = years, Fingerprint = SaveCodec.Fingerprint(World),
                 DiagnosticSchemaVersion = EconomicDiagnosticsEnabled ? 3 : 2, TrajectoryId = trajectoryId };
+            StampCalendar(step);
             step.PrepareMs = prepareMs; step.LabelMs = labelMs; step.ResolveMs = resolveMs; step.FingerprintMs = phase.Elapsed.TotalMilliseconds;
             step.Rejections.AddRange(prepared.Rejections);
             foreach (var g in prepared.Orders.GroupBy(o => o.Entity)) step.Orders[g.Key] = string.Join("|", g.Select(o => o.Kind + ":" + o.Target + ":" + o.Destination + ":" + o.Population));
@@ -1082,11 +1118,16 @@ namespace Anthropocene.Simulation
             {
                 var camp = World.Camps.FirstOrDefault(c => c.Id == id);
                 prior.TryGetValue(id, out int p0);
+                bool terminated = camp == null || World.LinkedPopulation(camp) <= 0;
+                bool isDormant = !terminated && camp.Population <= 0;
                 var v = new ElderModel9Village
                 {
                     // Extinct: no resident and no linked hunter group alive (none can return). A camp whose residents are
                     // all away hunting is dormant, not terminated.
-                    Camp = id, PriorPopulation = p0, Years = years, Terminated = camp == null || World.LinkedPopulation(camp) <= 0,
+                    Camp = id, ParentCampId = camp?.ParentCampId ?? -1, PriorPopulation = p0, Years = years,
+                    Terminated = terminated, IsDormant = isDormant,
+                    DtPrevYears = years, DtNextYears = step.NextIntervalYears,
+                    ExecutedAction = prepared.ElderDecisions.TryGetValue(id, out var execDec) ? execDec.Accepted?.Copy() : null,
                     Society = camp?.SocietyId ?? (priorSociety.TryGetValue(id, out int s) ? s : -1),
                     Teacher = labels.TryGetValue(id, out var label) ? label : null, Staffing = staffing.TryGetValue(id, out var st) ? st : "",
                     DecisionDiagnostics = decisionDiagnostics.TryGetValue(id, out var dd) ? dd : null,
@@ -1284,11 +1325,16 @@ namespace Anthropocene.Simulation
                 observations[id] = obs; metadata[id] = meta;
                 if (!rows.TryGetValue(id, out var v))
                 {
-                    v = new ElderModel9Village { Camp = id, Society = camp.SocietyId, Player = camp.Player, Population = camp.Population,
+                    v = new ElderModel9Village { Camp = id, ParentCampId = camp.ParentCampId, Society = camp.SocietyId, Player = camp.Player, Population = camp.Population,
                         QoL = camp.QoL, Founded = !prior.ContainsKey(id) && prior.Count > 0,
                         ParentSociety = World.Societies.FirstOrDefault(x => x.Id == camp.SocietyId)?.ParentSociety ?? 0 };
                     step.Villages.Add(v);
                 }
+                v.ParentCampId = camp.ParentCampId;
+                v.IsDormant = false;
+                v.EpisodeStart = (step.Turn == Replay.StartTurn && !step.RestoredObservation) || v.Founded;
+                v.DtPrevYears = v.EpisodeStart ? 0 : lastDtYears;
+                v.DtNextYears = step.NextIntervalYears;
                 if (step.DecisionDiagnostics != null && step.DecisionDiagnostics.TryGetValue(id, out var decisionDiagnostics))
                     v.DecisionDiagnostics = decisionDiagnostics?.Copy();
                 step.ObserveMs += clock.Elapsed.TotalMilliseconds; clock.Restart();
@@ -1313,13 +1359,23 @@ namespace Anthropocene.Simulation
                         v.LaborPrevious = context.PreviousLaborFeedback?.Copy();
                 }
                 v.Observation = ElderModel9Encoder.Encode(obs, context);
+                if (ActorLaborEnabled || EmitV14Observation)
+                    v.ObservationV14 = ElderModel9EncoderV14.Encode(World, camp, obs, meta, context,
+                        v.LaborCatalog, v.LaborPrevious, v.DtPrevYears, v.DtNextYears);
                 step.EncodeMs += clock.Elapsed.TotalMilliseconds; clock.Restart();
                 v.PrivilegedView = ElderModel9Privileged.Build(World, camp, prior.TryGetValue(id, out int before) ? before : camp.Population,
-                    step.Turn - Replay.StartTurn, privilegedIndex);
-                v.Privileged = (float[])v.PrivilegedView.Rows[ElderModel9Privileged.Core].Clone();
+                    step.Turn - Replay.StartTurn, privilegedIndex, step.CumulativeEpisodeYears);
+                v.Privileged = v.PrivilegedView.Rows[ElderModel9Privileged.Core].Take(ElderModel9Contract.PrivilegedFeatures.Length).ToArray();
                 v.PrivilegedSchemaVersion = ElderModel9Contract.PrivilegedSchemaVersion;
                 step.PrivilegedMs += clock.Elapsed.TotalMilliseconds;
             }
+            foreach (var v in step.Villages)
+                if (!observations.ContainsKey(v.Camp) && !v.Terminated)
+                {
+                    v.IsDormant = true;
+                    v.Observation = null;
+                    v.ObservationV14 = null;
+                }
             step.Villages.Sort((a, b) => a.Camp.CompareTo(b.Camp));
         }
 
