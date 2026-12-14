@@ -423,10 +423,26 @@ namespace Anthropocene.Simulation
             }
             if (directive.ProtectedClothingFraction >= 0)
             {
-                double need = NeolithicProduction.ClothingNeedUnits(world.Config.Neolithic, camp.Population, years,
-                    camp.Inventory.Cloth, camp.Inventory.AnimalFabric);
+                double need = ProtectedClothingEnvelope(world, camp, years);
                 production.ProtectedClothingUnits = Numbers.Clamp(directive.ProtectedClothingFraction, 0, 1) * Math.Max(0, need);
             }
+        }
+
+        internal static double ProtectedClothingEnvelope(WorldState world, Camp camp, double years)
+        {
+            double clothStock = Math.Max(0, camp.Inventory.Cloth - camp.TradeExport(CraftGood.Cloth));
+            double fabricStock = Math.Max(0, camp.Inventory.AnimalFabric - camp.TradeExport(CraftGood.AnimalFabric));
+            double need = NeolithicProduction.ClothingNeedUnits(world.Config.Neolithic, camp.Population, years, clothStock, fabricStock);
+            if (PhysicalDemography.Enabled(world.Config))
+            {
+                double fertilityFactor = PhysicalDemography.FertilityFactor(world, camp);
+                double linked = camp.Population + world.Hunters.Where(h => h.SourceCamp == camp.Id && Supply.Connected(world, h)).Sum(h => h.Population);
+                double effective = Math.Max(0, linked + camp.GrowthRemainder - camp.DeathRemainder);
+                double maxYears = PhysicalDemography.BirthOnlyPersonYears(effective, world.Config.BaseBirthRate * fertilityFactor, years);
+                double birthNeed = Math.Max(0, PhysicalDemography.ClothingPerPersonYear(world.Config) * maxYears - clothStock - fabricStock);
+                if (birthNeed > need) need = birthNeed;
+            }
+            return need;
         }
 
         // Largest-remainder apportionment with stable ordinal tie-breaking (identical to Python r6_action_codec).

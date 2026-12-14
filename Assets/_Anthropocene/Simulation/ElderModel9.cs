@@ -119,6 +119,13 @@ namespace Anthropocene.Simulation
         // Contract 11: the trade posture is a label wherever the village can trade.
         public bool TradeMask;
         public double RepairSize;
+        // Contract 14: complete Action-Schema-13 native teacher directive (15x32 ActorLabor + Layer B/C)
+        // with per-head validity masks, strictly separated from Village.ExecutedAction.
+        [System.Runtime.Serialization.OptionalField] public ElderDirective LaborAction;
+        [System.Runtime.Serialization.OptionalField] public bool LaborMask, ImmigrationMask, CivicFocusMask;
+        [System.Runtime.Serialization.OptionalField] public bool SubsistenceMask, PastureMask, PastureDestinationMask;
+        [System.Runtime.Serialization.OptionalField] public bool LivestockMask, ExpeditionMask, ExpeditionSiteMask;
+        [System.Runtime.Serialization.OptionalField] public bool WeirTargetMask, IrrigationTargetMask, ProtectedClothingMask;
     }
 
     public static class ElderModel9Encoder
@@ -400,9 +407,12 @@ namespace Anthropocene.Simulation
 
     public static class ElderModel9Teacher
     {
-        // The exact allocation DemandControl used this turn, expressed as a contract-7 action.
+        // The exact allocation DemandControl used this turn, expressed as a contract-7..12 action
+        // plus a complete Action-Schema-13 15x32 ActorLabor + Layer A/B/C teacher label (LaborAction).
         internal static ElderModel9Label Label(WorldState w, Camp c, EconomicIntent intent, DemandController.Allocation a,
-            List<Order> campOrders, ElderObservationMetadata metadata)
+            List<Order> campOrders, ElderObservationMetadata metadata,
+            ProductionOrder production = null, ElderObservation observation = null,
+            ElderActorLaborCatalog catalog = null, bool movementEnabled = false, TurnNeeds campNeeds = null)
         {
             var label = new ElderModel9Label();
             var act = label.Action;
@@ -451,7 +461,436 @@ namespace Anthropocene.Simulation
             act.TradeGate = Enumerable.Repeat(ElderTrade.Make, ElderTrade.Groups.Length).ToArray();
             act.TradeExportShare = w.Config.TradeExportLabourShare;
             label.TradeMask = Trade.Eligible(w, c);
+
+            // Contract 14: native 3-layer Action-Schema-13 teacher directive (15x32 ActorLabor + Layer B/C).
+            FillLaborTeacher(w, c, intent, a, campOrders, metadata, production, observation, catalog, movementEnabled, campNeeds, label);
             return label;
+        }
+
+        private static void FillLaborTeacher(WorldState w, Camp c, EconomicIntent intent, DemandController.Allocation a,
+            List<Order> campOrders, ElderObservationMetadata metadata, ProductionOrder production,
+            ElderObservation observation, ElderActorLaborCatalog catalog, bool movementEnabled, TurnNeeds campNeeds, ElderModel9Label label)
+        {
+            if (w == null || c == null || c.Population <= 0) return;
+            var cat = catalog;
+            FishingAccessPlan originAccess = null;
+            if (cat == null)
+            {
+                originAccess = FishingEconomy.FeatureEnabled(w, c)
+                    ? FishingEconomy.BuildAccess(w, c, c.Tile, c.Population, w.Days, w.Config.TurnDays) : null;
+                cat = ElderActorLaborCompiler.BuildCatalog(w, c, originAccess,
+                    scoutDispatchPopulation: metadata?.ScoutDispatchPopulation ?? -1);
+            }
+            double years = Math.Max(1e-9, cat.TurnYears);
+            double ivPerYr = w.Config.DaysPerYear / Math.Max(1e-9, w.Config.BaseDays);
+            double intervals = years * ivPerYr;
+
+            var dir = new ElderDirective
+            {
+                SchemaVersion = ElderActorLaborContract.ActionSchemaVersion,
+                RetainedFieldOperation = 1,
+                RetainedHerdFraction = 1,
+                DevelopmentBudget = 0,
+                FieldDevelopmentShare = .5,
+                FishingDevelopmentShare = 0,
+                ServiceLevels = null,
+                ClothingRoute = -1,
+                ShelterRoute = -1,
+                CommitTurns = 1,
+                MovementCandidate = (movementEnabled && observation?.Mask?.AllowsMovement(label.Action.MovementCandidate) == true)
+                    ? label.Action.MovementCandidate : -1,
+                FissionPolicy = Math.Max(0, Math.Min(2, label.Action.FissionPolicy)),
+                TradeValue = Enumerable.Repeat(1.0, ElderTrade.Groups.Length).ToArray(),
+                TradeGate = Enumerable.Repeat(ElderTrade.Make, ElderTrade.Groups.Length).ToArray(),
+                TradeExportShare = Numbers.Clamp(w.Config.TradeExportLabourShare, 0, 1)
+            };
+
+            // Layer B: Civic & Demographic policies
+            bool civicOn = CivicGovernance.Enabled(w.Config);
+            var immOrder = campOrders?.FirstOrDefault(o => o.Entity == c.Id && o.Kind == OrderKind.ImmigrationPolicy);
+            var focOrder = campOrders?.FirstOrDefault(o => o.Entity == c.Id && o.Kind == OrderKind.CivicFocus);
+            dir.ImmigrationPolicy = Math.Max(0, Math.Min(2, immOrder != null ? immOrder.Target : (int)c.ImmigrationPolicy));
+            dir.CivicFocus = Math.Max(0, Math.Min(2, focOrder != null ? focOrder.Target : (int)c.CivicFocus));
+            label.ImmigrationMask = civicOn;
+            label.CivicFocusMask = civicOn;
+
+            // Layer B: SubsistencePolicy (Q5: always explicit Automatic = false)
+            var subP = intent?.Subsistence ?? SubsistenceClaims.Policy(c);
+            dir.SubsistencePolicySpecified = true;
+            dir.SubsistenceAutomatic = false;
+            dir.SubsistenceFishHomePercent = Numbers.Clamp(subP.FishHomePercent, 0, 100);
+            dir.SubsistencePastureHomePercent = Numbers.Clamp(subP.PastureHomePercent, 0, 100);
+            dir.SubsistenceOveruseFish = subP.OveruseFish;
+            dir.SubsistenceOverusePasture = subP.OverusePasture;
+            label.SubsistenceMask = SubsistenceClaims.Enabled(w);
+
+            // Layer B: PasturePolicy + PastureDestinationRow (wire cap: 8)
+            var pasP = intent?.Pasture ?? c.PasturePolicy ?? new PasturePolicy { Mode = PastureMode.Home, AwayPercent = 0, AcceptPaidAccess = false, MaximumFoodPerForage = 0 };
+            dir.PastureMode = Math.Max(0, Math.Min(2, (int)pasP.Mode));
+            dir.PastureAwayPercent = Numbers.Clamp(pasP.AwayPercent, 0, 80);
+            dir.PastureAcceptPaid = pasP.Mode != PastureMode.Home && pasP.AcceptPaidAccess;
+            dir.PastureMaxPrice = Math.Max(0, pasP.MaximumFoodPerForage);
+            dir.PastureDestinationRow = -1;
+            if (pasP.Mode == PastureMode.Destination && pasP.Destination >= 0 && metadata?.PastureTiles != null)
+            {
+                int row = Array.IndexOf(metadata.PastureTiles, pasP.Destination);
+                if (row >= 0 && row < 8) dir.PastureDestinationRow = row;
+                else dir.PastureMode = (int)PastureMode.Home;
+            }
+            label.PastureMask = PastureEconomy.Enabled(w) && CultivationEconomy.HusbandryEnabled(c);
+            label.PastureDestinationMask = label.PastureMask && dir.PastureMode == (int)PastureMode.Destination && dir.PastureDestinationRow >= 0;
+
+            // Layer B: LivestockPolicy (Q5: explicit Automatic = false) + LivestockSavingsFraction
+            var livP = intent?.Livestock ?? LivestockEconomy.Policy(c);
+            dir.LivestockPolicySpecified = true;
+            dir.LivestockAutomatic = false;
+            dir.LivestockBuy = livP.Buy;
+            dir.LivestockSell = livP.Sell;
+            dir.LivestockUseTraction = livP.UseTraction;
+            int spIdx = Array.IndexOf(ElderActorLaborContract.LivestockSpeciesIds, livP.Species ?? "cattle");
+            if (spIdx < 0) spIdx = 3;
+            dir.LivestockSpeciesIndex = spIdx;
+            dir.LivestockSpecies = ElderActorLaborContract.LivestockSpeciesIds[spIdx];
+            dir.LivestockTargetAnimals = Math.Max(0, Math.Min(1000000, livP.TargetAnimals));
+            dir.LivestockMaxSalePercent = Numbers.Clamp(livP.MaximumSalePercent, 0, 100);
+            dir.LivestockMinPrice = Math.Max(0, livP.MinimumFoodPerAnimal);
+            dir.LivestockMaxPrice = Math.Max(dir.LivestockMinPrice, livP.MaximumFoodPerAnimal);
+            double savFrac = livP.SavingsFraction;
+            if (!(savFrac > 0) && c.LivestockSavingsTarget > 0 && c.PlantFood > 1e-9)
+                savFrac = Numbers.Clamp(c.LivestockSavingsTarget / c.PlantFood, 0, 1);
+            dir.LivestockSavingsFraction = Numbers.Clamp(savFrac, 0, 1);
+            label.LivestockMask = LivestockEconomy.Enabled(w) && CultivationEconomy.HusbandryEnabled(c);
+
+            // Layer B: ExpeditionPolicy + ExpeditionSiteRow (wire cap: 12) + AllowScouting
+            var expP = intent?.Expedition ?? c.ExpeditionPolicy ?? new ExpeditionPolicy { Mode = ExpeditionMode.Off, MaxCrewPercent = 0, AllowScouting = false };
+            bool hasScoutDispatch = campOrders?.Any(o => o.Entity == c.Id && o.Kind == OrderKind.Dispatch && o.HasScoutMetadata && o.ScoutObjective != ScoutObjective.None) == true;
+            int maxCrewCap = ExpeditionEconomy.Enabled(w) ? ExpeditionEconomy.MaxCrewPercent(w) : 100;
+            dir.ExpeditionMode = Math.Max(0, Math.Min(2, (int)expP.Mode));
+            dir.ExpeditionMaxCrewPercent = Numbers.Clamp(expP.MaxCrewPercent, 0, maxCrewCap);
+            dir.AllowScouting = hasScoutDispatch || expP.AllowScouting;
+            dir.ExpeditionSiteRow = -1;
+            if (expP.Mode == ExpeditionMode.Target && expP.TargetTile >= 0 && metadata?.ExpeditionSites != null)
+            {
+                int row = Array.FindIndex(metadata.ExpeditionSites, s => s != null && s.Tile == expP.TargetTile && s.Material == expP.TargetMaterial);
+                if (row >= 0 && row < 12) dir.ExpeditionSiteRow = row;
+                else dir.ExpeditionMode = (int)ExpeditionMode.Off;
+            }
+            label.ExpeditionMask = ExpeditionEconomy.Enabled(w);
+            label.ExpeditionSiteMask = label.ExpeditionMask && dir.ExpeditionMode == (int)ExpeditionMode.Target && dir.ExpeditionSiteRow >= 0;
+
+            // Layer C: Infrastructure pointer targets & protected clothing fraction
+            dir.WeirTargetRow = -1;
+            if (production != null && production.WeirConstruction > 1e-9 && production.WeirTile >= 0 && WeirEconomy.Enabled(w, c))
+            {
+                if (originAccess == null && FishingEconomy.FeatureEnabled(w, c))
+                    originAccess = FishingEconomy.BuildAccess(w, c, c.Tile, c.Population, w.Days, w.Config.TurnDays);
+                if (originAccess?.Grounds != null)
+                {
+                    int wRow = Array.FindIndex(originAccess.Grounds, g => g.TileId == production.WeirTile);
+                    if (wRow >= 0 && wRow < 8 && WeirEconomy.Suitable(w, originAccess.Grounds[wRow].TileId))
+                    { dir.WeirTargetRow = wRow; label.WeirTargetMask = true; }
+                }
+            }
+            dir.IrrigationTargetRow = -1;
+            if (production?.Irrigation?.Project != null && production.Irrigation.Construction > 1e-9 && metadata?.IrrigationCandidates != null)
+            {
+                int iRow = Array.FindIndex(metadata.IrrigationCandidates, ic => ic != null && ic.Target == production.Irrigation.Project.Target);
+                if (iRow >= 0 && iRow < 7) { dir.IrrigationTargetRow = iRow; label.IrrigationTargetMask = true; }
+            }
+            double clothNeed = ElderActorLaborLedger.ProtectedClothingEnvelope(w, c, years);
+            if (clothNeed > 1e-9)
+            {
+                dir.ProtectedClothingFraction = production != null && production.ProtectedClothingUnits >= 0
+                    ? Numbers.Clamp(production.ProtectedClothingUnits / clothNeed, 0, 1)
+                    : (w.Config.ElderKernelSplit ? 1.0 : 0.0);
+                label.ProtectedClothingMask = true;
+            }
+            else dir.ProtectedClothingFraction = 0;
+
+            // Layer A: Exact 15-specialty simplex & 14x32 activity simplexes from native intent + allocation + production
+            var roleCounts = new double[ElderActorLaborContract.RoleRows];
+            var assignments = intent?.Assignments ?? c.Workforce?.Assignments ?? new List<PopulationAssignment>();
+            int gathererRole = Array.IndexOf(WorkforceRoles.All, WorkforceRoles.Gatherer);
+            bool explicitGatherer = false;
+            foreach (var assign in assignments)
+            {
+                if (assign == null || assign.Population <= 0) continue;
+                int r = Array.IndexOf(WorkforceRoles.All, assign.Role);
+                if (r >= 0 && cat.SpecialtyMask[r + 1])
+                {
+                    roleCounts[r] += assign.Population;
+                    if (r == gathererRole) explicitGatherer = true;
+                }
+            }
+            int scoutSub = dir.AllowScouting ? Math.Max(0, cat.ScoutDispatchPopulation) : 0;
+            int effPop = Math.Max(0, cat.Population - scoutSub);
+            if (!explicitGatherer && gathererRole >= 0 && cat.SpecialtyMask[gathererRole + 1])
+            {
+                double implicitGatherers = Math.Max(0, effPop - roleCounts.Sum());
+                roleCounts[gathererRole] += implicitGatherers;
+            }
+            double assignedTotal = roleCounts.Sum();
+            double denom = Math.Max(1.0, Math.Max(effPop, assignedTotal));
+            var specShares = new double[ElderActorLaborContract.SpecialtyRows];
+            for (int r = 0; r < ElderActorLaborContract.RoleRows; r++)
+                specShares[r + 1] = cat.SpecialtyMask[r + 1] ? roleCounts[r] / denom : 0;
+            specShares[0] = Math.Max(0, 1.0 - specShares.Skip(1).Sum());
+            NormalizeMaskedSimplex(specShares, cat.SpecialtyMask);
+
+            // Planned goods outputs (domestic DemandControl ceilings + infrastructure grants + make-to-order exports).
+            var recipes = NeolithicProduction.Recipes(w.Config).ToDictionary(rc => rc.Good);
+            var goodsOutput = new double[ElderActorLaborContract.GoodsRows];
+            if (a?.Ceilings != null)
+                foreach (var kv in a.Ceilings)
+                    if (ElderRLContract.Finite(kv.Value) && kv.Value > 0) goodsOutput[(int)kv.Key] = Math.Max(goodsOutput[(int)kv.Key], kv.Value);
+            if (production != null)
+                for (int g = 0; g < ElderActorLaborContract.GoodsRows; g++)
+                {
+                    double cVal = production.Ceiling((CraftGood)g);
+                    if (ElderRLContract.Finite(cVal) && cVal > 0) goodsOutput[g] = Math.Max(goodsOutput[g], cVal);
+                }
+            if (production?.Irrigation != null)
+            {
+                goodsOutput[(int)CraftGood.CanalConstruction] = Math.Max(goodsOutput[(int)CraftGood.CanalConstruction], Math.Max(0, production.Irrigation.Construction));
+                goodsOutput[(int)CraftGood.CanalMaintenance] = Math.Max(goodsOutput[(int)CraftGood.CanalMaintenance], Math.Max(0, production.Irrigation.Upkeep));
+            }
+            if (production?.Civic != null)
+            {
+                goodsOutput[(int)CraftGood.CivicConstruction] = Math.Max(goodsOutput[(int)CraftGood.CivicConstruction], Math.Max(0, production.Civic.Construction));
+                goodsOutput[(int)CraftGood.CivicMaintenance] = Math.Max(goodsOutput[(int)CraftGood.CivicMaintenance], Math.Max(0, production.Civic.Upkeep));
+            }
+            if (production?.Sanitation != null)
+            {
+                goodsOutput[(int)CraftGood.SanitationConstruction] = Math.Max(goodsOutput[(int)CraftGood.SanitationConstruction], Math.Max(0, production.Sanitation.Construction));
+                goodsOutput[(int)CraftGood.SanitationMaintenance] = Math.Max(goodsOutput[(int)CraftGood.SanitationMaintenance], Math.Max(0, production.Sanitation.Upkeep));
+            }
+            if (production != null && production.KilnConstruction > 0)
+                goodsOutput[(int)CraftGood.KilnConstruction] = Math.Max(goodsOutput[(int)CraftGood.KilnConstruction], production.KilnConstruction);
+            if (production != null && production.WeirConstruction > 0)
+                goodsOutput[(int)CraftGood.WeirConstruction] = Math.Max(goodsOutput[(int)CraftGood.WeirConstruction], production.WeirConstruction);
+            if (campNeeds?.Exports != null)
+                for (int g = 0; g < ElderActorLaborContract.GoodsRows && g < campNeeds.Exports.Length; g++)
+                    if (ElderRLContract.Finite(campNeeds.Exports[g]) && campNeeds.Exports[g] > 1e-12)
+                        goodsOutput[g] += campNeeds.Exports[g];
+
+            // Compute exact per-role craft worker-intervals mirroring ToolCoverageBudget + ProductionOrder specialist-first routing.
+            var roleGoodIntervals = Enumerable.Range(0, ElderActorLaborContract.RoleRows)
+                .Select(_ => new double[ElderActorLaborContract.GoodsRows]).ToArray();
+            var roleRemainingIv = Enumerable.Range(0, ElderActorLaborContract.RoleRows)
+                .Select(r => roleCounts[r] * intervals).ToArray();
+            var cov = new ToolCoverageBudget(w, c, intervals);
+            cov.Credit(CraftGood.HandTools, goodsOutput[(int)CraftGood.HandTools]);
+            cov.Credit(CraftGood.Tools, goodsOutput[(int)CraftGood.Tools]);
+            int craftIdx = Array.IndexOf(WorkforceRoles.All, WorkforceRoles.Craftsperson);
+            var orderedGoods = new List<CraftGood>();
+            orderedGoods.Add(CraftGood.HandTools);
+            orderedGoods.Add(CraftGood.Tools);
+            if (production?.Goods != null)
+                foreach (var g in production.Goods) if (!orderedGoods.Contains(g)) orderedGoods.Add(g);
+            for (int gi = 0; gi < ElderActorLaborContract.GoodsRows; gi++)
+                if (!orderedGoods.Contains((CraftGood)gi)) orderedGoods.Add((CraftGood)gi);
+
+            foreach (var good in orderedGoods)
+            {
+                int g = (int)good;
+                double remUnits = goodsOutput[g];
+                if (remUnits <= 1e-12 || !recipes.TryGetValue(good, out var rec)) continue;
+                var candidateRoles = new List<int>(2);
+                if (!string.IsNullOrEmpty(rec.Specialist) && (rec.Track == null || c.People.HasTech(rec.Track)))
+                {
+                    int spRoleIdx = Array.IndexOf(WorkforceRoles.All, rec.Specialist);
+                    if (spRoleIdx >= 0 && roleCounts[spRoleIdx] > 0 && cat.ActivityMask[spRoleIdx][11 + g])
+                        candidateRoles.Add(spRoleIdx);
+                }
+                if (!rec.SpecialistOnly && craftIdx >= 0 && roleCounts[craftIdx] > 0 && cat.ActivityMask[craftIdx][11 + g])
+                    candidateRoles.Add(craftIdx);
+                for (int ci = 0; ci < candidateRoles.Count && remUnits > 1e-12; ci++)
+                {
+                    int rIdx = candidateRoles[ci];
+                    double rate = SpecialistProductivity.CraftRate(w, c, rec, WorkforceRoles.All[rIdx]);
+                    if (rate <= 1e-12) continue;
+                    double neededIv = rec.Equipment
+                        ? cov.Time(good, rate, remUnits)
+                        : good == CraftGood.HousingMaterial
+                            ? (production?.HasInfrastructure == true ? cov.HousingMaterialTime(rate, remUnits) : cov.Time(good, rate, remUnits))
+                            : remUnits / rate;
+                    if (neededIv <= 1e-12) continue;
+                    bool isLast = ci == candidateRoles.Count - 1;
+                    if (isLast || neededIv <= roleRemainingIv[rIdx] + 1e-9)
+                    {
+                        roleGoodIntervals[rIdx][g] += neededIv;
+                        roleRemainingIv[rIdx] = Math.Max(0, roleRemainingIv[rIdx] - neededIv);
+                        if (rec.Equipment) cov.Spend(good, rate, remUnits);
+                        remUnits = 0;
+                    }
+                    else if (roleRemainingIv[rIdx] > 1e-12)
+                    {
+                        double takeIv = roleRemainingIv[rIdx];
+                        double made = rec.Equipment
+                            ? cov.Capacity(good, rate, takeIv)
+                            : good == CraftGood.HousingMaterial
+                                ? (production?.HasInfrastructure == true ? cov.HousingMaterialCapacity(rate, takeIv) : cov.Capacity(good, rate, takeIv))
+                                : takeIv * rate;
+                        roleGoodIntervals[rIdx][g] += takeIv;
+                        roleRemainingIv[rIdx] = 0;
+                        if (rec.Equipment) cov.Spend(good, rate, made);
+                        remUnits = Math.Max(0, remUnits - made);
+                    }
+                }
+            }
+
+            double SpecialistMatCapacity(MaterialId mat)
+            {
+                string spRole = MaterialEconomy.Specialist(mat);
+                int sIdx = Array.IndexOf(WorkforceRoles.All, spRole);
+                if (sIdx < 0 || roleCounts[sIdx] <= 0) return 0;
+                double spRate = SpecialistProductivity.ExtractionRate(w, c, mat, spRole);
+                return roleCounts[sIdx] * intervals * Math.Max(0, spRate);
+            }
+
+            // Activity simplexes [14 x 32]
+            var actShares = new double[ElderActorLaborContract.RoleRows][];
+            for (int r = 0; r < ElderActorLaborContract.RoleRows; r++)
+            {
+                var row = new double[ElderActorLaborContract.ActivityRows];
+                var mask = cat.ActivityMask[r];
+                string roleId = WorkforceRoles.All[r];
+                if (!cat.SpecialtyMask[r + 1] || roleCounts[r] <= 0)
+                {
+                    row[0] = 1.0;
+                    actShares[r] = row;
+                    continue;
+                }
+                if (roleId == WorkforceRoles.Gatherer)
+                {
+                    double GathererMatWorkers(MaterialId mat, double plannedTotal)
+                    {
+                        double residual = Math.Max(0, plannedTotal - SpecialistMatCapacity(mat));
+                        if (residual <= 1e-12) return 0;
+                        double gRate = SpecialistProductivity.ExtractionRate(w, c, mat, WorkforceRoles.Gatherer);
+                        return gRate > 1e-12 && intervals > 1e-12 ? residual / (intervals * gRate) : 0;
+                    }
+                    double gStone = mask[2] ? GathererMatWorkers(MaterialId.Stone, a.PlannedStoneExtraction) : 0;
+                    double gClay = mask[3] ? GathererMatWorkers(MaterialId.Clay, a.PlannedClayExtraction) : 0;
+                    double gWood = mask[4] ? GathererMatWorkers(MaterialId.Wood, a.PlannedWoodExtraction) : 0;
+                    if (production?.RawMaterialAllowances != null && intervals > 1e-12)
+                        foreach (var al in production.RawMaterialAllowances)
+                            if (al != null && al.Role == WorkforceRoles.Gatherer && al.WorkerIntervals > 1e-12)
+                            {
+                                double addW = al.WorkerIntervals / intervals;
+                                if (al.Material == MaterialId.Stone && mask[2]) gStone += addW;
+                                else if (al.Material == MaterialId.Clay && mask[3]) gClay += addW;
+                                else if (al.Material == MaterialId.Wood && mask[4]) gWood += addW;
+                            }
+                    double matWorkers = gStone + gClay + gWood;
+                    row[1] = mask[1] ? Math.Max(0, roleCounts[r] - matWorkers) : 0;
+                    row[2] = gStone;
+                    row[3] = gClay;
+                    row[4] = gWood;
+                    if (row.Sum() <= 1e-12 && mask[1]) row[1] = 1.0;
+                }
+                else if (roleId == WorkforceRoles.Farmer)
+                {
+                    double expF = Math.Max(0, intent?.Labor?.ExpansionFarmers ?? a.SelectedFieldBudget);
+                    double opF = Math.Max(0, roleCounts[r] - expF);
+                    row[5] = mask[5] ? opF : 0;
+                    row[6] = mask[6] ? expF : 0;
+                    if (row.Sum() <= 1e-12 && mask[5]) row[5] = 1.0;
+                }
+                else if (roleId == WorkforceRoles.Herder)
+                {
+                    double expH = Math.Max(0, a.SelectedHerdBudget);
+                    double mgmtH = Math.Max(0, roleCounts[r] - expH);
+                    if (expH <= 1e-12 && intent != null && intent.ManagedBreedingIntensity > 1e-12 && mask[8])
+                    {
+                        double capPerHerder = Math.Max(1e-9, HerdingTooling.AnimalsManagedBy(w, c, years, 1));
+                        double neededMgmt = a.HCurrent > 1e-9 ? Math.Min(roleCounts[r], a.HCurrent / capPerHerder) : 0;
+                        double spare = Math.Max(0, roleCounts[r] - neededMgmt);
+                        expH = Math.Min(spare, roleCounts[r] * Numbers.Clamp(intent.ManagedBreedingIntensity, 0, 1));
+                        mgmtH = Math.Max(0, roleCounts[r] - expH);
+                    }
+                    row[7] = mask[7] ? mgmtH : 0;
+                    row[8] = mask[8] ? expH : 0;
+                    if (row.Sum() <= 1e-12 && mask[7]) row[7] = 1.0;
+                }
+                else if (roleId == WorkforceRoles.Fisher)
+                {
+                    double devF = Math.Max(0, a.FishingDevelopmentGranted);
+                    double harvF = Math.Max(0, roleCounts[r] - devF);
+                    row[9] = mask[9] ? harvF : 0;
+                    row[10] = mask[10] ? devF : 0;
+                    if (row.Sum() <= 1e-12 && mask[9]) row[9] = 1.0;
+                }
+                else if (roleId == WorkforceRoles.Stonecutter || roleId == WorkforceRoles.ClayMiner || roleId == WorkforceRoles.Woodcutter)
+                {
+                    MaterialId mat = roleId == WorkforceRoles.Stonecutter ? MaterialId.Stone
+                        : roleId == WorkforceRoles.ClayMiner ? MaterialId.Clay : MaterialId.Wood;
+                    int actCol = mat == MaterialId.Stone ? 2 : mat == MaterialId.Clay ? 3 : 4;
+                    double planned = mat == MaterialId.Stone ? a.PlannedStoneExtraction
+                        : mat == MaterialId.Clay ? a.PlannedClayExtraction : a.PlannedWoodExtraction;
+                    double spRate = SpecialistProductivity.ExtractionRate(w, c, mat, roleId);
+                    double neededW = spRate > 1e-12 && intervals > 1e-12 ? planned / (intervals * spRate) : 0;
+                    if (production?.RawMaterialAllowances != null && intervals > 1e-12)
+                        foreach (var al in production.RawMaterialAllowances)
+                            if (al != null && al.Role == roleId && al.Material == mat && al.WorkerIntervals > 1e-12)
+                                neededW += al.WorkerIntervals / intervals;
+                    if (mask[actCol] && neededW > 1e-12)
+                    {
+                        row[actCol] = Math.Min(roleCounts[r], neededW);
+                        row[0] = Math.Max(0, roleCounts[r] - row[actCol]);
+                    }
+                    else if (mask[actCol]) row[actCol] = 1.0;
+                }
+                else if (roleId == WorkforceRoles.Steward && mask[31]) row[31] = 1.0;
+                else
+                {
+                    // Craftsperson or Craft Specialist: assign exact ToolCoverageBudget worker-intervals per legal good,
+                    // keeping integer-staffing rounding slack explicitly idle so ActorLabor matches native output without
+                    // over-consuming PlantFood or storage.
+                    double activeIv = 0;
+                    for (int g = 0; g < ElderActorLaborContract.GoodsRows; g++)
+                    {
+                        int actIdx = 11 + g;
+                        if (!mask[actIdx]) continue;
+                        double iv = roleGoodIntervals[r][g];
+                        if (iv <= 1e-12) continue;
+                        row[actIdx] = iv;
+                        activeIv += iv;
+                    }
+                    double roleTotalIv = roleCounts[r] * intervals;
+                    row[0] = Math.Max(0, roleTotalIv - activeIv);
+                    if (row.Sum() <= 1e-12) row[0] = 1.0;
+                }
+                NormalizeMaskedSimplex(row, mask);
+                actShares[r] = row;
+            }
+
+            dir.LaborSpecialtyAllocation = specShares;
+            dir.LaborActivityAllocation = actShares;
+            label.LaborAction = dir;
+            label.LaborMask = true;
+        }
+
+        private static void NormalizeMaskedSimplex(double[] values, bool[] mask)
+        {
+            double sum = 0;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (!mask[i] || !ElderRLContract.Finite(values[i]) || values[i] <= 0) values[i] = 0;
+                else sum += values[i];
+            }
+            if (sum <= 1e-12)
+            {
+                Array.Clear(values, 0, values.Length);
+                values[0] = 1.0;
+                return;
+            }
+            for (int i = 0; i < values.Length; i++) values[i] /= sum;
+            // Absorb IEEE-754 rounding into largest active coordinate so sum == 1.0 within 1e-15.
+            int maxIdx = 0; double maxVal = -1;
+            for (int i = 0; i < values.Length; i++) if (values[i] > maxVal) { maxVal = values[i]; maxIdx = i; }
+            double err = 1.0 - values.Sum();
+            values[maxIdx] = Math.Max(0, values[maxIdx] + err);
         }
 
         // The strategic development (people) the native ray search selected; free herd growth is a positive
@@ -606,6 +1045,14 @@ namespace Anthropocene.Simulation
     }
 
     [Serializable]
+    public sealed class ElderScoutOrderReplayMetadata
+    {
+        public int Player, OrderIndex, TargetTile = -1;
+        public ScoutObjective Objective;
+        public bool HomeReturn;
+    }
+
+    [Serializable]
     public sealed class ElderModel9ReplayStep
     {
         public Dictionary<int, ElderEconomicDiagnostic> EconomicDiagnostics = new Dictionary<int, ElderEconomicDiagnostic>();
@@ -615,6 +1062,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public Dictionary<string, ElderModel9RawMaterialDiagnostic> RawMaterialDiagnostics = new Dictionary<string, ElderModel9RawMaterialDiagnostic>();
         public Dictionary<int, ElderDirective> Directives = new Dictionary<int, ElderDirective>();
         public Dictionary<int, List<Order>> Background = new Dictionary<int, List<Order>>();
+        [System.Runtime.Serialization.OptionalField] public List<ElderScoutOrderReplayMetadata> ScoutOrderMetadata = new List<ElderScoutOrderReplayMetadata>();
         public List<DecisionTrace> Traces = new List<DecisionTrace>();
         public string PostFingerprint;
     }
@@ -950,6 +1398,9 @@ namespace Anthropocene.Simulation
             var plan = AiPlanning.Decide(World, execution);
             double decideMs = phase.Elapsed.TotalMilliseconds;
             var background = plan.Orders.ToDictionary(p => p.Key, p => p.Value.Select(o => o.Copy()).ToList());
+            var nativeBackground = TeacherLabels && submitted != null && submitted.Count > 0
+                ? plan.Orders.ToDictionary(p => p.Key, p => p.Value.Select(o => o.Copy()).ToList())
+                : null;
             var directives = new Dictionary<int, ElderDirective>();
             foreach (var pair in (submitted ?? new Dictionary<int, ElderDirective>()).OrderBy(p => p.Key))
             {
@@ -1007,14 +1458,14 @@ namespace Anthropocene.Simulation
                 if (directive.CivicFocus >= 0 && directive.CivicFocus != (int)camp.CivicFocus && CivicGovernance.Enabled(World.Config))
                     orders.Add(new Order(OrderKind.CivicFocus, camp.Id, target: directive.CivicFocus));
             }
-            var result = Advance(background, directives, plan.Traces, laborFeedback);
+            var result = Advance(background, directives, plan.Traces, laborFeedback, nativeBackground);
             result.DecideMs = decideMs;
             result.NativeMilliseconds = timer.Elapsed.TotalMilliseconds;
             return result;
         }
 
         private ElderModel9Step Advance(Dictionary<int, List<Order>> background, Dictionary<int, ElderDirective> directives, List<DecisionTrace> traces,
-            Dictionary<int, ElderActorLaborFeedback> laborFeedback = null)
+            Dictionary<int, ElderActorLaborFeedback> laborFeedback = null, Dictionary<int, List<Order>> nativeBackground = null)
         {
             World.EconomicDiagnosticCapture = EconomicDiagnosticsEnabled;
             var economicOpening = EconomicDiagnosticsEnabled ? EconomicBoundary.Capture(World) : null;
@@ -1029,7 +1480,7 @@ namespace Anthropocene.Simulation
             PreparedTurn prepared = directives.Count > 0
                 ? TurnPlanner.PrepareWithElderDirectives(World, background, directives,
                     directives.Keys.ToDictionary(id => id, id => observations[id]), compiler, traces ?? new List<DecisionTrace>(), execution)
-                : TurnPlanner.Prepare(World, background, traces ?? new List<DecisionTrace>());
+                : TurnPlanner.Prepare(World, background, traces ?? new List<DecisionTrace>(), execution);
             // Freeze trade eligibility at decision time, before resolution can remove a camp.
             var decisionTradeEligibility = prepared.ElderDecisions.Keys.OrderBy(id => id).ToDictionary(id => id,
                 id => World.Camps.FirstOrDefault(c => c.Id == id) is Camp camp && Trade.Eligible(World, camp));
@@ -1040,6 +1491,7 @@ namespace Anthropocene.Simulation
             // Teacher labels from the exact allocations Prepare used (captured before resolution mutates the world).
             var labels = new Dictionary<int, ElderModel9Label>();
             var interventions = new Dictionary<int, ElderIntervention[]>(); var staffing = new Dictionary<int, string>();
+            var needsCounterfactualTeacher = new List<int>();
             foreach (var id in prepared.AutomatedCamps)
             {
                 var camp = World.Camps.FirstOrDefault(c => c.Id == id);
@@ -1053,10 +1505,40 @@ namespace Anthropocene.Simulation
                 // action-12 decision, which has no DemandControl allocation, or TeacherLabels = false left it frozen
                 // at its last native values, still marked present.)
                 UpdateContext(Context(id), allocation, decision);
-                if (allocation == null || !TeacherLabels) continue;
+                if (!TeacherLabels) continue;
+                if (allocation == null)
+                {
+                    if (nativeBackground != null) needsCounterfactualTeacher.Add(id);
+                    continue;
+                }
                 background.TryGetValue(camp.Player, out var orders);
-                labels[id] = ElderModel9Teacher.Label(World, camp, intent, allocation, orders, metadata[id]);
+                prepared.ProductionOrders.TryGetValue(id, out var prodOrder);
+                prepared.Needs.TryGetValue(id, out var campNeeds);
+                laborCatalogs.TryGetValue(id, out var campCatalog);
+                labels[id] = ElderModel9Teacher.Label(World, camp, intent, allocation, orders, metadata[id],
+                    prodOrder, observations[id], campCatalog, MovementEnabled, campNeeds);
                 staffing[id] = intent == null ? "" : intent.Stamp;
+            }
+            if (needsCounterfactualTeacher.Count > 0 && nativeBackground != null)
+            {
+                bool prevDiag = World.EconomicDiagnosticCapture;
+                World.EconomicDiagnosticCapture = false;
+                PreparedTurn cfPrepared;
+                try { cfPrepared = TurnPlanner.Prepare(World, nativeBackground, null, execution); }
+                finally { World.EconomicDiagnosticCapture = prevDiag; }
+                foreach (int id in needsCounterfactualTeacher)
+                {
+                    var camp = World.Camps.FirstOrDefault(c => c.Id == id);
+                    if (camp == null || !observations.ContainsKey(id)) continue;
+                    if (!cfPrepared.DemandAllocations.TryGetValue(id, out var cfAlloc) || cfAlloc == null) continue;
+                    var cfIntent = cfPrepared.Orders.FirstOrDefault(o => o.Entity == id && o.Kind == OrderKind.Economy)?.Economy;
+                    nativeBackground.TryGetValue(camp.Player, out var cfOrders);
+                    cfPrepared.ProductionOrders.TryGetValue(id, out var cfProd);
+                    cfPrepared.Needs.TryGetValue(id, out var cfNeeds);
+                    laborCatalogs.TryGetValue(id, out var campCatalog);
+                    labels[id] = ElderModel9Teacher.Label(World, camp, cfIntent, cfAlloc, cfOrders, metadata[id],
+                        cfProd, observations[id], campCatalog, MovementEnabled, cfNeeds);
+                }
             }
             // An observed village without an automated decision this turn has no previous-decision evidence.
             var automated = new HashSet<int>(prepared.AutomatedCamps);
@@ -1102,6 +1584,18 @@ namespace Anthropocene.Simulation
             step.RawMaterialDiagnostics = rawDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy());
             lastRawMaterialDiagnostics = rawDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy());
             lastDiagnosticSchemaVersion = step.DiagnosticSchemaVersion;
+            var scoutMeta = new List<ElderScoutOrderReplayMetadata>();
+            foreach (var bgPair in background.OrderBy(p => p.Key))
+                for (int oi = 0; oi < bgPair.Value.Count; oi++)
+                {
+                    var o = bgPair.Value[oi];
+                    if (o != null && o.HasScoutMetadata)
+                        scoutMeta.Add(new ElderScoutOrderReplayMetadata
+                        {
+                            Player = bgPair.Key, OrderIndex = oi,
+                            Objective = o.ScoutObjective, TargetTile = o.ScoutTargetTile, HomeReturn = o.ScoutHomeReturn
+                        });
+                }
             Replay.Steps.Add(new ElderModel9ReplayStep
             {
                 DiagnosticSchemaVersion = step.DiagnosticSchemaVersion, TrajectoryId = trajectoryId,
@@ -1110,6 +1604,7 @@ namespace Anthropocene.Simulation
                 RawMaterialDiagnostics = rawDiagnostics.ToDictionary(p => p.Key, p => p.Value?.Copy()),
                 Directives = directives.ToDictionary(p => p.Key, p => p.Value.Copy()),
                 Background = background.ToDictionary(p => p.Key, p => p.Value.Select(o => o.Copy()).ToList()),
+                ScoutOrderMetadata = scoutMeta,
                 Traces = (traces ?? new List<DecisionTrace>()).ToList(),
                 PostFingerprint = step.Fingerprint
             });
@@ -1411,13 +1906,24 @@ namespace Anthropocene.Simulation
                     observations = observations.Where(p => s.Directives.ContainsKey(p.Key)).ToDictionary(p => p.Key, p => p.Value);
                     witnessMetadata = witnessMetadata.Where(p => s.Directives.ContainsKey(p.Key)).ToDictionary(p => p.Key, p => p.Value);
                     var background = s.Background.ToDictionary(p => p.Key, p => p.Value.Select(o => o.Copy()).ToList());
+                    if (s.ScoutOrderMetadata != null)
+                        foreach (var sm in s.ScoutOrderMetadata)
+                            if (sm != null && background.TryGetValue(sm.Player, out var pOrders) &&
+                                sm.OrderIndex >= 0 && sm.OrderIndex < pOrders.Count && pOrders[sm.OrderIndex] != null)
+                            {
+                                var targetOrder = pOrders[sm.OrderIndex];
+                                targetOrder.HasScoutMetadata = true;
+                                targetOrder.ScoutObjective = sm.Objective;
+                                targetOrder.ScoutTargetTile = sm.TargetTile;
+                                targetOrder.ScoutHomeReturn = sm.HomeReturn;
+                            }
                     // Trade lifecycle capture begins during pure preparation, so replay must establish
                     // the environment-owned gate at the same boundary as the live environment.
                     world.EconomicDiagnosticCapture = s.DiagnosticSchemaVersion >= 3;
                     var prepared = s.Directives.Count > 0
                         ? TurnPlanner.PrepareWithElderDirectives(world, background, s.Directives.ToDictionary(p => p.Key, p => p.Value.Copy()),
                             observations, compiler, s.Traces, execution ?? new PhaseExecution())
-                        : TurnPlanner.Prepare(world, background, s.Traces);
+                        : TurnPlanner.Prepare(world, background, s.Traces, execution ?? new PhaseExecution());
                     var decisionTradeEligibility = prepared.ElderDecisions.Keys.OrderBy(id => id).ToDictionary(id => id,
                         id => world.Camps.FirstOrDefault(c => c.Id == id) is Camp camp && Trade.Eligible(world, camp));
                     foreach (var pair in prepared.ElderDecisions) previous[pair.Key] = pair.Value;

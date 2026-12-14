@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Anthropocene.Simulation;
 
@@ -654,7 +655,318 @@ internal static class ElderActorLaborChecks
         Check(attOn.Valid && attOn.AcceptedSpecialtyResidents.Sum() == 88 &&
               attOff.Valid && attOff.AcceptedSpecialtyResidents.Sum() == 100,
             "C2 Q4 apportionment subtracts ScoutDispatchPopulation iff AllowScouting=true");
-        Console.WriteLine("PASS: " + checks + " Elder actor-labor assertions (Registry v2 / Action Schema 13)");
+
+        // C4 Gate 1 & 2: Native 3-Layer ElderModel9Teacher Parity & Zero Feasibility Violations on AnnualLandFoodOpeningConfig
+        var teacherEnv = new ElderModel9Environment(new PhaseExecution(1))
+        {
+            ActorLaborEnabled = true, EmitV14Observation = true, TeacherLabels = true
+        };
+        teacherEnv.Reset(paritySnap, movementEnabled: true);
+        var tFork = teacherEnv.Fork(out var tForkObs);
+        // Native heuristic step (empty directives): emits 15x32 ActorLabor + Layer B/C teacher labels with ExecutedAction == null.
+        var nativeStep = teacherEnv.StepLabor(new Dictionary<int, ElderDirective>(), null);
+        var teacherCamps = nativeStep.Villages.Where(v => v.Teacher?.LaborAction != null && !v.Terminated).ToArray();
+        Check(teacherCamps.Length > 0, "C4 native ElderModel9Teacher emits Action-Schema-13 15x32 + Layer B/C LaborAction labels");
+        Check(teacherCamps.All(v => v.ExecutedAction == null && v.Teacher.LaborMask &&
+              v.Teacher.LaborAction.SchemaVersion == ElderActorLaborContract.ActionSchemaVersion &&
+              v.Teacher.ImmigrationMask && v.Teacher.CivicFocusMask && v.Teacher.SubsistenceMask &&
+              v.Teacher.ExpeditionMask && v.Teacher.ProtectedClothingMask &&
+              v.Teacher.LaborAction.SubsistencePolicySpecified && !v.Teacher.LaborAction.SubsistenceAutomatic &&
+              v.Teacher.LaborAction.LivestockPolicySpecified && !v.Teacher.LaborAction.LivestockAutomatic),
+            "C4 native heuristic turn separates ExecutedAction (null) from Teacher.LaborAction and populates Layer B/C masks");
+        var teacherDirectives = new Dictionary<int, ElderDirective>();
+        var teacherDigests = new Dictionary<int, string>();
+        foreach (var v in teacherCamps)
+        {
+            var forkRow = tForkObs.Villages.FirstOrDefault(x => x.Camp == v.Camp);
+            if (forkRow?.LaborCatalog == null) continue;
+            var td = v.Teacher.LaborAction;
+            Check(td.LaborSpecialtyAllocation.Length == ElderActorLaborContract.SpecialtyRows &&
+                  Math.Abs(td.LaborSpecialtyAllocation.Sum() - 1.0) <= 1e-9 &&
+                  td.LaborActivityAllocation.Length == ElderActorLaborContract.RoleRows &&
+                  td.LaborActivityAllocation.All(r => r.Length == ElderActorLaborContract.ActivityRows && Math.Abs(r.Sum() - 1.0) <= 1e-9),
+                "C4 Teacher.LaborAction emits normalized 15x32 simplexes (camp " + v.Camp + ")");
+            teacherDirectives[v.Camp] = td.Copy();
+            teacherDigests[v.Camp] = forkRow.LaborCatalog.Digest;
+        }
+        teacherEnv.Restore(tFork);
+        var validated = teacherEnv.ValidateLabor(teacherDirectives, attempt: 0, expectedCatalogDigests: teacherDigests);
+        Check(validated.Count > 0 && validated.Values.All(a => a.Valid && a.FeasibilityCost == 0),
+            "C4 native Teacher.LaborAction passes ValidateLabor with zero feasibility violations across all villages");
+        var teacherExecStep = teacherEnv.StepLabor(teacherDirectives, null, teacherDigests);
+        foreach (var cid in teacherDirectives.Keys.OrderBy(x => x))
+        {
+            var tv = teacherExecStep.Villages.FirstOrDefault(v => v.Camp == cid);
+            var nv = nativeStep.Villages.FirstOrDefault(v => v.Camp == cid);
+            Check(tv != null && nv != null && tv.ExecutedAction != null &&
+                  tv.ExecutedAction.SchemaVersion == ElderActorLaborContract.ActionSchemaVersion &&
+                  tv.LaborPrevious != null && !tv.LaborPrevious.Fallback,
+                "C4 stepping StepLabor with Teacher.LaborAction executes cleanly with ExecutedAction recorded (camp " + cid + ")");
+            Check(tv.Population == nv.Population &&
+                  Math.Abs(tv.QoL - nv.QoL) <= 1e-3 &&
+                  Math.Abs(tv.Nutrition - nv.Nutrition) <= 1e-3 &&
+                  Math.Abs(tv.Clothing - nv.Clothing) <= 1e-3 &&
+                  Math.Abs(tv.Housing - nv.Housing) <= 1e-3 &&
+                  Math.Abs(tv.Welfare - nv.Welfare) <= 1e-3 * Math.Max(1.0, nv.Welfare),
+                "C4 Teacher.LaborAction outcome matches native heuristic planning (camp " + cid + ")");
+        }
+
+        // C4 Gate 3: Strict ExecutedAction vs Counterfactual Teacher separation & pure capture invariance on actor-controlled turns
+        var altDirectives = teacherDirectives.ToDictionary(p => p.Key, p =>
+        {
+            var d = p.Value.Copy();
+            var spec = new double[ElderActorLaborContract.SpecialtyRows];
+            spec[1 + Array.IndexOf(WorkforceRoles.All, WorkforceRoles.Gatherer)] = 1.0;
+            d.LaborSpecialtyAllocation = spec;
+            d.LaborActivityAllocation = Enumerable.Range(0, ElderActorLaborContract.RoleRows).Select(r =>
+            {
+                var row = new double[ElderActorLaborContract.ActivityRows];
+                if (WorkforceRoles.All[r] == WorkforceRoles.Gatherer) row[1] = 1.0; else row[0] = 1.0;
+                return row;
+            }).ToArray();
+            d.ProtectedClothingFraction = 0.0;
+            d.CivicFocus = (d.CivicFocus + 1) % 3;
+            return d;
+        });
+        teacherEnv.Restore(tFork);
+        var altWithTeacher = teacherEnv.StepLabor(altDirectives, null, teacherDigests);
+        var noTeacherEnv = new ElderModel9Environment(new PhaseExecution(1))
+        {
+            ActorLaborEnabled = true, EmitV14Observation = true, TeacherLabels = false
+        };
+        noTeacherEnv.Reset(paritySnap, movementEnabled: true);
+        var altWithoutTeacher = noTeacherEnv.StepLabor(altDirectives, null, teacherDigests);
+        Check(altWithTeacher.Fingerprint == altWithoutTeacher.Fingerprint,
+            "C4 counterfactual Teacher emission on actor-controlled StepLabor is bitwise capture-invariant");
+        foreach (var cid in altDirectives.Keys.OrderBy(x => x))
+        {
+            var av = altWithTeacher.Villages.FirstOrDefault(v => v.Camp == cid);
+            var nv = altWithoutTeacher.Villages.FirstOrDefault(v => v.Camp == cid);
+            var expectedTeacher = teacherDirectives[cid];
+            Check(av != null && nv != null && nv.Teacher == null &&
+                  av.ExecutedAction != null && av.Teacher?.LaborAction != null && av.Teacher.LaborMask,
+                "C4 actor-controlled StepLabor emits both ExecutedAction and counterfactual Teacher (camp " + cid + ")");
+            Check(Math.Abs(av.ExecutedAction.ProtectedClothingFraction) <= 1e-12 &&
+                  Math.Abs(av.ExecutedAction.LaborSpecialtyAllocation[1 + Array.IndexOf(WorkforceRoles.All, WorkforceRoles.Gatherer)] - 1.0) <= 1e-12 &&
+                  av.ExecutedAction.CivicFocus == altDirectives[cid].CivicFocus,
+                "C4 ExecutedAction reflects the actor's physically executed directive, never Teacher (camp " + cid + ")");
+            Check(av.Teacher.LaborAction.LaborSpecialtyAllocation
+                      .Zip(expectedTeacher.LaborSpecialtyAllocation, (a, b) => Math.Abs(a - b)).Max() <= 1e-12 &&
+                  av.Teacher.LaborAction.CivicFocus == expectedTeacher.CivicFocus &&
+                  Math.Abs(av.Teacher.LaborAction.ProtectedClothingFraction - expectedTeacher.ProtectedClothingFraction) <= 1e-12,
+                "C4 counterfactual Teacher matches native heuristic label unaffected by actor directive (camp " + cid + ")");
+            Check(av.ObservationV14 == null && nv.ObservationV14 == null ||
+                  av.ObservationV14 != null && nv.ObservationV14 != null && av.ObservationV14.Core.SequenceEqual(nv.ObservationV14.Core),
+                "C4 counterfactual Teacher does not contaminate next-step ObservationV14 (camp " + cid + ")");
+        }
+
+        // C4 Gate 4: Explicit Layer B/C Pointer & Policy Labels + Validity Masks (Weir, Irrigation, Pasture, Expedition, LivestockSavings)
+        {
+            var ptrWorld = SaveCodec.Load(paritySnap);
+            ptrWorld.Config.NeolithicFishingEnabled = true;
+            ptrWorld.Config.CorrectedAquaticSeasonalPressureEnabled = true;
+            var ptrCamp = ptrWorld.Camps.First(c => c.Population > 0 && CultivationEconomy.EconomyEnabled(ptrWorld, c));
+            ptrCamp.IsVillage = true;
+            ptrCamp.People.Technologies[(int)Technology.AnimalHusbandry] = true;
+            ptrCamp.People.Technologies[(int)Technology.Watercraft] = true;
+            ptrCamp.People.NeolithicTechnologies.Add(NeolithicTech.Irrigation);
+            ptrCamp.People.NeolithicTechnologies.Add(WeirEconomy.Technology);
+            ptrCamp.PlantFood = Math.Max(ptrCamp.PlantFood, 1000);
+            var ptrObs = new ElderObservationBuilder { ValueOrderedSites = true }.Build(ptrWorld, ptrCamp.Id, true, out var ptrMeta);
+            int pastureDestTile = ptrMeta.PastureTiles != null && ptrMeta.PastureTiles.Length > 0 ? ptrMeta.PastureTiles[0] : ptrCamp.Tile + 1;
+            if (ptrMeta.PastureTiles == null || ptrMeta.PastureTiles.Length == 0) ptrMeta.PastureTiles = new[] { pastureDestTile };
+            var expSite = ptrMeta.ExpeditionSites != null && ptrMeta.ExpeditionSites.Length > 0
+                ? ptrMeta.ExpeditionSites[0]
+                : new ExpeditionSite { Tile = ptrCamp.Tile + 2, Material = MaterialId.Stone };
+            if (ptrMeta.ExpeditionSites == null || ptrMeta.ExpeditionSites.Length == 0) ptrMeta.ExpeditionSites = new[] { expSite };
+            var irrCand = ptrMeta.IrrigationCandidates != null && ptrMeta.IrrigationCandidates.Length > 0
+                ? ptrMeta.IrrigationCandidates[0]
+                : new IrrigationCandidateObservation { Source = ptrCamp.Tile, Target = ptrCamp.Tile + 1, Route = new[] { ptrCamp.Tile, ptrCamp.Tile + 1 }, Remaining = 4 };
+            if (ptrMeta.IrrigationCandidates == null || ptrMeta.IrrigationCandidates.Length == 0) ptrMeta.IrrigationCandidates = new[] { irrCand };
+            var ptrFishing = FishingEconomy.BuildAccess(ptrWorld, ptrCamp, ptrCamp.Tile, ptrCamp.Population, ptrWorld.Days, ptrWorld.Config.TurnDays);
+            int weirTile = -1; int expectedWeirRow = -1;
+            if (ptrFishing?.Grounds != null)
+                for (int gi = 0; gi < Math.Min(8, ptrFishing.Grounds.Length); gi++)
+                    if (WeirEconomy.Suitable(ptrWorld, ptrFishing.Grounds[gi].TileId)) { weirTile = ptrFishing.Grounds[gi].TileId; expectedWeirRow = gi; break; }
+            if (weirTile < 0)
+            {
+                int waterTile = ptrWorld.Map.Neighbors(ptrCamp.Tile).First();
+                var wt = ptrWorld.Tiles[waterTile];
+                wt.Terrain = Terrain.Lake;
+                wt.ElevationLevel = 1;
+                wt.WaterBody = WaterKind.Freshwater;
+                wt.Food = Math.Max(wt.Food, 8000);
+                wt.PotentialFood = Math.Max(wt.PotentialFood, 80000);
+                for (int s = 0; s < 4; s++) { wt.Seasons[s].MaxFood = Math.Max(wt.Seasons[s].MaxFood, 8000); wt.Seasons[s].MaxPotentialFood = Math.Max(wt.Seasons[s].MaxPotentialFood, 80000); wt.Seasons[s].Temperature = 18; }
+                var corners = new HexCorners(ptrWorld.Config.Width, ptrWorld.Config.Height);
+                int corner = corners.Corner(waterTile, 0);
+                int riverId = ptrWorld.Rivers.Count;
+                ptrWorld.Rivers.Add(new RiverEdge { Id = riverId, FromVertex = corners.Corner(waterTile, 1), ToVertex = corner, Flow = 50, Mouth = true });
+                wt.RiverEdges = Enumerable.Repeat(-1, 6).ToArray();
+                wt.RiverEdges[0] = riverId;
+                ptrFishing = FishingEconomy.BuildAccess(ptrWorld, ptrCamp, ptrCamp.Tile, ptrCamp.Population, ptrWorld.Days, ptrWorld.Config.TurnDays);
+                if (ptrFishing?.Grounds != null)
+                    for (int gi = 0; gi < Math.Min(8, ptrFishing.Grounds.Length); gi++)
+                        if (WeirEconomy.Suitable(ptrWorld, ptrFishing.Grounds[gi].TileId)) { weirTile = ptrFishing.Grounds[gi].TileId; expectedWeirRow = gi; break; }
+            }
+            var ptrCatalog = ElderActorLaborCompiler.BuildCatalog(ptrWorld, ptrCamp, ptrFishing, scoutDispatchPopulation: ptrMeta.ScoutDispatchPopulation);
+            var ptrIntent = new EconomicIntent
+            {
+                Subsistence = new SubsistencePolicy { Automatic = false, FishHomePercent = 65, PastureHomePercent = 50, OveruseFish = true, OverusePasture = false },
+                Pasture = new PasturePolicy { Mode = PastureMode.Destination, Destination = pastureDestTile, AwayPercent = 40, AcceptPaidAccess = true, MaximumFoodPerForage = 0.05 },
+                Livestock = new LivestockPolicy { Automatic = false, Buy = true, Sell = false, UseTraction = true, Species = "cattle", TargetAnimals = 10, MaximumSalePercent = 20, MinimumFoodPerAnimal = 80, MaximumFoodPerAnimal = 200, SavingsFraction = 0.35 },
+                Expedition = new ExpeditionPolicy { Mode = ExpeditionMode.Target, TargetTile = expSite.Tile, TargetMaterial = expSite.Material, MaxCrewPercent = 20, AllowScouting = true }
+            };
+            var ptrProd = new ProductionOrder(new[] { CraftGood.WeirConstruction, CraftGood.CanalConstruction }, new Dictionary<CraftGood, double>())
+            {
+                WeirConstruction = weirTile >= 0 ? 2.0 : 0.0,
+                WeirTile = weirTile,
+                Irrigation = new IrrigationOrder { Project = new IrrigationProject { Source = irrCand.Source, Target = irrCand.Target, Route = irrCand.Route, Remaining = irrCand.Remaining }, Construction = 2.0, Upkeep = 0.0 },
+                ProtectedClothingUnits = 1.0
+            };
+            var ptrOrders = new List<Order>
+            {
+                new Order(OrderKind.ImmigrationPolicy, ptrCamp.Id, target: (int)ImmigrationPolicy.Open),
+                new Order(OrderKind.CivicFocus, ptrCamp.Id, target: (int)CivicFocus.Centralized)
+            };
+            var ptrLabel = ElderModel9Teacher.Label(ptrWorld, ptrCamp, ptrIntent, new DemandController.Allocation(),
+                ptrOrders, ptrMeta, ptrProd, ptrObs, ptrCatalog, movementEnabled: true);
+            var ptrAct = ptrLabel.LaborAction;
+            Check(ptrLabel.ImmigrationMask && ptrAct.ImmigrationPolicy == (int)ImmigrationPolicy.Open &&
+                  ptrLabel.CivicFocusMask && ptrAct.CivicFocus == (int)CivicFocus.Centralized &&
+                  ptrLabel.SubsistenceMask && ptrAct.SubsistenceFishHomePercent == 65 && ptrAct.SubsistenceOveruseFish && !ptrAct.SubsistenceAutomatic,
+                "C4 Teacher emits Layer B ImmigrationPolicy, CivicFocus, and explicit SubsistencePolicy with masks");
+            Check(ptrLabel.PastureMask && ptrLabel.PastureDestinationMask && ptrAct.PastureMode == (int)PastureMode.Destination && ptrAct.PastureDestinationRow == 0 &&
+                  ptrLabel.LivestockMask && Math.Abs(ptrAct.LivestockSavingsFraction - 0.35) <= 1e-9 && !ptrAct.LivestockAutomatic &&
+                  ptrLabel.ExpeditionMask && ptrLabel.ExpeditionSiteMask && ptrAct.ExpeditionMode == (int)ExpeditionMode.Target && ptrAct.ExpeditionSiteRow == 0 &&
+                  ptrLabel.IrrigationTargetMask && ptrAct.IrrigationTargetRow == 0,
+                "C4 Teacher emits PastureDestinationRow, LivestockSavingsFraction, ExpeditionSiteRow, IrrigationTargetRow and pointer masks");
+            Check(expectedWeirRow >= 0 && ptrLabel.WeirTargetMask && ptrAct.WeirTargetRow == expectedWeirRow,
+                "C4 Teacher emits WeirTargetRow and WeirTargetMask when weir construction targets a suitable fishing ground");
+            var ptrCheck = ElderActorLaborLedger.ValidateDecision(ptrCatalog, ptrAct, ptrObs, movementEnabled: true);
+            Check(ptrCheck.Valid && ptrCheck.FeasibilityCost == 0,
+                "C4 Teacher full Layer A/B/C pointer directive passes ValidateDecision with zero feasibility violations");
+        }
+
+        // C4 Gate 5: Non-Vacuous Order.HasScoutMetadata Replay Persistence across Scalar(1) & Parallel(4) VerifyReplay
+        {
+            var scoutWorld = SaveCodec.Load(paritySnap);
+            var sc = scoutWorld.Camps.First(c => c.Population > 0 && CultivationEconomy.EconomyEnabled(scoutWorld, c));
+            sc.Population = Math.Max(sc.Population, 48);
+            sc.PlantFood = Math.Max(sc.PlantFood, 5000);
+            sc.AnimalFood = Math.Max(sc.AnimalFood, 1000);
+            sc.Inventory.Stone = 0; sc.Inventory.Clay = 0;
+            sc.Inventory.HandTools = 0; sc.Inventory.Tools = 0; sc.Inventory.Pots = 0;
+            sc.DeficitTurns = 0;
+            sc.People.NeolithicTechnologies.Add(NeolithicTech.Toolmaking);
+            sc.People.NeolithicTechnologies.Add(NeolithicTech.Pottery);
+            sc.ExpeditionPolicy = new ExpeditionPolicy { Mode = ExpeditionMode.Automatic, AllowScouting = true, MaxCrewPercent = 25 };
+            scoutWorld.Hunters.RemoveAll(h => h.SourceCamp == sc.Id);
+            if (scoutWorld.Resources != null)
+            {
+                var localRing = new HashSet<int>(scoutWorld.Map.Radius(sc.Tile, 1));
+                foreach (int t in localRing)
+                {
+                    if (scoutWorld.Resources.Stone != null && t < scoutWorld.Resources.Stone.Length) scoutWorld.Resources.Stone[t] = 0;
+                    if (scoutWorld.Resources.DeepStone != null && t < scoutWorld.Resources.DeepStone.Length) scoutWorld.Resources.DeepStone[t] = 0;
+                }
+                if (scoutWorld.Resources.Bodies != null)
+                    scoutWorld.Resources.Bodies = scoutWorld.Resources.Bodies
+                        .Where(b => b == null || !(b.Sites != null && b.Sites.Any(s => localRing.Contains(s.Tile)) &&
+                            b.Components != null && b.Components.Any(cm => cm.Material == MaterialId.Stone)))
+                        .ToArray();
+            }
+            scoutWorld.MaterialSources.Clear();
+            scoutWorld.MaterialKnowledge.RemoveAll(k => k.Society == sc.SocietyId);
+            scoutWorld.MaterialIndex = null;
+            byte[] scoutSnap = SaveCodec.Save(scoutWorld);
+            var scoutEnv = new ElderModel9Environment(new PhaseExecution(1)) { ActorLaborEnabled = true, EmitV14Observation = true };
+            scoutEnv.Reset(scoutSnap, movementEnabled: true);
+            for (int t = 0; t < 2; t++) scoutEnv.StepLabor(new Dictionary<int, ElderDirective>(), null);
+            int totalScoutMeta = scoutEnv.Replay.Steps.Sum(rs => rs.ScoutOrderMetadata?.Count ?? 0);
+            bool hasScoutHunter = scoutEnv.World.Hunters.Any(h => h.SourceCamp == sc.Id && h.ScoutObjective != ScoutObjective.None);
+            Check(totalScoutMeta > 0 && hasScoutHunter,
+                "C4 PR #65 scout replay fixture actually dispatches a scout with HasScoutMetadata (count=" + totalScoutMeta + ")");
+            // Strip [NonSerialized] Order.HasScoutMetadata fields from Replay.Steps[].Background (simulating deserialization).
+            foreach (var rs in scoutEnv.Replay.Steps)
+                foreach (var list in rs.Background.Values)
+                    foreach (var ord in list)
+                        if (ord != null) { ord.HasScoutMetadata = false; ord.ScoutObjective = ScoutObjective.None; ord.ScoutTargetTile = -1; ord.ScoutHomeReturn = false; }
+            ElderModel9Environment.VerifyReplay(scoutEnv.Replay, new PhaseExecution(1)); checks++;
+            ElderModel9Environment.VerifyReplay(scoutEnv.Replay, new PhaseExecution(4)); checks++;
+            // Non-vacuity check: removing persisted ScoutOrderMetadata from the stripped replay MUST fail VerifyReplay.
+            foreach (var rs in scoutEnv.Replay.Steps) rs.ScoutOrderMetadata.Clear();
+            bool divergedWithoutScoutMeta = false;
+            try { ElderModel9Environment.VerifyReplay(scoutEnv.Replay, new PhaseExecution(1)); }
+            catch (InvalidOperationException) { divergedWithoutScoutMeta = true; }
+            Check(divergedWithoutScoutMeta,
+                "C4 stripping Order.HasScoutMetadata without ScoutOrderMetadata fails VerifyReplay (non-vacuous persistence proof)");
+        }
+
+        // C4 Gate 6: Fork/Restore Bitwise Parity & Scalar(1) vs Parallel(4) Determinism on AnnualLandFoodOpeningConfig
+        {
+            var detEnv1 = new ElderModel9Environment(new PhaseExecution(1)) { ActorLaborEnabled = true, EmitV14Observation = true, TeacherLabels = true };
+            var detEnv4 = new ElderModel9Environment(new PhaseExecution(4)) { ActorLaborEnabled = true, EmitV14Observation = true, TeacherLabels = true };
+            var detObs1 = detEnv1.Reset(paritySnap, movementEnabled: true);
+            detEnv4.Reset(paritySnap, movementEnabled: true);
+            var detFork = detEnv1.Fork(out _);
+            var savedStepDirs = new List<(Dictionary<int, ElderDirective> Dirs, Dictionary<int, string> Digests)>();
+            var branch1Scalar = new List<string>();
+            var branch1Parallel = new List<string>();
+            for (int t = 0; t < 4; t++)
+            {
+                if (t < 2)
+                {
+                    savedStepDirs.Add((new Dictionary<int, ElderDirective>(), null));
+                    detObs1 = detEnv1.StepLabor(new Dictionary<int, ElderDirective>(), null);
+                    var pStep = detEnv4.StepLabor(new Dictionary<int, ElderDirective>(), null);
+                    branch1Scalar.Add(detObs1.Fingerprint);
+                    branch1Parallel.Add(pStep.Fingerprint);
+                }
+                else
+                {
+                    var dirs = new Dictionary<int, ElderDirective>();
+                    var digs = new Dictionary<int, string>();
+                    foreach (var v in detObs1.Villages.Where(x => x.LaborCatalog != null && !x.Terminated))
+                    {
+                        var campNow = detEnv1.World.Camps.First(c => c.Id == v.Camp);
+                        var d = CompleteIdle();
+                        d.FissionPolicy = (int)campNow.FissionPolicy;
+                        d.TradeExportShare = detEnv1.World.Config.TradeExportLabourShare;
+                        if (v.LaborCatalog.SpecialtyMask[1])
+                        {
+                            d.LaborSpecialtyAllocation[0] = 0; d.LaborSpecialtyAllocation[1] = 1;
+                            d.LaborActivityAllocation[0][0] = 0; d.LaborActivityAllocation[0][1] = 1;
+                        }
+                        dirs[v.Camp] = d;
+                        digs[v.Camp] = v.LaborCatalog.Digest;
+                    }
+                    savedStepDirs.Add((dirs.ToDictionary(p => p.Key, p => p.Value.Copy()), new Dictionary<int, string>(digs)));
+                    detObs1 = detEnv1.StepLabor(dirs, null, digs);
+                    var pStep = detEnv4.StepLabor(dirs.ToDictionary(p => p.Key, p => p.Value.Copy()), null, digs);
+                    branch1Scalar.Add(detObs1.Fingerprint);
+                    branch1Parallel.Add(pStep.Fingerprint);
+                }
+            }
+            Check(branch1Scalar.SequenceEqual(branch1Parallel),
+                "C4 live scalar PhaseExecution(1) vs parallel PhaseExecution(4) reproduces bitwise identical 4-turn fingerprints on AnnualLandFoodOpeningConfig");
+            foreach (var rs in detEnv1.Replay.Steps)
+                foreach (var list in rs.Background.Values)
+                    foreach (var ord in list)
+                        if (ord != null) { ord.HasScoutMetadata = false; ord.ScoutObjective = ScoutObjective.None; ord.ScoutTargetTile = -1; ord.ScoutHomeReturn = false; }
+            ElderModel9Environment.VerifyReplay(detEnv1.Replay, new PhaseExecution(1)); checks++;
+            ElderModel9Environment.VerifyReplay(detEnv1.Replay, new PhaseExecution(4)); checks++;
+            detEnv1.Restore(detFork);
+            var branch2Restored = new List<string>();
+            for (int t = 0; t < 4; t++)
+            {
+                var (dirs, digs) = savedStepDirs[t];
+                branch2Restored.Add(detEnv1.StepLabor(dirs.ToDictionary(p => p.Key, p => p.Value.Copy()), null, digs).Fingerprint);
+            }
+            Check(branch1Scalar.SequenceEqual(branch2Restored),
+                "C4 Fork/Restore reproduces exact 4-turn bitwise fingerprints (native + ActorLabor) on AnnualLandFoodOpeningConfig");
+        }
+        Console.WriteLine("PASS: " + checks + " Elder actor-labor assertions (Registry v2 / Action Schema 13 / C4 Teacher & Replay)");
 
         return checks;
     }
