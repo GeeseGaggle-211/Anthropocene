@@ -64,6 +64,7 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class ProductionReceipt
     {
+        internal ProductionReceipt Copy() => (ProductionReceipt)MemberwiseClone();
         public int Camp;
         public CraftGood Good;
         public string Role;
@@ -744,7 +745,7 @@ namespace Anthropocene.Simulation
                 if (recipe.AnimalFood > 0) amount = Math.Min(amount, probeAnimalFood / recipe.AnimalFood);
                 if (recipe.AnimalFabric > 0) amount = Math.Min(amount, probeAnimalFabric / recipe.AnimalFabric);
                 if (recipe.HousingMaterial > 0) amount = Math.Min(amount, probeHousingMaterial / recipe.HousingMaterial);
-                if (recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true) amount = Math.Min(wanted, FlatHousingMaterialLimit(rate, availableLabor, wanted, probeHousingMaterial));
+                if (recipe.Good == CraftGood.HousingMaterial && order?.IndependentMaterials != true) amount = Math.Min(wanted, FlatHousingMaterialLimit(rate, availableLabor, wanted, probeHousingMaterial));
                 if (amount <= 1e-12) continue;
                 availableLabor -= amount / rate;
                 probeLabor[role] = availableLabor;
@@ -784,7 +785,7 @@ namespace Anthropocene.Simulation
                 if (recipe.AnimalFood > 0) amount = Math.Min(amount, animalFood / recipe.AnimalFood);
                 if (recipe.AnimalFabric > 0) amount = Math.Min(amount, animalFabric / recipe.AnimalFabric);
                 if (recipe.HousingMaterial > 0) amount = Math.Min(amount, housingMaterial / recipe.HousingMaterial);
-                if (recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true) amount = Math.Min(amount, FlatHousingMaterialLimit(rate, availableLabor, wanted, housingMaterial));
+                if (recipe.Good == CraftGood.HousingMaterial && order?.IndependentMaterials != true) amount = Math.Min(amount, FlatHousingMaterialLimit(rate, availableLabor, wanted, housingMaterial));
                 if (amount <= 1e-12) { housingPlan.Settle(recipe, role); continue; }
                 availableLabor -= amount / rate;
                 labor[role] = availableLabor;
@@ -1063,7 +1064,7 @@ namespace Anthropocene.Simulation
                 planned[recipe.Good] = Math.Min(usefulDemand, recipe.Equipment
                     ? coverage.Capacity(recipe.Good, rate, workerIntervals)
                     : recipe.Good == CraftGood.HousingMaterial
-                        ? (order?.HasInfrastructure == true ? coverage.HousingMaterialCapacity(rate, workerIntervals) : coverage.Capacity(recipe.Good, rate, workerIntervals))
+                        ? (order?.IndependentMaterials == true ? coverage.HousingMaterialCapacity(rate, workerIntervals) : coverage.Capacity(recipe.Good, rate, workerIntervals))
                         : workerIntervals * rate);
                 housing = MaterialEconomy.PlanHousingMaterials(w, c, Recipes(w.Config), planned, intervals * w.Config.BaseDays / w.Config.DaysPerYear, w.Days, null, order);
             }
@@ -1073,7 +1074,7 @@ namespace Anthropocene.Simulation
             double labor = workerIntervals;
             // Housing Material shares its Builder pool with the assembly that will
             // consume it, so it never takes labour the assembly needs this turn.
-            double amount = recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true
+            double amount = recipe.Good == CraftGood.HousingMaterial && order?.IndependentMaterials != true
                 ? ExportedHousingMaterialLimit(coverage, rate, labor, usefulDemand, c.Inventory.HousingMaterial - c.TradeHeldForExport(CraftGood.HousingMaterial), c.TradeOutstanding(CraftGood.HousingMaterial))
                 : Math.Min(usefulDemand, recipe.Equipment
                     ? coverage.Capacity(recipe.Good, rate, labor)
@@ -1084,7 +1085,7 @@ namespace Anthropocene.Simulation
                 amount = Math.Min(amount, WeirEconomy.ConstructionLimit(w,c,order,record.StartDays+record.Duration));
             if (recipe.Good == CraftGood.KilnPots)
                 amount = Math.Min(amount, Math.Max(0, KilnEconomy.Service(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) - c.KilnServiceUsed));
-            if (w.Config.Kilns != null && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
+            if (order?.Direct != true && w.Config.Kilns != null && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
                 amount = Math.Min(amount, PotDemandFromCurrentStock(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) + c.TradeOutstanding(CraftGood.Pots));
             double laborToolLimit = amount;
             var inv = c.Inventory;
@@ -1138,7 +1139,7 @@ namespace Anthropocene.Simulation
             double toolsBeforeBudget = recipe.Equipment ? coverage.ToolsConsumed : 0;
             double used = recipe.Equipment ? coverage.Spend(recipe.Good, rate, amount)
                 : recipe.Good == CraftGood.HousingMaterial
-                    ? (order?.HasInfrastructure == true ? coverage.HousingMaterialTime(rate, amount) : coverage.Time(recipe.Good, rate, amount))
+                    ? (order?.IndependentMaterials == true ? coverage.HousingMaterialTime(rate, amount) : coverage.Time(recipe.Good, rate, amount))
                     : amount / rate;
             // Spend reports cumulative budget use. Debit only this receipt's
             // delta while keeping the budget shared across all production calls.
@@ -1155,7 +1156,9 @@ namespace Anthropocene.Simulation
             record.Production.Add(new ProductionReceipt { Camp = c.Id, Good = recipe.Good, Role = role, Output = amount, WorkerIntervals = used, Stone = amount * recipe.Stone, Clay = clay, Wood = wood, PlantFood = amount * recipe.PlantFood, AnimalFood = amount * recipe.AnimalFood, AnimalFabric = amount * recipe.AnimalFabric, HousingMaterial = amount * recipe.HousingMaterial, EquipmentWorkerIntervals = recipe.Equipment ? used : 0, HandToolsConsumed = consumedHand, ToolsConsumed = consumedTools });
             var demographic = record.Demographics.FirstOrDefault(d => d.Camp == c.Id);
             if (demographic != null) demographic.ManufacturingFood += amount * (recipe.PlantFood + recipe.AnimalFood);
-            double work = amount / recipe.Rate;
+            double credited = order?.CreditPractice(recipe.Good, amount) ?? amount;
+            if (credited <= 0) return used;
+            double work = credited / recipe.Rate;
             KilnEconomy.Record(w, c, recipe, role, work);
             AgriculturalTechnology.RecordCraft(w, c, recipe, role, work);
             SubsistenceTechnology.RecordCraft(w, c, recipe, role, work);
@@ -1235,7 +1238,7 @@ namespace Anthropocene.Simulation
                         bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
                         if (toolInput != (balanceLayer == 0)) continue;
                         if (!RecipeAvailable(w, c, recipe)) continue;
-                        if (Priority(c, recipe.Good) <= 0) continue;
+                        if (order?.Direct != true && Priority(c, recipe.Good) <= 0) continue;
                         double labor = laborByRole[role];
                         double target = needs?.Production != null
                             ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))
@@ -1359,7 +1362,7 @@ namespace Anthropocene.Simulation
                         bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
                         if (toolInput != (balanceLayer == 0)) continue;
                         if (!RecipeAvailable(w, c, recipe)) continue;
-                        if (Priority(c, recipe.Good) <= 0) continue;
+                        if (order?.Direct != true && Priority(c, recipe.Good) <= 0) continue;
                         double labor = laborByRole[role];
                         double target = needs?.Production != null
                             ? Math.Max(0, (needs.Production.TryGetValue(recipe.Good, out double plannedTarget) ? plannedTarget : 0) - (produced.TryGetValue(recipe.Good, out double made) ? made : 0))

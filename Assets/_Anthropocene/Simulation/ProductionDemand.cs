@@ -1008,12 +1008,28 @@ namespace Anthropocene.Simulation
         internal double KilnConstruction;
         internal double WeirConstruction;
         internal int WeirTile = -1;
+        // A direct order owns the output targets and priority. Its Housing
+        // Material may be stored independently of this turn's assembly.
+        internal bool Direct;
+        // Only direct orders may manufacture beyond useful demand. Track
+        // remaining credit across the specialist and generalist passes.
+        internal Dictionary<CraftGood, double> Practice;
+        internal double CreditPractice(CraftGood good, double amount)
+        {
+            if (Practice == null || !Practice.TryGetValue(good, out double remaining)) return amount;
+            double credit = Math.Min(amount, remaining);
+            Practice[good] = remaining - credit;
+            return credit;
+        }
+        internal bool IndependentMaterials => Direct || HasInfrastructure;
         internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0;
         internal ProductionOrder CopyForPreparation()
         {
             var copy = ceilings == null
                 ? new ProductionOrder(Goods, new Dictionary<CraftGood, double>(keys))
                 : new ProductionOrder(Goods, (IReadOnlyDictionary<CraftGood, double>)ceilings);
+            copy.Direct = Direct;
+            if (Practice != null) copy.Practice = new Dictionary<CraftGood, double>(Practice);
             copy.ProtectedClothingUnits = ProtectedClothingUnits;
             copy.KilnConstruction = KilnConstruction;
             copy.WeirConstruction = WeirConstruction; copy.WeirTile = WeirTile;

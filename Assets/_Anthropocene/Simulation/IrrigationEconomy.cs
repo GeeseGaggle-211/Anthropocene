@@ -41,6 +41,7 @@ namespace Anthropocene.Simulation
     [Serializable]
     public sealed class IrrigationWaterReceipt
     {
+        internal IrrigationWaterReceipt Copy() => (IrrigationWaterReceipt)MemberwiseClone();
         public int Source, Field, Operator;
         public double Withdrawal, Delivery, Loss, SupplyFraction, SoilBefore, SoilAfter;
     }
@@ -121,7 +122,7 @@ namespace Anthropocene.Simulation
             }
             return true;
         }
-        private static bool CompatibleRoute(IReadOnlyDictionary<(int Source, int Tile), CanalSegment> ownedBySourceTile, int source, int[] route)
+        internal static bool CompatibleRoute(IReadOnlyDictionary<(int Source, int Tile), CanalSegment> ownedBySourceTile, int source, int[] route)
         {
             int from = source, parent = -1;
             foreach (int tile in route)
@@ -132,12 +133,12 @@ namespace Anthropocene.Simulation
             }
             return true;
         }
-        private static bool CompatibleRoute(WorldState w, Camp c, int source, int[] route)
+        internal static Dictionary<(int Source, int Tile), CanalSegment> OwnedRouteIndex(WorldState w, Camp c)
         {
             var owned = new Dictionary<(int Source, int Tile), CanalSegment>();
             foreach (var s in Owned(w, c))
                 if (!owned.ContainsKey((s.Source, s.Tile))) owned[(s.Source, s.Tile)] = s;
-            return CompatibleRoute(owned, source, route);
+            return owned;
         }
         // Conservative local routing: visible continuous terrain only. The
         // farming footprint bounds targets and paths; intakes may border it.
@@ -549,7 +550,7 @@ namespace Anthropocene.Simulation
                 return;
             }
             var project = order.Irrigation.Project;
-            if (project == null || !RouteValid(w, project.Source, project.Route) || !CompatibleRoute(w, c, project.Source, project.Route)) throw new InvalidOperationException("Invalid committed canal route.");
+            if (project == null || !RouteValid(w, project.Source, project.Route) || !CompatibleRoute(OwnedRouteIndex(w, c), project.Source, project.Route)) throw new InvalidOperationException("Invalid committed canal route.");
             int parent = -1, from = project.Source;
             foreach (int tile in project.Route)
             {

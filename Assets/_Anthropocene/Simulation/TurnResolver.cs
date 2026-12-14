@@ -52,6 +52,11 @@ namespace Anthropocene.Simulation
         private IReadOnlyDictionary<int, double> resolvedFisheryOperations =
             new Dictionary<int, double>();
         private readonly PhaseExecution execution;
+        private Dictionary<int, ElderForaging.HuntReceipt> huntRequests;
+        public IReadOnlyList<ElderForaging.HuntReceipt> LastHunts { get; private set; } =
+            Array.Empty<ElderForaging.HuntReceipt>();
+        public IReadOnlyList<ElderForaging.FishingReceipt> LastFishing { get; private set; } =
+            Array.Empty<ElderForaging.FishingReceipt>();
         public ResolutionMetrics LastMetrics { get; private set; } = new ResolutionMetrics();
         public TurnResolver(PhaseExecution execution = null) { this.execution = execution ?? new PhaseExecution(); }
 
@@ -66,6 +71,9 @@ namespace Anthropocene.Simulation
             if (prepared == null || !ReferenceEquals(w, prepared.World) || w.Turn != prepared.Turn || Math.Abs(w.Days - prepared.StartDays) > 1e-8 || Math.Abs(w.Config.TurnDays - prepared.Horizon.Days) > 1e-8 || !prepared.CalendarStamp.Equals(SmoothCalendar.Stamp(w)))
                 throw new InvalidOperationException("Prepared turn does not match the current world boundary.");
             SmoothCalendar.RequireCurrentBoundary(w);
+            LastHunts = Array.Empty<ElderForaging.HuntReceipt>();
+            LastFishing = Array.Empty<ElderForaging.FishingReceipt>();
+            huntRequests = ElderForaging.ValidateHunts(prepared);
             using var profile = PhaseProfile.Scope("Resolve");
             var resolutionTimer = System.Diagnostics.Stopwatch.StartNew(); LastMetrics = new ResolutionMetrics(); trade = null;
             resolvedFisheryOperations = new Dictionary<int, double>();
@@ -193,6 +201,13 @@ namespace Anthropocene.Simulation
             Action<int> touch = id => { if (!touched.ContainsKey(id)) touched[id] = new TileChange { Tile = id, BeforeFood = w.Tiles[id].Food, BeforePotentialFood = w.Tiles[id].PotentialFood, BeforeFreshwater = w.Tiles[id].Freshwater, BeforeLandCondition = w.Tiles[id].LandCondition, BeforeAquaticCondition = w.Tiles[id].AquaticCondition }; };
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
                 prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
+            if (prepared.ElderPlans != null)
+                LastFishing = ElderForaging.FishingReceipts(prepared, record, tile => FisherySiteAt(w, tile)?.OperatorCampId ?? -1);
+            if (huntRequests != null)
+            {
+                LastHunts = huntRequests.Values.OrderBy(r => r.Hunter).ToArray();
+                huntRequests = null;
+            }
             Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
             ExpeditionEconomy.CanonicalizeReports(record);
             foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;c.ExpeditionRuntime=null;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
@@ -305,6 +320,7 @@ namespace Anthropocene.Simulation
                 LastMetrics.PlanMilliseconds = diagnostics.PlanTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             SmoothCalendar.CommitNextBoundary(w);
+            if (prepared.ElderPlans != null) prepared.ResolvedRecord = record;
             LastMetrics.TotalMilliseconds = resolutionTimer.Elapsed.TotalMilliseconds; return record;
         }
 
@@ -522,7 +538,7 @@ namespace Anthropocene.Simulation
                 if (herd.Tile != target) record.Log("Herd " + herd.Id + " moved to " + target + "."); herd.Tile = target;
             }
         }
-        private static void Hunt(WorldState w, List<Order> orders, HashSet<int> establishedHunters, IReadOnlyDictionary<int, int> startingHerdPopulation, TurnRecord record, double time, double years,
+        private void Hunt(WorldState w, List<Order> orders, HashSet<int> establishedHunters, IReadOnlyDictionary<int, int> startingHerdPopulation, TurnRecord record, double time, double years,
             IReadOnlyDictionary<int, TurnNeeds> needs)
         {
             double practiceTime = time * w.Config.BaseDays / w.Config.PracticeDays;
@@ -531,10 +547,21 @@ namespace Anthropocene.Simulation
             var committedElsewhere = new HashSet<int>(orders.Where(o => o.Kind == OrderKind.Fish || o.Kind == OrderKind.Reintegrate || o.Kind == OrderKind.Prospect).Select(o => o.Entity));
             foreach (var hunter in w.Hunters.Where(h => establishedHunters.Contains(h.Id) && h.Population > 0 && !committedElsewhere.Contains(h.Id)).OrderBy(h => h.Id))
             {
-                var herd = huntingIndex.VisibleHerds(new[] { hunter.Tile }).Where(h => h.DomesticCamp < 0)
+                ElderForaging.HuntReceipt request = null;
+                huntRequests?.TryGetValue(hunter.Id, out request);
+                if (request?.Mode == ElderForaging.HuntMode.Abstain) continue;
+                var local = huntingIndex.VisibleHerds(new[] { hunter.Tile }).Where(h => h.DomesticCamp < 0);
+                var herd = request?.Mode == ElderForaging.HuntMode.NamedOnly
+                    ? local.FirstOrDefault(h => h.Id == request.Target)
+                    : local
                     .OrderByDescending(h => Math.Max(0, h.Animals - Math.Max(w.Config.GetSpecies(h.Species).MinimumAnimals, (int)Math.Ceiling(h.Animals * w.Config.HuntBreedingReserveFraction))))
                     .ThenByDescending(h => h.Animals).ThenBy(h => h.Id).FirstOrDefault();
                 if (herd == null) continue;
+                if (request != null)
+                {
+                    request.ActualHerd = herd.Id;
+                    request.Status = ElderForaging.HuntStatus.Attempted;
+                }
                 // An attempted hunt is hostile even when no carcass is obtained.
                 if (w.Config.FieldDomesticationEnabled) herd.LastHostileTurnPlusOne = w.Turn + 1;
                 var camp = w.Camps.First(c => c.Id == hunter.SourceCamp);
@@ -578,6 +605,13 @@ namespace Anthropocene.Simulation
                     kills[i] = Math.Min(kills[i], (int)Math.Floor((usefulFood + 1e-9) / Math.Max(1e-9, yieldPerAnimal)));
                     double yield = kills[i] * yieldPerAnimal;
                     Supply.Award(w, hunter, yield, record, "Hunting");
+                    if (huntRequests != null && huntRequests.TryGetValue(hunter.Id, out var request))
+                    {
+                        request.Kills = kills[i];
+                        request.Food = yield;
+                        if (kills[i] > 0) request.Status = ElderForaging.HuntStatus.Harvested;
+                        else if (allocatedKills > 0) request.Status = ElderForaging.HuntStatus.NoCapacity;
+                    }
                     // Preserve a zero-yield receipt for an actually unsuccessful hunt, but not
                     // when hunters deliberately leave prey because a whole carcass cannot fit.
                     if (kills[i] > 0 || allocatedKills == 0)

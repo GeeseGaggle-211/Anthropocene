@@ -105,6 +105,16 @@ internal static class FissionChecks
         Check(daughter.DeficitTurns == 0 && daughter.DeficitSeverity == 0 && daughter.FissionEligibleTurn == 0,
             "legacy fission does not inherit physical-only deficit history");
 
+        w.History.Add(lastRecord);
+        var first = ElderObservation.Build(w, daughter.Player);
+        var home = first.Entities.Single(e => e.Key == "settlement:" + daughter.Id);
+        Check(home.Fields.Any(q => q.Name == "newDaughter" && q.Value == 1) &&
+              !home.Fields.Any(q => q.Name == "welfare" || q.Name == "mortality") &&
+              first.Entities.Any(e => e.Concept == "fission"), "daughter inherits state without a forecast as lived welfare");
+        w.History.Add(new TurnRecord { Turn = w.Turn + 1 });
+        Check(ElderObservation.Build(w, daughter.Player).Entities.Single(e => e.Key == home.Key)
+            .Fields.Any(q => q.Name == "welfare"), "experience channel reopens after the first turn");
+
         var cacheWorld = World(true, new[] { 8, 8 }); cacheWorld.Config.ImmigrationEnabled = false;
         Explore(cacheWorld, cacheWorld.Camps[0]); Pressure(cacheWorld, 0);
         var resolver = new TurnResolver(); resolver.Resolve(cacheWorld, new Dictionary<int, List<Order>>());

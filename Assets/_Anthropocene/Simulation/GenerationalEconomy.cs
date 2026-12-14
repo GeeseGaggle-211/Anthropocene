@@ -327,7 +327,7 @@ namespace Anthropocene.Simulation
             var agriculturalLabor = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c =>
                 new AgriculturalLabor
                 {
-                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
+                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c) - (needs[c.Id].Elder?.Idle ?? 0)),
                     Footprint = CultivationEconomy.Enabled(c) && !abandoningVillages.Contains(c.Id)
                         ? CultivationEconomy.Footprint(w, c) : Array.Empty<int>()
                 });
@@ -386,7 +386,7 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
                 var labor = agriculturalLabor[camp.Id];
-                double gatherers = labor.Gatherers;
+                double gatherers = Math.Max(0, labor.Gatherers - (needs[camp.Id].Elder?.Intent.Labor.MaterialGatherers ?? 0));
                 if (CultivationEconomy.Enabled(camp) && !abandoningVillages.Contains(camp.Id))
                 {
                     // Field and nearby gathering tiles receive one turn-horizon
@@ -520,7 +520,7 @@ namespace Anthropocene.Simulation
                     var labor = agriculturalLabor[camp.Id];
                     double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
                     labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
-                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction);
+                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, needs[camp.Id].ExtractionIntervals(Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), intervals), needs[camp.Id], !tradeAfterProduction);
                     if (CultivationEconomy.Enabled(camp))
                     {
                         foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
@@ -539,7 +539,7 @@ namespace Anthropocene.Simulation
                     double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
                     labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
                     stages[camp.Id] = NeolithicProduction.BeginCampNeolithic(w, camp, horizon, record,
-                        Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id]);
+                        needs[camp.Id].ExtractionIntervals(Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), intervals), needs[camp.Id]);
                 }
                 // Step 4b: Proportional distant Perform Expedition extraction & Camp.Inventory delivery.
                 var delivered = ExpeditionEconomy.Resolve(w, record, horizon, touch);

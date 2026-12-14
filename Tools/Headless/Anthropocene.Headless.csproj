@@ -74,6 +74,11 @@
     <Compile Include="ArchipelagoChecks.cs" />
     <Compile Include="GeologyGenerationChecks.cs" />
     <Compile Include="NeolithicChecks.cs" />
+    <Compile Include="ElderCapitalChecks.cs" />
+    <Compile Include="ElderForagingChecks.cs" />
+    <Compile Include="ElderOutlookChecks.cs" />
+    <Compile Include="ElderDecisionChecks.cs" />
+    <Compile Include="ElderObservationChecks.cs" />
     <Compile Include="EconomicAutomationChecks.cs" />
     <Compile Include="ToolConsumptionChecks.cs" />
   <Compile Include="FarmToolChecks.cs" />

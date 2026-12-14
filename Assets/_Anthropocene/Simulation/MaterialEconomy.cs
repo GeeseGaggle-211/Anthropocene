@@ -598,6 +598,22 @@ namespace Anthropocene.Simulation
             var remainingLabor = ExtractionRoles.ToDictionary(role => role,
                 role => role == WorkforceRoles.Gatherer
                     ? generalistIntervals : CultivationEconomy.Workers(c, role) * intervals);
+            if (needs?.Elder?.Extraction != null)
+            {
+                // Spend only named worker-years. Re-read remaining stocks on each
+                // debit, even when different tiles draw from one shared deposit.
+                foreach (var request in needs.Elder.Extraction)
+                {
+                    double budget = Math.Min(remainingLabor[request.Role], request.WorkerYears * intervals / years);
+                    var source = localSources.FirstOrDefault(s => s.Tile == request.Tile &&
+                        s.Id == request.Source && s.Material == request.Material);
+                    if (source == null || !(budget > 0)) continue;
+                    double output = budget * SpecialistProductivity.ExtractionRate(w, c, request.Material, request.Role);
+                    Extract(w, c, source, request.Role, budget, output, days, record);
+                    remainingLabor[request.Role] -= budget;
+                }
+                return housing;
+            }
             // Current admitted production must receive its raw inputs before a
             // configured material reserve is filled. Both passes use the same
             // finite sources and labor; the second pass can spend only what the
@@ -706,6 +722,13 @@ namespace Anthropocene.Simulation
             var usefulDemand = demandMemo ?? new Dictionary<CraftGood, double>();
             double UsefulDemand(CraftGood good)
             {
+                if (order?.Direct == true)
+                {
+                    // The ranking and targets are strategic choices. The same
+                    // worker, tool, input and storage ledgers still constrain delivery.
+                    double amount = order.Ceiling(good);
+                    return good == CraftGood.KilnPots ? Math.Min(amount, KilnEconomy.Service(w, c, years)) : amount;
+                }
                 if (usefulDemand.TryGetValue(good, out double value)) return value;
                 if (good == CraftGood.HandTools || good == CraftGood.Tools)
                 {
@@ -733,7 +756,7 @@ namespace Anthropocene.Simulation
             GoodsStorage storage = null; double[] stored = null; double storagePots = 0;
             if (GoodsStorage.Enabled(w.Config))
             {
-                GoodsStorage.PlannedUse(recipes, good => NeolithicProduction.Priority(c, good) > 0 ? UsefulDemand(good) : 0, out double equipmentUse, out double housingUse, out double infrastructureUse);
+                GoodsStorage.PlannedUse(recipes, good => order?.Direct == true || NeolithicProduction.Priority(c, good) > 0 ? UsefulDemand(good) : 0, out double equipmentUse, out double housingUse, out double infrastructureUse);
                 storage = GoodsStorage.Begin(w, c, years, residentPopulation, equipmentUse, housingUse, infrastructureMaterials: infrastructureUse);
                 stored = GoodsStorage.StockOf(c);
                 var nc = w.Config.Neolithic;
@@ -746,7 +769,7 @@ namespace Anthropocene.Simulation
             // Docs/PlannerTradeStorageDesign.md §2 P4), whatever the recipe's priority.
             void Step(string role, CraftRecipe recipe, bool exportOnly)
             {
-                if (!exportOnly && NeolithicProduction.Priority(c, recipe.Good) <= 0) return;
+                if (!exportOnly && order?.Direct != true && NeolithicProduction.Priority(c, recipe.Good) <= 0) return;
                 if (!NeolithicProduction.RecipeAvailable(w, c, recipe)) return;
                 bool specialist = role == recipe.Specialist && c.People.HasTech(recipe.Track);
                 if (!specialist && (role != WorkforceRoles.Craftsperson || recipe.SpecialistOnly)) return;
@@ -754,7 +777,7 @@ namespace Anthropocene.Simulation
                 if (rate <= 0) return;
                 double labor = laborByRole[role];
                 double useful;
-                if (recipe.Good != CraftGood.Cloth && recipe.Good != CraftGood.AnimalFabric) useful = UsefulDemand(recipe.Good);
+                if (order?.Direct == true || recipe.Good != CraftGood.Cloth && recipe.Good != CraftGood.AnimalFabric) useful = UsefulDemand(recipe.Good);
                 else
                 {
                     double residents = residentPopulation < 0 ? c.Population : residentPopulation;
@@ -773,17 +796,17 @@ namespace Anthropocene.Simulation
                         ? Math.Max(remainingClothing, Math.Max(0, -virtualCloth))
                         : Math.Max(remainingClothing + remainingShelter, Math.Max(0, -virtualAnimalFabric));
                 }
-                bool sharedFabricNeed = recipe.Good == CraftGood.Cloth || recipe.Good == CraftGood.AnimalFabric;
+                bool sharedFabricNeed = order?.Direct != true && (recipe.Good == CraftGood.Cloth || recipe.Good == CraftGood.AnimalFabric);
                 double wanted = exportOnly ? Outstanding(recipe.Good) : sharedFabricNeed ? useful : Math.Max(0, useful - planned[recipe.Good]);
                 // DemandControl ceilings: no ordinary step makes more than the allocated output (exports keep their claim).
                 if (!exportOnly && order != null && order.HasCeilings) wanted = Math.Min(wanted, Math.Max(0, order.Ceiling(recipe.Good) - planned[recipe.Good]));
                 double amount = Math.Min(wanted, recipe.Equipment
                     ? tools.Capacity(recipe.Good, rate, labor)
                     : recipe.Good == CraftGood.HousingMaterial
-                        ? (order?.HasInfrastructure == true ? tools.HousingMaterialCapacity(rate, labor) : tools.Capacity(recipe.Good, rate, labor))
+                        ? (order?.IndependentMaterials == true ? tools.HousingMaterialCapacity(rate, labor) : tools.Capacity(recipe.Good, rate, labor))
                         : labor * rate);
                 // Housing Material and its assembly draw on one Builder pool.
-                if (recipe.Good == CraftGood.HousingMaterial && order?.HasInfrastructure != true)
+                if (recipe.Good == CraftGood.HousingMaterial && order?.IndependentMaterials != true)
                     amount = Math.Min(amount, NeolithicProduction.ExportedHousingMaterialLimit(tools, rate, labor,
                         exportOnly ? Outstanding(recipe.Good) : Math.Max(0, useful - planned[recipe.Good]),
                         housingMaterial - HeldForExport(CraftGood.HousingMaterial), Outstanding(CraftGood.HousingMaterial)));
@@ -802,7 +825,7 @@ namespace Anthropocene.Simulation
                 if (stored != null) GoodsStorage.Add(stored, recipe.Good, amount, recipe.AnimalFabric, recipe.HousingMaterial);
                 labor -= recipe.Equipment ? tools.Spend(recipe.Good, rate, amount)
                     : recipe.Good == CraftGood.HousingMaterial
-                        ? (order?.HasInfrastructure == true ? tools.HousingMaterialTime(rate, amount) : tools.Time(recipe.Good, rate, amount))
+                        ? (order?.IndependentMaterials == true ? tools.HousingMaterialTime(rate, amount) : tools.Time(recipe.Good, rate, amount))
                         : amount / rate;
                 laborByRole[role] = labor;
                 double forExport = Math.Min(amount, Outstanding(recipe.Good));

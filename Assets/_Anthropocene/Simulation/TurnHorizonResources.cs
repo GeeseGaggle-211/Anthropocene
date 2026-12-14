@@ -207,8 +207,14 @@ namespace Anthropocene.Simulation
             {
                 var campScratch = scratch[camp.Id];
                 var budget = farmToolBudgets[camp.Id];
+                var direct = needs[camp.Id].Elder;
                 var labor = CultivationEconomy.PrepareHorizon(w, camp, horizon.StartDays,
-                    horizon.Years, budget, campScratch.Footprint);
+                    horizon.Years, budget, campScratch.Footprint, direct != null);
+                if (direct != null)
+                {
+                    labor.Gatherers = Math.Max(0, labor.Gatherers - direct.Idle);
+                    labor.FoodGatherers = Math.Max(0, labor.FoodGatherers - direct.Idle);
+                }
                 agriculturalLabor[camp.Id] = labor;
                 CampFieldWorkDiagnostic fieldWork = null;
                 if (ResolutionMetrics.CaptureCraftWorkDiagnostics)

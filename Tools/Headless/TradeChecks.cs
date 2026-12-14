@@ -51,7 +51,7 @@ internal static class TradeChecks
         => ContactKnowledge.MemoryOf(w, observer.People).Upsert(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Sighting);
     private static Camp CampOf(WorldState w, int player) => w.Camps.Single(c => c.Player == player);
     // Cloth-rich camp 1 next to Housing-Material-rich camp 2.
-    private static WorldState Complementary() => World((6, 6, 400, 0), (8, 6, 0, 60));
+    internal static WorldState Complementary() => World((6, 6, 400, 0), (8, 6, 0, 60));
     // The resolver's three settlement steps without production between them.
     private static void SettleAll(WorldState w, TradePlan plan, TurnRecord record)
     {
