@@ -1095,7 +1095,8 @@ namespace Anthropocene.Simulation
                     residents, departing, acceptedActions, huntersByCamp, horizon, gatherRatePerWorker,
                     out int maxCrew, out int totalGatherers, out double consumptionRequired,
                     out double nonGathererFood, out double availGatherable,
-                    out double estProtPlant, out double estProtAnimal, out double estProtClothing);
+                    out double estProtPlant, out double estProtAnimal, out double estProtClothing,
+                    prepared.ElderPlans != null && prepared.ElderPlans.TryGetValue(camp.Id, out var direct) ? direct.Idle : 0);
 
                 var plan = PlanForCamp(w, previewCamp, site, route, maxCrew, double.PositiveInfinity,
                     previewCamp.Food, nonGathererFood, availGatherable, totalGatherers, gatherRatePerWorker,
@@ -1128,7 +1129,7 @@ namespace Anthropocene.Simulation
             out double availGatherable,
             out double estProtPlant,
             out double estProtAnimal,
-            out double estProtClothing)
+            out double estProtClothing, int idle = 0)
         {
             var cfg = w.Config;
             var expCfg = cfg.Expeditions;
@@ -1136,7 +1137,7 @@ namespace Anthropocene.Simulation
             double intervals = horizon.ReferenceIntervals;
 
             int nonGatherers = effectiveEconomy?.Assignments?.Where(a => a != null && a.Role != WorkforceRoles.Gatherer).Sum(a => a.Population) ?? 0;
-            totalGatherers = Math.Max(0, residents - nonGatherers);
+            totalGatherers = Math.Max(0, residents - nonGatherers - idle);
             int localMaterialReserved = (int)Math.Ceiling(Math.Max(0, effectiveEconomy?.Labor?.MaterialGatherers ?? 0) - 1e-9);
             int uncommittedGatherers = Math.Max(0, totalGatherers - localMaterialReserved);
             int aboveMinimum = Math.Max(0, residents - cfg.MinimumCamp);

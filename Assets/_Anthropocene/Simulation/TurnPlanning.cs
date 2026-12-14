@@ -9,6 +9,9 @@ namespace Anthropocene.Simulation
     public sealed class PreparedTurn
     {
         internal readonly WorldState World;
+        internal IReadOnlyDictionary<int, ElderPlan> ElderPlans;
+        internal IReadOnlyDictionary<int, ElderForaging.HuntMode> ElderHunts;
+        internal TurnRecord ResolvedRecord;
         internal readonly int Turn;
         internal readonly double StartDays;
         internal readonly TurnHorizon Horizon;
@@ -50,6 +53,10 @@ namespace Anthropocene.Simulation
     public sealed class TurnNeeds
     {
         public int Camp, Residents, LinkedPopulation, FoodConsumers;
+        internal ElderPlan Elder;
+        internal int ElderPlayer;
+        internal double ExtractionIntervals(double free, double intervals) => Elder == null ? free :
+            Math.Min(free, Elder.Intent.Labor.MaterialGatherers * intervals);
         // Goods this camp agreed to deliver after production (by CraftGood; null without exports, Docs/Trade.md).
         internal double[] Exports;
         public double OpeningCampFood, OpeningAnimalFood, ConsumptionRequired, ConsumptionTarget, ReserveTarget, ReserveFillTarget, GrowthFoodTarget, FoodTarget;
@@ -248,6 +255,11 @@ namespace Anthropocene.Simulation
         // Every other input to the intent is the committed world itself.
         public static PreparedTurn Prepare(WorldState world, IReadOnlyDictionary<int, List<Order>> submitted,
             IEnumerable<DecisionTrace> traces, PhaseExecution execution, PlanningDraft draft)
+            => Prepare(world, submitted, traces, execution, draft, null, null, null);
+
+        internal static PreparedTurn Prepare(WorldState world, IReadOnlyDictionary<int, List<Order>> submitted,
+            IEnumerable<DecisionTrace> traces, PhaseExecution execution, PlanningDraft draft,
+            IReadOnlyDictionary<int, ElderPlan> direct, IReadOnlyDictionary<int, ElderForaging.HuntMode> hunts, HashSet<int> controlledPlayers)
         {
             if (world == null || submitted == null) throw new ArgumentNullException(world == null ? nameof(world) : nameof(submitted));
             SmoothCalendar.RequireCurrentBoundary(world);
@@ -281,6 +293,18 @@ namespace Anthropocene.Simulation
                 }
             }
             validateScope.Dispose();
+            if (direct != null)
+            {
+                prepared.ElderPlans = direct;
+                prepared.ElderHunts = hunts?.ToDictionary(p => p.Key, p => p.Value);
+                var accepted = new HashSet<int>(prepared.Orders.Where(o => o.Kind == OrderKind.Economy).Select(o => o.Entity));
+                foreach (var camp in world.Camps)
+                {
+                    if (!direct.TryGetValue(camp.Id, out var plan)) continue;
+                    if (!accepted.Contains(camp.Id)) throw new ArgumentException("Invalid or conflicting Elder economy order.");
+                    prepared.ProductionOrders.Add(camp.Id, ElderDecision.Bind(world, camp, plan));
+                }
+            }
             prepared.Placement = CampPlacement.Resolve(world, prepared.Orders);
             foreach (var camp in world.Camps.Where(c => c.IsVillage))
                 if (prepared.Placement.Destinations[camp.Id] != camp.Tile)
@@ -291,7 +315,7 @@ namespace Anthropocene.Simulation
             var effectivePolicies = EffectivePolicies(world, prepared.Orders);
             var submittedAutomated = acceptedEconomy.Where(p => p.Value.Economy != null && p.Value.Economy.AutomationTurns != 0)
                 .ToDictionary(p => p.Key, p => p.Value);
-            var automated = world.Camps.Where(c => c.Population > 0 &&
+            var automated = world.Camps.Where(c => c.Population > 0 && controlledPlayers?.Contains(c.Player) != true &&
                 (c.EconomyAutomationTurns != 0 || aiEconomicRequests.Contains(c.Id) || submittedAutomated.ContainsKey(c.Id)) &&
                 CultivationEconomy.EconomyEnabled(world, c) &&
                 (!acceptedEconomy.ContainsKey(c.Id) || submittedAutomated.ContainsKey(c.Id)))
@@ -304,7 +328,7 @@ namespace Anthropocene.Simulation
             // The handshake reads only the committed world (never orders), so a
             // matching draft's plan is the plan Prepare would compute.
             var tradeTimer = System.Diagnostics.Stopwatch.StartNew();
-            prepared.Trade = useDraft ? draft.Trade : Trade.Plan(world, execution);
+            prepared.Trade = useDraft ? draft.Trade : Trade.Plan(world, execution, controlledPlayers?.Contains(0) == true);
             prepared.TradeMilliseconds = tradeTimer.Elapsed.TotalMilliseconds;
             var trade = prepared.Trade;
             var fishingAccess = BuildFishingAccessPlans(world, world.Camps, prepared.Placement,
@@ -406,8 +430,9 @@ namespace Anthropocene.Simulation
                 var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], trade, effectivePolicies[camp.Id]);
                 double fishingTools = Math.Max(0, planningCamp.Inventory.FishingTools);
                 bool departing = prepared.Placement.Destinations[camp.Id] != camp.Tile;
-                prepared.FishingPlans[camp.Id] = FishingEconomy.PreparePlan(world, camp, access,
-                    fishers, fishingTools, prepared.Horizon.Days, departing, residents);
+                prepared.FishingPlans[camp.Id] = direct != null && direct.TryGetValue(camp.Id, out var manual) && manual.Grounds != null
+                    ? ElderForaging.PreparePlan(world, camp, access, fishers, fishingTools, prepared.Horizon.Days, departing, residents, manual.Grounds)
+                    : FishingEconomy.PreparePlan(world, camp, access, fishers, fishingTools, prepared.Horizon.Days, departing, residents);
             }
             return prepared;
         }
@@ -652,6 +677,22 @@ namespace Anthropocene.Simulation
                 var sources = MaterialEconomy.KnownSources(world, snapshot, world.Days);
                 prepared.ProductionOrders.TryGetValue(camp.Id, out var order);
                 needs.Order = order;
+                if (prepared.ElderPlans != null && prepared.ElderPlans.TryGetValue(camp.Id, out var manual))
+                {
+                    needs.Elder = manual;
+                    needs.ElderPlayer = camp.Player;
+                    // Useful demand limits experience only. Producing a surplus
+                    // costs real inputs and cannot farm mastery or discovery.
+                    order.Practice = new Dictionary<CraftGood, double>();
+                    foreach (var item in manual.Work)
+                    {
+                        if (NeolithicProduction.IsInfrastructureGood(item.Good)) continue;
+                        double practice = item.Good == CraftGood.Pots
+                            ? NeolithicProduction.PotDemand(world, snapshot, years, residents) + snapshot.TradeExport(item.Good)
+                            : NeolithicProduction.Demand(world, snapshot, item.Good, years, residents, false, false, sources, order);
+                        order.Practice[item.Good] = Math.Max(0, practice);
+                    }
+                }
                 if (ResolutionMetrics.CaptureCraftWorkDiagnostics)
                     foreach (var recipe in recipes)
                         needs.Goods[recipe.Good] = NeolithicProduction.Priority(snapshot, recipe.Good) > 0
@@ -666,6 +707,14 @@ namespace Anthropocene.Simulation
                 // substitute inventory above consumption, clothing and reserve.
                 var clothing = NeolithicProduction.ClothingNeedFeedstock(world.Config.Neolithic, residents, years,
                     planningCamp.Inventory.Cloth - planningCamp.TradeExport(CraftGood.Cloth), planningCamp.Inventory.AnimalFabric - planningCamp.TradeExport(CraftGood.AnimalFabric), needs.PlantFeedstock, needs.AnimalFeedstock);
+                if (needs.Elder != null && DemandController.KernelSplitOn(world.Config) && PhysicalDemography.Enabled(world.Config))
+                {
+                    double units = NeolithicProduction.ClothingNeedUnits(world.Config.Neolithic, residents, years,
+                        planningCamp.Inventory.Cloth - planningCamp.TradeExport(CraftGood.Cloth),
+                        planningCamp.Inventory.AnimalFabric - planningCamp.TradeExport(CraftGood.AnimalFabric));
+                    order.ProtectedClothingUnits = Math.Min(units,
+                        order.Ceiling(CraftGood.Cloth) + order.Ceiling(CraftGood.AnimalFabric));
+                }
                 if (order != null && order.ProtectedClothingUnits >= 0)
                 {
                     // Diagnostic prototype: the Elder's committed clothing units

@@ -558,6 +558,15 @@ namespace Anthropocene.Simulation
                 double share = surplus / remainingGrounds;
                 assigned[i] += share; surplus -= share;
             }
+            return FinishPlan(world, camp, tile, residents, fisherCount, horizonDays, years, fishingTools,
+                departing, candidates, grounds, assigned, harvestEffort, covered, toolMultiplier, explicitHarvest: false);
+        }
+
+        internal static FishingPlan FinishPlan(WorldState world, Camp camp, int tile, int residents, int fisherCount,
+            double horizonDays, double years, double fishingTools, bool departing, FishingGroundPlan[] candidates,
+            FishingGroundPlan[] grounds, double[] assigned, double[] harvestEffort, double[] covered,
+            double toolMultiplier, bool explicitHarvest)
+        {
             var result = new List<FishingGroundPlan>(grounds.Length);
             bool operatorEligible = false;
             for (int i = 0; i < grounds.Length; i++)
@@ -566,9 +575,11 @@ namespace Anthropocene.Simulation
                 if (ground.KnowledgeSource == FishingKnowledgeSource.ConservativePrior)
                     fisherYears = 0; // Unknown geometry never becomes a hidden-stock claim.
                 double effectiveWork = departing ? 0 : fisherYears * ground.DistanceFactor;
-                double effectiveToolWork = Math.Min(fisherYears, covered[i]);
+                // Legacy uses all assigned years for the base catch, including surplus work.
+                double harvestYears = explicitHarvest ? Math.Min(fisherYears, harvestEffort[i]) : fisherYears;
+                double effectiveToolWork = Math.Min(harvestYears, covered[i]);
                 var capital = AllocateCapital(world, ground.OpeningCapital, effectiveWork, years);
-                double baseCatch = fisherYears * ground.YieldPerFisherYear;
+                double baseCatch = harvestYears * ground.YieldPerFisherYear;
                 double toolBonus = harvestEffort[i] > Epsilon
                     ? baseCatch * (toolMultiplier - 1)
                         * effectiveToolWork / harvestEffort[i] : 0;
@@ -578,7 +589,7 @@ namespace Anthropocene.Simulation
                 result.Add(new FishingGroundPlan(ground.TileId, ground.Route, ground.Distance, ground.KnowledgeSource,
                     ground.Incumbent, ground.RivalOperators, ground.OpeningAccessibleFood, ground.OpeningBiomass,
                     ground.OpeningCondition, ground.OpeningCapital, ground.ProspectiveClosingCapacity, ground.FoodPotential,
-                    ground.ProductiveProfile, ground.YieldPerFisherYear, fisherYears, fisherYears, effectiveToolWork,
+                    ground.ProductiveProfile, ground.YieldPerFisherYear, fisherYears, harvestYears, effectiveToolWork,
                     effectiveWork,
                     capital.MaintenanceWorkerYears, capital.RequiredMaintenanceWorkerYears, capital.BuildWorkerYears,
                     capital.AverageCapital, capital.EndingCapital, capital.ManagementIntensity,

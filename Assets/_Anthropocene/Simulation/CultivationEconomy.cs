@@ -284,7 +284,7 @@ namespace Anthropocene.Simulation
         // operating regime are fixed before claims; the tool debit waits until
         // the endpoint so newly produced tools cannot cover this turn's work.
         public static AgriculturalLabor PrepareHorizon(WorldState w, Camp camp, double startDays, double years,
-            FarmToolWorkBudget toolBudget = null, int[] cachedFootprint = null)
+            FarmToolWorkBudget toolBudget = null, int[] cachedFootprint = null, bool direct = false)
         {
             if (double.IsNaN(years) || double.IsInfinity(years) || years < 0)
                 throw new ArgumentOutOfRangeException(nameof(years));
@@ -300,7 +300,7 @@ namespace Anthropocene.Simulation
                 return idle;
             }
             var footprint = CommitSeasonBoundary(w, camp, startDays, null, cachedFootprint);
-            var plan = CalculateLabor(w, camp, footprint, toolBudget, years);
+            var plan = CalculateLabor(w, camp, footprint, toolBudget, years, direct);
             CommitOperatingFraction(w, camp, plan);
             if (toolBudget != null) toolBudget.ReservedMaintenanceWorkerYears = Math.Max(plan.MaintenanceCoveredWorkerYears, plan.OperatingCoveredWorkerYears);
             return plan;
@@ -323,7 +323,7 @@ namespace Anthropocene.Simulation
             }
             return footprint;
         }
-        internal static AgriculturalLabor CalculateLabor(WorldState w, Camp camp, int[] footprint, FarmToolWorkBudget toolBudget = null, double segmentYears = 0)
+        internal static AgriculturalLabor CalculateLabor(WorldState w, Camp camp, int[] footprint, FarmToolWorkBudget toolBudget = null, double segmentYears = 0, bool direct = false)
         {
             var plan = new AgriculturalLabor { Gatherers = Math.Max(0, camp.GathererPopulation + Workers(camp, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(camp)) };
             plan.FoodGatherers = Math.Max(0, plan.Gatherers - (camp.EconomicLabor?.MaterialGatherers ?? 0));
@@ -343,7 +343,7 @@ namespace Anthropocene.Simulation
             // The shared portfolio may deliberately let existing fields decay
             // while building a more productive local field. Its explicit build
             // work cannot first be spent maintaining the abandoned capital.
-            double buildFarmers = w.Config.SharedCropHerdAllocationEnabled
+            double buildFarmers = direct || w.Config.SharedCropHerdAllocationEnabled
                 ? Math.Min(farmers, Math.Max(0, camp.EconomicLabor?.ExpansionFarmers ?? 0)) : 0;
             double upkeepFarmers = farmers - buildFarmers;
             double years = segmentYears > 0 ? segmentYears : w.Config.TurnDays / w.Config.DaysPerYear;
@@ -362,7 +362,7 @@ namespace Anthropocene.Simulation
             {
                 // Maintenance is a minimum, not a ceiling on harvesting employment.
                 // Explicit expansion time cannot simultaneously harvest or do upkeep.
-                plan.ExpansionFarmers = w.Config.SharedCropHerdAllocationEnabled ? buildFarmers
+                plan.ExpansionFarmers = direct || w.Config.SharedCropHerdAllocationEnabled ? buildFarmers
                     : Math.Min(plan.ExpansionFarmers, camp.EconomicLabor.ExpansionFarmers);
                 plan.OperatingFarmers = established ? farmers - plan.ExpansionFarmers : 0;
             }
