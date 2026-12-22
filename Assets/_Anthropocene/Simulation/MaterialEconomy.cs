@@ -736,14 +736,22 @@ namespace Anthropocene.Simulation
             // first fills the made-to-order part owed) are held back from inputs.
             double animalFabric = Math.Max(0, c.Inventory.AnimalFabric) - c.TradeImport(CraftGood.AnimalFabric);
             double housingMaterial = Math.Max(0, c.Inventory.HousingMaterial) - c.TradeImport(CraftGood.HousingMaterial);
-            double HeldForExport(CraftGood good) => Math.Min(c.TradeExport(good), planned[good]);
-            double Outstanding(CraftGood good) => Math.Max(0, c.TradeExport(good) - planned[good]);
+            bool politiesEnabled = PolityEconomy.Enabled(w);
+            double HeldForExport(CraftGood good) => Math.Min(c.TradeExport(good) + c.TributeExport(good), planned[good]);
+            double Outstanding(CraftGood good) => Math.Max(0, c.TradeExport(good) + c.TributeExport(good) - planned[good]);
             var orderedRecipes = ProductionOrder.Sort(recipes, good => NeolithicProduction.Priority(c, good), order);
             var steps = ProductionOrder.Steps(orderedRecipes, order != null).ToArray();
             var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
             var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
+            if (politiesEnabled && c.CorveeBuilderYears > 1e-12 && years > 1e-12)
+            {
+                string corveeRole = c.People != null && c.People.HasTech(NeolithicTech.Construction)
+                    ? WorkforceRoles.Builder : WorkforceRoles.Craftsperson;
+                laborByRole[corveeRole] += c.CorveeBuilderYears * (intervals / years);
+            }
             bool lightHousingUseful = NeolithicProduction.Priority(c, CraftGood.LightHousing) > 0 &&
-                (CultivationEconomy.Workers(c, WorkforceRoles.Builder) > 0 || CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson) > 0);
+                (CultivationEconomy.Workers(c, WorkforceRoles.Builder) > 0 || CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson) > 0
+                    || (politiesEnabled && c.CorveeBuilderYears > 1e-12));
             // The forecast never mutates the camp, so each good's pure useful
             // demand is evaluated once; both tool goods share one schedule run.
             // demandMemo lets a caller share these values between forecasts of the
@@ -807,8 +815,8 @@ namespace Anthropocene.Simulation
                     var n = w.Config.Neolithic;
                     double clothing = residents * n.FabricConsumptionPerPersonTurn * ((years + n.UsefulFinishedGoodsReserveYears) / n.ReferenceTurnYears);
                     double shelter = lightHousingUseful ? NeolithicProduction.HousingGapPeople(w, c, residents, w.Days + years * w.Config.DaysPerYear) / n.LightHousingPeoplePerUnit : 0;
-                    double virtualCloth = Math.Max(0, c.Inventory.Cloth) - c.TradeExport(CraftGood.Cloth) + planned[CraftGood.Cloth];
-                    double virtualAnimalFabric = animalFabric - c.TradeExport(CraftGood.AnimalFabric);
+                    double virtualCloth = Math.Max(0, c.Inventory.Cloth) - c.TradeExport(CraftGood.Cloth) - c.TributeExport(CraftGood.Cloth) + planned[CraftGood.Cloth];
+                    double virtualAnimalFabric = animalFabric - c.TradeExport(CraftGood.AnimalFabric) - c.TributeExport(CraftGood.AnimalFabric);
                     double remainingClothing = Math.Max(0, clothing - virtualCloth - virtualAnimalFabric);
                     double clothingBeforeAnimalFabric = Math.Max(0, clothing - virtualCloth);
                     double animalFabricForShelter = Math.Max(0, virtualAnimalFabric - clothingBeforeAnimalFabric);

@@ -663,7 +663,7 @@ namespace Anthropocene.Simulation
             double clothingNeed = d.Preview.Population * n.FabricConsumptionPerPersonTurn * years / n.ReferenceTurnYears;
             // Agreed exports leave after production (Docs/Trade.md): the position falls by them, so the units that
             // fill the delivery sit at the top of the curve and are staffed first.
-            double clothingStock = Math.Max(0, c.Inventory.Cloth) + Math.Max(0, c.Inventory.AnimalFabric) - c.TradeExport(CraftGood.Cloth) - c.TradeExport(CraftGood.AnimalFabric);
+            double clothingStock = Math.Max(0, c.Inventory.Cloth) + Math.Max(0, c.Inventory.AnimalFabric) - c.TradeExport(CraftGood.Cloth) - c.TradeExport(CraftGood.AnimalFabric) - c.TributeExport(CraftGood.Cloth) - c.TributeExport(CraftGood.AnimalFabric);
             if (toolsPhase)
             {
                 if (!value) return;
@@ -1015,6 +1015,7 @@ namespace Anthropocene.Simulation
         internal bool FortificationUpgradeToTier2;
         internal double ExportCopperOreTarget;
         internal int WeirTile = -1;
+        internal int CorveeWorkers;
         internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0 || SmelterConstruction > 0 || FortificationConstruction > 0 || FortificationMaintenance > 0;
         internal ProductionOrder CopyForPreparation()
         {
@@ -1029,6 +1030,7 @@ namespace Anthropocene.Simulation
             copy.FortificationMaintenance = FortificationMaintenance;
             copy.FortificationUpgradeToTier2 = FortificationUpgradeToTier2;
             copy.ExportCopperOreTarget = ExportCopperOreTarget;
+            copy.CorveeWorkers = CorveeWorkers;
             if (Irrigation != null) copy.Irrigation = new IrrigationOrder {
                 Project = Irrigation.Project, Construction = Irrigation.Construction, Upkeep = Irrigation.Upkeep };
             if (Civic != null) copy.Civic = new CivicOrder {

@@ -70,6 +70,113 @@ namespace Anthropocene.Simulation
                     return "Raid target is not a known reachable foreign settlement.";
                 return null;
             }
+            if (order.Kind == OrderKind.TributePosture)
+            {
+                if (!o.PolitiesEnabled) return "Tribute posture requires Chalcolithic polities.";
+                if (settlement == null) return "Only a settlement can set a tribute posture.";
+                if (order.Destination != -1) return "Tribute posture cannot include movement.";
+                if (order.Target < 0 || order.Target > (int)TributeResponsePosture.Exit || order.Population < 0 || order.Population > 1)
+                    return "Tribute posture must specify a valid posture (0..4) and mutual consent flag (0..1).";
+                return null;
+            }
+            if (order.Kind == OrderKind.ProposeConfederacy)
+            {
+                if (!o.PolitiesEnabled) return "Confederacy proposals require Chalcolithic polities.";
+                if (settlement == null) return "Only a settlement can propose a Confederacy.";
+                if (order.Destination != -1) return "ProposeConfederacy cannot include movement.";
+                if (order.Population < 0 || order.Population > 1)
+                    return "ProposeConfederacy must specify a valid crisis aid flag (0..1).";
+                if (settlement.OverlordCamp >= 0)
+                    return "A subordinate settlement cannot form or join a Confederacy.";
+                if (settlement.ConfederacyId > 0 && settlement.ConfederacyMembers != null && settlement.ConfederacyMembers.Length >= o.MaxConfederacyMembers)
+                    return "The Confederacy has reached its maximum member limit.";
+                if (settlement.PolityConfederacyTargets == null || Array.IndexOf(settlement.PolityConfederacyTargets, order.Target) < 0)
+                    return "Confederacy target is not an eligible known foreign settlement within range.";
+                return null;
+            }
+            if (order.Kind == OrderKind.ProposePatronage)
+            {
+                if (!o.PolitiesEnabled) return "Patronage proposals require Chalcolithic polities.";
+                if (settlement == null) return "Only a settlement can propose Patronage.";
+                if (order.Destination != -1) return "ProposePatronage cannot include movement.";
+                if (order.Population < 0 || order.Population > 2)
+                    return "ProposePatronage must specify a valid mode (0=Offer, 1=Offer+Copper, 2=RequestClient).";
+                if (settlement.PolityPatronageTargets == null || Array.IndexOf(settlement.PolityPatronageTargets, order.Target) < 0)
+                    return "Patronage target is not an eligible known foreign settlement within range.";
+                int subCount = settlement.Subordinates != null ? settlement.Subordinates.Length : 0;
+                if (order.Population == 0 || order.Population == 1)
+                {
+                    if (settlement.OverlordCamp >= 0)
+                        return "A subordinate settlement cannot offer patronage.";
+                    if (subCount >= o.MaxTributariesPerOverlord)
+                        return "Settlement has reached its maximum tributary limit.";
+                }
+                else
+                {
+                    if (settlement.OverlordCamp >= 0 || subCount > 0 || settlement.ConfederacyId != 0)
+                        return "Only an independent non-confederated settlement with no subordinates can request a patron.";
+                }
+                return null;
+            }
+            if (order.Kind == OrderKind.DemandTribute)
+            {
+                if (!o.PolitiesEnabled) return "Coercive tribute demands require Chalcolithic polities.";
+                if (settlement == null) return "Only a settlement can demand tribute.";
+                if (order.Destination != -1) return "DemandTribute cannot include movement.";
+                if (order.Population < 0 || order.Population > 14)
+                    return "DemandTribute must encode a valid tribute form (0..4) and tier (0..2).";
+                if (!settlement.CanProjectCoercion)
+                    return "Settlement cannot project sufficient coercive force to demand tribute.";
+                if (settlement.OverlordCamp >= 0)
+                    return "A subordinate settlement cannot demand tribute.";
+                PolityTributeTarget entry = null;
+                if (settlement.PolityTributeTargets != null)
+                {
+                    for (int i = 0; i < settlement.PolityTributeTargets.Length; i++)
+                    {
+                        if (settlement.PolityTributeTargets[i] != null && settlement.PolityTributeTargets[i].Camp == order.Target)
+                        {
+                            entry = settlement.PolityTributeTargets[i];
+                            break;
+                        }
+                    }
+                }
+                if (entry == null)
+                    return "Tribute target is not an eligible known foreign settlement within coercion range.";
+                int form = order.Population / 3;
+                if ((entry.AllowedFormMask & (1 << form)) == 0)
+                    return "Requested tribute form exceeds corridor range for this target.";
+                return null;
+            }
+            if (order.Kind == OrderKind.RenegotiateOrSecede)
+            {
+                if (!o.PolitiesEnabled) return "Polity renegotiation or secession requires Chalcolithic polities.";
+                if (settlement == null) return "Only a settlement can renegotiate or secede.";
+                if (order.Destination != -1) return "RenegotiateOrSecede cannot include movement.";
+                if (order.Population < 0 || order.Population > 2)
+                    return "RenegotiateOrSecede must specify a valid mode (0=Secede/Leave/Release, 1=Renegotiate/Ease, 2=Enforce).";
+                bool isOverlord = settlement.OverlordCamp >= 0 && order.Target == settlement.OverlordCamp;
+                bool isSubordinate = false;
+                if (settlement.Subordinates != null)
+                {
+                    for (int i = 0; i < settlement.Subordinates.Length; i++)
+                    {
+                        if (settlement.Subordinates[i] != null && settlement.Subordinates[i].Camp == order.Target)
+                        {
+                            isSubordinate = true;
+                            break;
+                        }
+                    }
+                }
+                bool isConfAnchor = settlement.ConfederacyId > 0 && settlement.ConfederacyAnchorCamp >= 0 && order.Target == settlement.ConfederacyAnchorCamp;
+                if (isSubordinate)
+                    return null;
+                if (isOverlord)
+                    return order.Population == 2 ? "Only an overlord can enforce tribute on a subordinate." : null;
+                if (isConfAnchor)
+                    return order.Population == 0 ? null : "Confederacy renegotiation only supports leaving (mode 0).";
+                return "RenegotiateOrSecede target must be the settlement's overlord, a subordinate, or its Confederacy anchor.";
+            }
             if (order.Kind == OrderKind.NoOp) return order.Destination >= 0 || order.Target >= 0 || order.Population != 0 ? "Wait cannot include movement or another action." : null;
             if (order.Kind == OrderKind.Dispatch)
             {
@@ -154,6 +261,67 @@ namespace Anthropocene.Simulation
                         if (camp.RaidTargetCamps != null)
                             foreach (int targetCamp in camp.RaidTargetCamps)
                                 Add(new Order(OrderKind.LaunchRaid, entity, target: targetCamp));
+                    }
+                    if (o.PolitiesEnabled)
+                    {
+                        foreach (TributeResponsePosture posture in Enum.GetValues(typeof(TributeResponsePosture)))
+                        {
+                            Add(new Order(OrderKind.TributePosture, entity, target: (int)posture, destination: -1, population: 0));
+                            Add(new Order(OrderKind.TributePosture, entity, target: (int)posture, destination: -1, population: 1));
+                        }
+                        if (camp.PolityConfederacyTargets != null)
+                        {
+                            for (int i = 0; i < camp.PolityConfederacyTargets.Length; i++)
+                            {
+                                int targetCamp = camp.PolityConfederacyTargets[i];
+                                Add(new Order(OrderKind.ProposeConfederacy, entity, target: targetCamp, destination: -1, population: 0));
+                                Add(new Order(OrderKind.ProposeConfederacy, entity, target: targetCamp, destination: -1, population: 1));
+                            }
+                        }
+                        if (camp.PolityPatronageTargets != null)
+                        {
+                            for (int i = 0; i < camp.PolityPatronageTargets.Length; i++)
+                            {
+                                int targetCamp = camp.PolityPatronageTargets[i];
+                                Add(new Order(OrderKind.ProposePatronage, entity, target: targetCamp, destination: -1, population: 0));
+                                Add(new Order(OrderKind.ProposePatronage, entity, target: targetCamp, destination: -1, population: 1));
+                                Add(new Order(OrderKind.ProposePatronage, entity, target: targetCamp, destination: -1, population: 2));
+                            }
+                        }
+                        if (camp.CanProjectCoercion && camp.OverlordCamp < 0 && camp.PolityTributeTargets != null)
+                        {
+                            for (int i = 0; i < camp.PolityTributeTargets.Length; i++)
+                            {
+                                var tt = camp.PolityTributeTargets[i];
+                                if (tt == null || tt.AllowedFormMask == 0) continue;
+                                for (int form = 0; form < 5; form++)
+                                {
+                                    if ((tt.AllowedFormMask & (1 << form)) == 0) continue;
+                                    for (int tier = 0; tier < 3; tier++)
+                                        Add(new Order(OrderKind.DemandTribute, entity, target: tt.Camp, destination: -1, population: form * 3 + tier));
+                                }
+                            }
+                        }
+                        if (camp.OverlordCamp >= 0)
+                        {
+                            Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: camp.OverlordCamp, destination: -1, population: 0));
+                            Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: camp.OverlordCamp, destination: -1, population: 1));
+                        }
+                        if (camp.ConfederacyId > 0 && camp.ConfederacyAnchorCamp >= 0)
+                        {
+                            Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: camp.ConfederacyAnchorCamp, destination: -1, population: 0));
+                        }
+                        if (camp.Subordinates != null)
+                        {
+                            for (int i = 0; i < camp.Subordinates.Length; i++)
+                            {
+                                var sub = camp.Subordinates[i];
+                                if (sub == null) continue;
+                                Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: sub.Camp, destination: -1, population: 0));
+                                Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: sub.Camp, destination: -1, population: 1));
+                                Add(new Order(OrderKind.RenegotiateOrSecede, entity, target: sub.Camp, destination: -1, population: 2));
+                            }
+                        }
                     }
                     int maxGatherers = o.WarfareEnabled || camp.Captives > 0 ? camp.FreeGatherers : camp.Gatherers;
                     int availablePop = o.WarfareEnabled || camp.Captives > 0 ? camp.FreePopulation : camp.Population;

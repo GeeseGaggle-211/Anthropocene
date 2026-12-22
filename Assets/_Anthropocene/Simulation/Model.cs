@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }
@@ -536,6 +536,7 @@ namespace Anthropocene.Simulation
             QoL = FoodNeedsMetRatio = WaterNeedsMetRatio = ClothPerCapita = HousingPerCapita = 1;
             DemographicGrowthMultiplier = 1;
             LastSelectedFishingGrounds = null;
+            NegotiateTributeCap = 0.15;
         }
         public int Id, Player, SocietyId, Tile, Population, DeficitTurns;
         public double PlantFood, AnimalFood, AquaticFood;
@@ -637,6 +638,19 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal int ActiveFortificationTier;
         [NonSerialized] internal bool UseActiveFortification;
         [NonSerialized] internal int MobilizedMilitia;
+        // Chalcolithic Slice C standing polity posture & transient per-turn obligations (Docs/ChalcolithicSliceCContract.md §3.3).
+        // Stored directly on Camp (never CampInventory) so Fission.InventoryFields never splits political state onto daughters.
+        [System.Runtime.Serialization.OptionalField] public TributeResponsePosture TributePosture;
+        [System.Runtime.Serialization.OptionalField] public bool RequireMutualPolityConsent;
+        [System.Runtime.Serialization.OptionalField] public double NegotiateTributeCap = 0.15;
+        [NonSerialized] internal double[] TributeExports;
+        [NonSerialized] internal double[] TributeOwed;
+        [NonSerialized] internal PolityTurnObligation PolityObligation;
+        [NonSerialized] internal double CorveeBuilderYears;
+        [NonSerialized] internal bool EmergencyExitFission;
+        internal double TributeExport(CraftGood good) => TributeExports == null ? 0 : TributeExports[(int)good];
+        internal double TributeOutstanding(CraftGood good) => TributeOwed == null ? TributeExport(good) : TributeOwed[(int)good];
+        internal double TributeHeldForExport(CraftGood good) => Math.Max(0, TributeExport(good) - TributeOutstanding(good));
         [NonSerialized] private Society people = new Society();
         public Society People => people ?? (people = new Society());
         internal void Bind(Society owner) { people = owner; SocietyId = owner.Id; Player = owner.Player; }
@@ -663,6 +677,11 @@ namespace Anthropocene.Simulation
             view.ActiveFortificationTier = 0;
             view.UseActiveFortification = false;
             view.MobilizedMilitia = 0;
+            view.TributeExports = null;
+            view.TributeOwed = null;
+            view.PolityObligation = null;
+            view.CorveeBuilderYears = 0;
+            view.EmergencyExitFission = false;
             return view;
         }
         // Docs/Trade.md: the made-to-order part of goods this camp has agreed to deliver this turn after its
@@ -848,6 +867,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<LivestockSavingsReceipt> LivestockSavings;
         [System.Runtime.Serialization.OptionalField] public List<ExpeditionReport> ExpeditionReports;
         [System.Runtime.Serialization.OptionalField] public List<RaidReport> Raids;
+        [System.Runtime.Serialization.OptionalField] public List<PolityReport> PolityReports;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]
@@ -990,6 +1010,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, SmelterSite> Smelters;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, FortificationSite> Fortifications;
+        [System.Runtime.Serialization.OptionalField] public PolityGraph Polities;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.

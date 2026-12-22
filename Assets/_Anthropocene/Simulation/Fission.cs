@@ -483,17 +483,22 @@ namespace Anthropocene.Simulation
         internal static void Resolve(WorldState w, TurnRecord record, PhaseExecution execution, ResolutionMetrics metrics,
             HashSet<int> excluded, IEmploymentOpportunityProvider opportunities, SocialRelocationForecastCache forecasts)
         {
-            if (!w.Config.FissionEnabled) return;
+            if (!w.Config.FissionEnabled)
+            {
+                for (int i = 0; i < w.Camps.Count; i++)
+                    if (w.Camps[i] != null) w.Camps[i].EmergencyExitFission = false;
+                return;
+            }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             bool legacyDecision = !PhysicalDemography.Enabled(w.Config);
             // Frozen post-demography snapshot: nothing below the parallel map writes to the world. Physical daughters mature
             // through the configured number of complete post-founding turns before they can enter this evaluation map.
-            var candidates = w.Camps.Where(c => c.Population > 0 && (excluded == null || !excluded.Contains(c.Id))).OrderBy(c => c.Id).ToArray();
-            if (!legacyDecision) metrics.FissionCooldownBlocked += candidates.LongCount(c => w.Turn < c.FissionEligibleTurn);
-            var camps = legacyDecision ? candidates : candidates.Where(c => w.Turn >= c.FissionEligibleTurn).ToArray();
+            var candidates = w.Camps.Where(c => c.Population > 0 && (c.EmergencyExitFission || excluded == null || !excluded.Contains(c.Id))).OrderBy(c => c.Id).ToArray();
+            if (!legacyDecision) metrics.FissionCooldownBlocked += candidates.LongCount(c => !c.EmergencyExitFission && w.Turn < c.FissionEligibleTurn);
+            var camps = legacyDecision ? candidates : candidates.Where(c => c.EmergencyExitFission || w.Turn >= c.FissionEligibleTurn).ToArray();
             if (Diagnostic != null)
             {
-                foreach (var c in w.Camps.Where(c => c.Population > 0 && excluded != null && excluded.Contains(c.Id))) Diagnostic[c.Id] = new Diag { Stage = "excluded-immigration" };
+                foreach (var c in w.Camps.Where(c => c.Population > 0 && !c.EmergencyExitFission && excluded != null && excluded.Contains(c.Id))) Diagnostic[c.Id] = new Diag { Stage = "excluded-immigration" };
                 foreach (var c in candidates.Except(camps)) Diagnostic[c.Id] = new Diag { Stage = "cooldown" };
             }
             var context = new Context(w, opportunities, forecasts);
@@ -587,6 +592,8 @@ namespace Anthropocene.Simulation
                 if (e.Decision != null) metrics.SocialMatchedOpportunities += e.Decision.Opportunity.Matched;
                 if (e.Trigger == FissionTrigger.Distress) { metrics.FissionDistressCommits++; metrics.FissionDistressDaughters += e.Daughter; } else metrics.FissionCrowdingCommits++;
             }
+            for (int i = 0; i < w.Camps.Count; i++)
+                if (w.Camps[i] != null) w.Camps[i].EmergencyExitFission = false;
             metrics.FissionMilliseconds = timer.Elapsed.TotalMilliseconds;
         }
 
@@ -616,8 +623,10 @@ namespace Anthropocene.Simulation
                 SocialRelocationDestination.NewDaughter, workforce.MoverComposition);
             var opportunity = EmploymentOpportunityMatcher.Match(context.Opportunities, request);
             var daughterAfter = context.Forecasts.Forecast(daughterState, opportunity);
-            var policy = new SocialRelocationPolicy(EffectiveMoverThreshold(w, parent), 0,
-                cfg.FissionDaughterMargin, cfg.FissionDaughterMargin);
+            var policy = parent.EmergencyExitFission
+                ? new SocialRelocationPolicy(-0.50, -0.50, 0.50, 0.50)
+                : new SocialRelocationPolicy(EffectiveMoverThreshold(w, parent), 0,
+                    cfg.FissionDaughterMargin, cfg.FissionDaughterMargin);
             return SocialRelocationEvaluator.Evaluate(SocialRelocationDestination.NewDaughter,
                 context.Baseline(parent), sourceForecast,
                 SocialServiceForecast.Empty(daughterState.View.Id, cfg.TurnDays / cfg.DaysPerYear),
@@ -638,17 +647,18 @@ namespace Anthropocene.Simulation
             int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
             if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
+            bool emergencyExit = camp.EmergencyExitFission;
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             double met = camp.FoodNeedsMetRatio * camp.WaterNeedsMetRatio;
             int short0 = met < 1 - 1e-9 ? (int)Math.Ceiling(residents * (1 - met) - 1e-9) : 0;
-            bool distressLegal = short0 > 0 && largest >= minimum;
+            bool distressLegal = (short0 > 0 || emergencyExit) && largest >= minimum;
             int n1 = distressLegal ? Math.Max(minimum, Math.Min(largest, Math.Max(n0, short0))) : n0;
             e.Daughter = crowdLegal ? n0 : n1;
             if (!crowdLegal && !distressLegal) return e;
             double threshold = EffectiveMoverThreshold(w, camp), screen = cfg.FissionSearchFraction * threshold;
             Estimate crowd = crowdLegal ? EstimateSplit(w, camp, n0, 1, 1) : default;
             Estimate optimistic = !distressLegal ? default : n1 == n0 && crowdLegal ? crowd : EstimateSplit(w, camp, n1, 1, 1);
-            bool crowdScreen = crowdLegal && crowd.Gain >= screen, distressScreen = distressLegal && optimistic.DaughterGain >= screen;
+            bool crowdScreen = crowdLegal && crowd.Gain >= screen, distressScreen = distressLegal && (emergencyExit || optimistic.DaughterGain >= screen);
             var shown = crowdLegal ? crowd : optimistic;
             e.Gain = shown.Gain; e.DaughterQoL = shown.DaughterQoL; e.DaughterGain = shown.DaughterGain;
             e.Push = Push(crowdLegal ? crowd.Gain : optimistic.DaughterGain, threshold);
@@ -695,7 +705,7 @@ namespace Anthropocene.Simulation
             if (distressLegal)
             {
                 var distress = EstimateSplit(w, camp, n1, foodD, 1, vetoFood);
-                if (distress.DaughterGain >= threshold) { chosen = distress; use = true; e.Trigger = FissionTrigger.Distress; }
+                if (emergencyExit || distress.DaughterGain >= threshold) { chosen = distress; use = true; e.Trigger = FissionTrigger.Distress; }
             }
             if (!use && crowdLegal && crowd.Gain >= threshold)
             { chosen = EstimateSplit(w, camp, n0, foodD, 1, vetoFood); use = true; e.Trigger = FissionTrigger.Crowding; }
@@ -704,8 +714,8 @@ namespace Anthropocene.Simulation
             e.DaughterGain = chosen.DaughterGain;
             e.Push = Push(e.Trigger == FissionTrigger.Distress ? chosen.DaughterGain : chosen.Gain, threshold);
             e.Score = e.Push * e.Desirability;
-            e.DaughterTested = true; e.DaughterBlocked = !chosen.DaughterAcceptable(cfg.FissionDaughterMargin);
-            bool stayersAcceptable = chosen.StayersAcceptable(cfg.FissionDaughterMargin);
+            e.DaughterTested = true; e.DaughterBlocked = !emergencyExit && !chosen.DaughterAcceptable(cfg.FissionDaughterMargin);
+            bool stayersAcceptable = emergencyExit || chosen.StayersAcceptable(cfg.FissionDaughterMargin);
             e.StayersBlocked = !e.DaughterBlocked && !stayersAcceptable;
             e.Propose = !e.DaughterBlocked && stayersAcceptable;
             return e;
@@ -727,13 +737,14 @@ namespace Anthropocene.Simulation
             int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
             if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
+            bool emergencyExit = camp.EmergencyExitFission;
             // The daughter is a smaller group than the parent that remains and meets the minimum viable population.
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             if (!crowdLegal && largest < minimum) return e;
             var baseline = context.Baseline(camp);
             double met = baseline.Nutrition * baseline.WaterCoverage;
             int short0 = met < 1 - 1e-9 ? (int)Math.Ceiling(residents * (1 - met) - 1e-9) : 0;
-            bool distressLegal = short0 > 0 && largest >= minimum;
+            bool distressLegal = (short0 > 0 || emergencyExit) && largest >= minimum;
             int n1 = distressLegal ? Math.Max(minimum, Math.Min(largest, Math.Max(n0, short0))) : n0;
             e.Daughter = crowdLegal ? n0 : n1;
             e.DistressLegal = distressLegal; e.BaselineNutrition = met;
@@ -754,7 +765,8 @@ namespace Anthropocene.Simulation
             double baselineUtility = baseline.QoL - baseline.MortalityRisk;
             var candidateSizes = DistressSizes(n1, n0, minimum, largest, distressLegal);
             double bestSourceRelief = double.NegativeInfinity;
-            bool candidateCanPass = false;
+            bool candidateCanPass = emergencyExit;
+            if (emergencyExit) { e.MoverScreenPassed = true; e.SourceScreenPassed = true; }
             double years = cfg.TurnDays / cfg.DaysPerYear;
             bool civicEnabled = CivicGovernance.Enabled(cfg);
             var (daughterC, daughterP) = civicEnabled ? CivicGovernance.DaughterCoordinates(w, camp) : (0.0, 0.0);
@@ -1234,6 +1246,7 @@ namespace Anthropocene.Simulation
             camp.FissionPolicy = FissionPolicy.Neutral; camp.FissionDestination = null; parent.FissionDestination = null;
             CivicGovernance.InitializeDaughterView(w, parent, camp);
             WarfareEconomy.InitializeDaughterView(w, parent, camp);
+            PolityEconomy.InitializeDaughterCamp(camp);
             // Domestic herds move in the same fraction (whole animals, rounded down; the parent keeps the remainder).
             int animals = 0;
             // Animal textile need: a herding parent's daughter leaves with at least one animal of a herd that keeps

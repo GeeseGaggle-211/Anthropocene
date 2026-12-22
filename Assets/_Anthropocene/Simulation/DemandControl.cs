@@ -147,7 +147,7 @@ namespace Anthropocene.Simulation
             public readonly Dictionary<string, double> RoleYears = new Dictionary<string, double>();   // craft worker-years per unit, by role
             public readonly Dictionary<CraftGood, double> Outputs = new Dictionary<CraftGood, double>(); // goods made per unit, intermediates included
             public double ToolOutputs, Stone, Clay, Wood, Construction, Plant,
-                Animal, Fabric, Material, FoodService, CopperOre, CopperIngots;
+                Animal, Fabric, Material, FoodService, CopperOre, CopperIngots, CorveeYears;
             public void Add(Bundle b, double scale)
             {
                 foreach (var p in b.RoleYears) RoleYears[p.Key] = (RoleYears.TryGetValue(p.Key, out double v) ? v : 0) + p.Value * scale;
@@ -157,6 +157,7 @@ namespace Anthropocene.Simulation
                 Fabric += b.Fabric * scale; Material += b.Material * scale;
                 FoodService += b.FoodService * scale;
                 CopperOre += b.CopperOre * scale; CopperIngots += b.CopperIngots * scale;
+                CorveeYears += b.CorveeYears * scale;
             }
         }
         // One service request and what the Elder granted (transient diagnostics, never saved).
@@ -236,6 +237,7 @@ namespace Anthropocene.Simulation
             public List<Request> ReserveFoodRequests;
             public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep, FortBuild, FortUpkeep;
             public bool FortUpgradeToTier2;
+            public int CorveeWorkers;
             public double ExportCopperOreTarget;
             public WeirInvestment WeirInvestment;
             public IrrigationProject IrrigationProject;
@@ -569,6 +571,12 @@ namespace Anthropocene.Simulation
                 c.Inventory.Cloth > Epsilon;
             bool portableCapital = c.Inventory.LightHousingUnits > Epsilon ||
                 c.Inventory.AnimalFabric > Epsilon || portfolio.HCurrent > 0;
+            bool politiesEnabled = PolityEconomy.Enabled(cfg);
+            var polityObl = politiesEnabled ? c.PolityObligation : null;
+            double corveeCreditYears = politiesEnabled && c.CorveeBuilderYears > Epsilon ? c.CorveeBuilderYears : 0;
+            string corveeCreditRole = corveeCreditYears > Epsilon
+                ? (c.People != null && c.People.HasTech(NeolithicTech.Construction) ? WorkforceRoles.Builder : WorkforceRoles.Craftsperson)
+                : null;
             (bool feasible, double units, double labor) ClothingRoutePlan(
                 CraftGood good)
             {
@@ -576,7 +584,7 @@ namespace Anthropocene.Simulation
                     NeolithicProduction.Priority(candidate, good) <= 0)
                     return (false, 0, double.PositiveInfinity);
                 double units = Math.Max(0, NeolithicProduction.Demand(w,
-                    candidate, good, years, residents, false, false, d.Sources));
+                    candidate, good, years, residents, false, false, d.Sources) - (politiesEnabled ? c.TributeExport(good) : 0));
                 if (!(units > Epsilon)) return (true, 0, 0);
                 var bundle = Craft(good);
                 if (bundle == null) return (false, units, double.PositiveInfinity);
@@ -627,7 +635,7 @@ namespace Anthropocene.Simulation
             if (!(clothingUseful > Epsilon))
                 clothingUseful = Math.Max(0, NeolithicProduction.Demand(w,
                     candidate, clothingRoute, years, residents, false, false,
-                    d.Sources));
+                    d.Sources) - (politiesEnabled ? c.TributeExport(clothingRoute) : 0));
             double clothingNow = Math.Min(clothingUseful, Math.Max(0, d.ClothingNeedUnits));
             double plantFeedstock = clothingRoute == CraftGood.Cloth
                 ? clothingUseful * n.PlantFoodPerFabricUnit : 0;
@@ -852,6 +860,7 @@ namespace Anthropocene.Simulation
                 double smelterService = copperEnabled ? CopperEconomy.SmelterService(w, c, years) : 0;
                 Request smelterBuild = null, exportSmeltReq = null, exportOreReq = null;
                 Request fortUpkeep = null, fortBuild = null, retinueBaseReq = null, retinueDevReq = null, wepRecastReq = null, wepBuildReq = null, exportWepReq = null;
+                Request tributeSmeltReq = null, corveeReq = null;
                 bool fortUpgradeToTier2 = false;
                 bool survivalFoodSafe = string.IsNullOrEmpty(passAlloc.FoodUnmet) && survivalFoodGap <= Epsilon;
                 bool martialAusterity = warfareEnabled && c.SecurityPosture == SecurityPosture.MartialAusterity && survivalFoodSafe && baseBudget > Epsilon;
@@ -1056,7 +1065,7 @@ namespace Anthropocene.Simulation
                         {
                             req.Bundle.FoodService = rate;
                             if (cls == ServiceClass.Recovery) reserveFoodRequests.Add(req);
-                            else { req.PriorityScore = rate / Math.Max(Epsilon, years); req.DevelopmentFood = covFood; req.DevelopmentFoodPerUnit = rate; }
+                            else if (cls == ServiceClass.Development) { req.PriorityScore = rate / Math.Max(Epsilon, years); req.DevelopmentFood = covFood; req.DevelopmentFoodPerUnit = rate; }
                         }
                         remainingToolFarmers = Math.Max(0, remainingToolFarmers - covPersons);
                         terr -= covFood; left -= covFood; availTerrestrial -= covFood;
@@ -1070,7 +1079,7 @@ namespace Anthropocene.Simulation
                         {
                             req.Bundle.FoodService = rate;
                             if (cls == ServiceClass.Recovery) reserveFoodRequests.Add(req);
-                            else { req.PriorityScore = rate / Math.Max(Epsilon, years); req.DevelopmentFood = terr; req.DevelopmentFoodPerUnit = rate; }
+                            else if (cls == ServiceClass.Development) { req.PriorityScore = rate / Math.Max(Epsilon, years); req.DevelopmentFood = terr; req.DevelopmentFoodPerUnit = rate; }
                         }
                         left -= terr; availTerrestrial -= terr;
                     }
@@ -1082,12 +1091,27 @@ namespace Anthropocene.Simulation
                     {
                         req.Bundle.FoodService = gatherRate;
                         if (cls == ServiceClass.Recovery) reserveFoodRequests.Add(req);
-                        else { req.PriorityScore = gatherRate / Math.Max(Epsilon, years); req.DevelopmentFood = left; req.DevelopmentFoodPerUnit = gatherRate; }
+                        else if (cls == ServiceClass.Development) { req.PriorityScore = gatherRate / Math.Max(Epsilon, years); req.DevelopmentFood = left; req.DevelopmentFoodPerUnit = gatherRate; }
                     }
                 }
             }
-            AddFoodChannel("food reserve harvest", "food reserve recovery", ServiceClass.Recovery, reserveGatherFood, ref phaseRemainingTerrestrial);
-            AddFoodChannel("food growth harvest", "food growth gathering", ServiceClass.Development, growthGatherFood, ref phaseRemainingTerrestrial);
+            double tributeGatherFood = 0;
+            if (politiesEnabled && polityObl != null && !polityObl.FamineWaived && polityObl.StapleFoodTarget > Epsilon && survivalFoodSafe)
+            {
+                double postMealAboveReserve = Math.Max(0, c.Food + retainedFoodSupply - d.Meals - d.OperatingReserve);
+                double tributeFoodGap = Math.Max(0, polityObl.StapleFoodTarget - postMealAboveReserve);
+                tributeGatherFood = Math.Min(tributeFoodGap, remainingForage);
+            }
+            if (tributeGatherFood > Epsilon)
+                AddFoodChannel("tribute food harvest", "tribute food gathering", ServiceClass.Continuity, tributeGatherFood, ref phaseRemainingTerrestrial);
+            double phaseReserveGatherFood = tributeGatherFood > Epsilon
+                ? Math.Min(reserveFoodGap, Math.Max(0, remainingForage - tributeGatherFood))
+                : reserveGatherFood;
+            double phaseGrowthGatherFood = tributeGatherFood > Epsilon
+                ? Math.Min(growthFoodGap, Math.Max(0, remainingForage - tributeGatherFood - phaseReserveGatherFood))
+                : growthGatherFood;
+            AddFoodChannel("food reserve harvest", "food reserve recovery", ServiceClass.Recovery, phaseReserveGatherFood, ref phaseRemainingTerrestrial);
+            AddFoodChannel("food growth harvest", "food growth gathering", ServiceClass.Development, phaseGrowthGatherFood, ref phaseRemainingTerrestrial);
             // These commitments were selected by the settlement supervisor
             // before bundle arbitration and already removed from `budget`.
             // Record them as frozen continuity requests so the allocation
@@ -1547,6 +1571,76 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
+            void AddPolityContinuity()
+            {
+                if (!politiesEnabled || !survivalFoodSafe) return;
+                if (c.TributeExports != null)
+                {
+                    var goods = PolityEconomy.PortableWealthGoods;
+                    for (int gi = 0; gi < goods.Length; gi++)
+                    {
+                        var good = goods[gi];
+                        double tribUnits = c.TributeExport(good);
+                        if (!(tribUnits > Epsilon) || !byGood.ContainsKey(good)) continue;
+                        if (good == CraftGood.CopperTools)
+                        {
+                            if (!copperEnabled || ch == null || !Usable(byGood[CraftGood.CopperTools]) || NeolithicProduction.Priority(candidate, CraftGood.CopperTools) <= 0)
+                                continue;
+                            double fromStock = ch.IngotsPerCopperTool > Epsilon
+                                ? Math.Min(tribUnits, phaseFreeIngots / ch.IngotsPerCopperTool)
+                                : 0;
+                            if (fromStock > Epsilon)
+                            {
+                                var reqStock = Request("tribute copper tools", ServiceClass.Continuity, CraftGood.CopperTools, fromStock);
+                                if (reqStock != null && reqStock.Bundle != null)
+                                    phaseFreeIngots = Math.Max(0, phaseFreeIngots - fromStock * ch.IngotsPerCopperTool);
+                            }
+                            double remCast = Math.Max(0, tribUnits - fromStock);
+                            if (remCast > Epsilon && smelterService > Epsilon && ch.IngotsPerCopperTool > Epsilon
+                                && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRecTrib) && Usable(csRecTrib))
+                            {
+                                double cap = Math.Min(remCast, smelterService / ch.IngotsPerCopperTool);
+                                var castB = Craft(CraftGood.CopperTools);
+                                var smeltB = Craft(CraftGood.CopperSmelting);
+                                if (cap > Epsilon && castB != null && smeltB != null)
+                                {
+                                    castB.Add(smeltB, ch.IngotsPerCopperTool);
+                                    passAlloc.Requests.Add(new Request
+                                    {
+                                        Service = "tribute copper tools",
+                                        Class = ServiceClass.Continuity,
+                                        Good = CraftGood.CopperTools,
+                                        Units = cap,
+                                        Bundle = castB
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+                        double reqUnits = good == CraftGood.CopperSmelting ? Math.Min(tribUnits, smelterService) : tribUnits;
+                        if (!(reqUnits > Epsilon)) continue;
+                        var tribReq = Request("tribute " + good, ServiceClass.Continuity, good, reqUnits);
+                        if (good == CraftGood.CopperSmelting && tribReq != null && tribReq.Bundle != null)
+                            tributeSmeltReq = tribReq;
+                    }
+                }
+                if (polityObl != null && polityObl.CorveeWorkersRequested > Epsilon)
+                {
+                    double corveePersons = Math.Floor(polityObl.CorveeWorkersRequested + Epsilon);
+                    if (corveePersons > Epsilon)
+                    {
+                        var cb = new Bundle { CorveeYears = years };
+                        corveeReq = new Request
+                        {
+                            Service = "corvee labor",
+                            Class = ServiceClass.Continuity,
+                            Units = corveePersons,
+                            Bundle = cb
+                        };
+                        passAlloc.Requests.Add(corveeReq);
+                    }
+                }
+            }
             void AddWarfareDevelopment(bool asAusterityProtected)
             {
                 if (!warfareEnabled || !survivalFoodSafe) return;
@@ -1761,7 +1855,8 @@ namespace Anthropocene.Simulation
                 {
                     double smeltOut = total.Outputs.TryGetValue(CraftGood.CopperSmelting, out double so) ? so : 0;
                     if (smeltOut > smelterService + Epsilon) return "smelter capacity";
-                    if (total.CopperIngots > openingFreeIngots + smeltOut + Epsilon) return "copper ingots";
+                    double tributeSmelt = tributeSmeltReq != null ? grant(tributeSmeltReq) : 0;
+                    if (total.CopperIngots > openingFreeIngots + Math.Max(0, smeltOut - tributeSmelt) + Epsilon) return "copper ingots";
                 }
                 var raw = new Dictionary<MaterialId, double> { [MaterialId.Stone] = total.Stone, [MaterialId.Clay] = clay, [MaterialId.Wood] = wood };
                 if (chalcolithic) raw[MaterialId.Copper] = total.CopperOre;
@@ -1803,7 +1898,14 @@ namespace Anthropocene.Simulation
                             persons += Math.Ceiling(pair.Value / years - Epsilon);
                 }
                 foreach (var role in total.RoleYears)
-                    persons += Math.Ceiling(role.Value / years - Epsilon);
+                {
+                    double ry = role.Value;
+                    if (corveeCreditYears > Epsilon && role.Key == corveeCreditRole)
+                        ry = Math.Max(0, ry - corveeCreditYears);
+                    persons += Math.Ceiling(ry / years - Epsilon);
+                }
+                if (total.CorveeYears > Epsilon)
+                    persons += Math.Ceiling(total.CorveeYears / years - Epsilon);
                 if (warfareEnabled)
                 {
                     int retinueStaff = total.RoleYears.TryGetValue(WorkforceRoles.Retinue, out double retY) && retY > Epsilon
@@ -1865,7 +1967,7 @@ namespace Anthropocene.Simulation
                 // clothing exception and promise work the resolver cannot fund.
                 double currentPlant = 0, currentAnimal = 0;
                 foreach (var q in passAlloc.Requests)
-                    if (q.Service == "clothing" && q.Bundle != null)
+                    if ((q.Service == "clothing" || (politiesEnabled && (q.Service == "tribute Cloth" || q.Service == "tribute AnimalFabric"))) && q.Bundle != null)
                     { double g = grant(q); currentPlant += q.Bundle.Plant * g; currentAnimal += q.Bundle.Animal * g; }
                 // The animal textile need extends the same exception to tents, up to the residents' need.
                 if (tentAnimalNeed > 0)
@@ -2205,6 +2307,7 @@ namespace Anthropocene.Simulation
                 // shelter replacement, and strictly before Recovery shelter deficit.
                 AddCivicContinuity();
                 if (warfareEnabled && !martialAusterity) AddWarfareContinuity(asAusterityProtected: false);
+                if (politiesEnabled) AddPolityContinuity();
                 shelterDeficitPeople = Serve(shelterDeficitPeople);
                 ShelterRequest("shelter deficit", ServiceClass.Recovery, deficitPreferred, shelterDeficitPeople);
                 // The committed persons may come out of the gatherer reservation; lower classes keep only the original slack.
@@ -2214,7 +2317,7 @@ namespace Anthropocene.Simulation
                 passAlloc.ResidentGoodsBudget = phaseBudget;
                 protectedClothingUnits = protectedClothing != null ? 0 : -1;
             }
-            if (!kernelEnacted && (civicActive || warfareEnabled))
+            if (!kernelEnacted && (civicActive || warfareEnabled || politiesEnabled))
             {
                 if (martialAusterity)
                 {
@@ -2224,7 +2327,7 @@ namespace Anthropocene.Simulation
                     AddWarfareContinuity(asAusterityProtected: true);
                     AddWarfareDevelopment(asAusterityProtected: true);
                 }
-                if (civicActive || (warfareEnabled && !martialAusterity))
+                if (civicActive || (warfareEnabled && !martialAusterity) || politiesEnabled)
                 {
                     // Preserve strict Continuity -> Recovery freeMaterial priority when KernelSplit is disabled.
                     if (shelterDeficit != null)
@@ -2235,6 +2338,7 @@ namespace Anthropocene.Simulation
                     }
                     if (civicActive) AddCivicContinuity();
                     if (warfareEnabled && !martialAusterity) AddWarfareContinuity(asAusterityProtected: false);
+                    if (politiesEnabled) AddPolityContinuity();
                     if (shelterDeficit != null)
                         ShelterRequest("shelter deficit", ServiceClass.Recovery, deficitPreferred, shelterDeficitPeople);
                 }
@@ -2682,7 +2786,10 @@ namespace Anthropocene.Simulation
                 var staff = new Dictionary<string, int>(); double materialGatherers = 0;
                 foreach (var role in total.RoleYears.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
-                    int people = (int)Math.Ceiling(role.Value / years - Epsilon);
+                    double ry = role.Value;
+                    if (corveeCreditYears > Epsilon && role.Key == corveeCreditRole)
+                        ry = Math.Max(0, ry - corveeCreditYears);
+                    int people = (int)Math.Ceiling(ry / years - Epsilon);
                     if (people > 0) staff[role.Key] = (staff.TryGetValue(role.Key, out int s) ? s : 0) + people;
                 }
                 double plannedCopperExtract = 0;
@@ -2728,7 +2835,8 @@ namespace Anthropocene.Simulation
                     availablePlantInventory);
                 double feedstockGatherers = gatherRate > 0
                     ? plantFromLand / gatherRate : 0;
-                double needed = staff.Values.Sum() + materialGatherers + feedstockGatherers;
+                int corveeStaff = total.CorveeYears > Epsilon ? (int)Math.Ceiling(total.CorveeYears / years - Epsilon) : 0;
+                double needed = staff.Values.Sum() + corveeStaff + materialGatherers + feedstockGatherers;
                 passAlloc.FinalCompiledPersons = needed;
                 if (needed <= phaseBudget + Epsilon || repair >= 1)
                 {
@@ -2745,10 +2853,12 @@ namespace Anthropocene.Simulation
                     // A final over-budget (rounding after the repair) drops the lowest-class work in stable order.
                     if (repair == 1 && needed > phaseBudget + Epsilon)
                     {
-                        Func<Request, double> extraTrim = chalcolithic && exportOreReq != null
-                            ? (Func<Request, double>)(r => r == exportOreReq ? ExtractionYears(MaterialId.Copper, r.Granted) / years : 0)
+                        Func<Request, double> extraTrim = (chalcolithic && exportOreReq != null) || corveeReq != null
+                            ? (Func<Request, double>)(r =>
+                                (chalcolithic && r == exportOreReq ? ExtractionYears(MaterialId.Copper, r.Granted) / years : 0)
+                                + (r.Bundle != null && r.Bundle.CorveeYears > Epsilon ? Math.Ceiling(r.Granted * r.Bundle.CorveeYears / Math.Max(Epsilon, years) - Epsilon) : 0))
                             : null;
-                        passAlloc.TrimPasses++; TrimToBudget(passAlloc, phaseBudget, needed, years, extraTrim);
+                        passAlloc.TrimPasses++; TrimToBudget(passAlloc, phaseBudget, needed, years, extraTrim, corveeCreditRole, corveeCreditYears);
                         continue; // recompile from the trimmed grants so no trimmed request keeps idle staff
                     }
                     break;
@@ -2803,7 +2913,7 @@ namespace Anthropocene.Simulation
                         }
                         if (q.WholeUnits) continue;
                         double persons = q.Granted *
-                            q.Bundle.RoleYears.Values.Sum() / years;
+                            (q.Bundle.RoleYears.Values.Sum() + q.Bundle.CorveeYears) / years;
                         if (chalcolithic && q == exportOreReq)
                             persons += ExtractionYears(MaterialId.Copper, q.Granted) / years;
                         if (!(persons > Epsilon)) continue;
@@ -2839,6 +2949,7 @@ namespace Anthropocene.Simulation
                 FortBuild = fortBuild,
                 FortUpkeep = fortUpkeep,
                 FortUpgradeToTier2 = fortUpgradeToTier2,
+                CorveeWorkers = corveeReq != null && corveeReq.Granted > Epsilon ? (int)Math.Floor(corveeReq.Granted + Epsilon) : 0,
                 ProtectedSplit = protectedSplit,
                 ProtectedClothingUnits = protectedClothingUnits,
                 KernelRan = pKernelRan,
@@ -4264,7 +4375,7 @@ namespace Anthropocene.Simulation
                     q.Bundle.RoleYears.TryGetValue(WorkforceRoles.Farmer, out double ry) && ry > 0)
                 .Sum(q => q.Granted * q.Bundle.RoleYears[WorkforceRoles.Farmer]);
             double harvestFarmerYears = alloc.Requests
-                .Where(q => (q.Service == "food reserve harvest" || q.Service == "food growth harvest") &&
+                .Where(q => (q.Service == "food reserve harvest" || q.Service == "food growth harvest" || q.Service == "tribute food harvest") &&
                     q.Bundle != null && q.Bundle.RoleYears.TryGetValue(WorkforceRoles.Farmer, out double ry) && ry > 0)
                 .Sum(q => q.Granted * q.Bundle.RoleYears[WorkforceRoles.Farmer]);
             double expansionFarmers = expansionFarmerYears > Epsilon ? expansionFarmerYears / Math.Max(Epsilon, years) : 0;
@@ -4321,6 +4432,8 @@ namespace Anthropocene.Simulation
                     && fortBuiltGranted > Epsilon
                     && (fortTierOpen == 0 || fortBuiltGranted >= 0.50 * fortCapitalOpen - Epsilon);
             }
+            if (politiesEnabled)
+                production.CorveeWorkers = chosenPhase.CorveeWorkers;
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
                 production.Irrigation = new IrrigationOrder { Project = irrigationProject,
                     Construction = canalBuild?.Granted ?? 0, Upkeep = canalUpkeep?.Granted ?? 0 };
@@ -4362,7 +4475,7 @@ namespace Anthropocene.Simulation
         }
 
         // Removes the lowest-class granted work, last request first, until the compiled staffing fits.
-        private static void TrimToBudget(Allocation a, double budget, double needed, double years, Func<Request, double> extraExtractionPersons = null)
+        private static void TrimToBudget(Allocation a, double budget, double needed, double years, Func<Request, double> extraExtractionPersons = null, string corveeCreditRole = null, double corveeCreditYears = 0)
         {
             foreach (var q in a.Requests.Where(q => !q.Frozen && q.Bundle != null &&
                 q.Granted > Epsilon).OrderByDescending(q => q.Class)
@@ -4384,6 +4497,8 @@ namespace Anthropocene.Simulation
                         double remainingRoleYears = a.Requests
                             .Where(r => !r.Frozen && r.Bundle != null && r.Granted > Epsilon && r.Bundle.RoleYears.ContainsKey(role.Key))
                             .Sum(r => r.Granted * r.Bundle.RoleYears[role.Key]);
+                        if (corveeCreditYears > Epsilon && role.Key == corveeCreditRole)
+                            remainingRoleYears = Math.Max(0, remainingRoleYears - corveeCreditYears);
                         int neededAfter = remainingRoleYears > Epsilon
                             ? (int)Math.Ceiling(remainingRoleYears / Math.Max(Epsilon, years) - Epsilon) : 0;
                         int release = Math.Max(0, s - neededAfter);

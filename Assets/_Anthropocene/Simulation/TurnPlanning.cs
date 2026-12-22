@@ -40,6 +40,8 @@ namespace Anthropocene.Simulation
         internal readonly HashSet<int> SanitizeStaleExpeditionPolicies = new HashSet<int>();
         // Transient Chalcolithic Slice B raid plans frozen at preparation (before Move).
         internal List<RaidPlan> Raids = new List<RaidPlan>();
+        // Transient Chalcolithic Slice C political handshake plan frozen at preparation (before CampPlacement/Trade).
+        internal PolityPlan Polities = PolityPlan.Empty;
 
         internal PreparedTurn(WorldState world)
         {
@@ -165,13 +167,20 @@ namespace Anthropocene.Simulation
         public readonly CivicFocus CivicFocus;
         public readonly MartialFocus MartialFocus;
         public readonly SecurityPosture SecurityPosture;
+        public readonly TributeResponsePosture TributePosture;
+        public readonly bool RequireMutualPolityConsent;
         public CampPolicies(FissionPolicy fission, ImmigrationPolicy immigration, CivicFocus civicFocus,
-            MartialFocus martialFocus = MartialFocus.Auto, SecurityPosture securityPosture = SecurityPosture.Normal)
-        { Fission = fission; Immigration = immigration; CivicFocus = civicFocus; MartialFocus = martialFocus; SecurityPosture = securityPosture; }
-        public static CampPolicies From(Camp c) => new CampPolicies(c.FissionPolicy, c.ImmigrationPolicy, c.CivicFocus, c.MartialFocus, c.SecurityPosture);
-        public bool Equals(CampPolicies other) => Fission == other.Fission && Immigration == other.Immigration && CivicFocus == other.CivicFocus && MartialFocus == other.MartialFocus && SecurityPosture == other.SecurityPosture;
+            MartialFocus martialFocus = MartialFocus.Auto, SecurityPosture securityPosture = SecurityPosture.Normal,
+            TributeResponsePosture tributePosture = TributeResponsePosture.Auto, bool requireMutualPolityConsent = false)
+        {
+            Fission = fission; Immigration = immigration; CivicFocus = civicFocus;
+            MartialFocus = martialFocus; SecurityPosture = securityPosture;
+            TributePosture = tributePosture; RequireMutualPolityConsent = requireMutualPolityConsent;
+        }
+        public static CampPolicies From(Camp c) => new CampPolicies(c.FissionPolicy, c.ImmigrationPolicy, c.CivicFocus, c.MartialFocus, c.SecurityPosture, c.TributePosture, c.RequireMutualPolityConsent);
+        public bool Equals(CampPolicies other) => Fission == other.Fission && Immigration == other.Immigration && CivicFocus == other.CivicFocus && MartialFocus == other.MartialFocus && SecurityPosture == other.SecurityPosture && TributePosture == other.TributePosture && RequireMutualPolityConsent == other.RequireMutualPolityConsent;
         public override bool Equals(object obj) => obj is CampPolicies other && Equals(other);
-        public override int GetHashCode() => ((int)Fission * 256) ^ ((int)Immigration * 64) ^ ((int)CivicFocus * 16) ^ ((int)MartialFocus * 4) ^ (int)SecurityPosture;
+        public override int GetHashCode() => ((int)Fission * 1024) ^ ((int)Immigration * 256) ^ ((int)CivicFocus * 64) ^ ((int)MartialFocus * 16) ^ ((int)SecurityPosture * 8) ^ ((int)TributePosture * 2) ^ (RequireMutualPolityConsent ? 1 : 0);
         public static bool operator ==(CampPolicies a, CampPolicies b) => a.Equals(b);
         public static bool operator !=(CampPolicies a, CampPolicies b) => !a.Equals(b);
     }
@@ -185,6 +194,9 @@ namespace Anthropocene.Simulation
         public CivicFocus CivicFocus;
         public MartialFocus MartialFocus;
         public SecurityPosture SecurityPosture;
+        public TributeResponsePosture TributePosture;
+        public bool RequireMutualPolityConsent;
+        public ulong PolityStamp;
         public Order Order;
         public ProductionOrder Production;
         public FishingAccessPlan FishingAccess;
@@ -214,6 +226,7 @@ namespace Anthropocene.Simulation
         public readonly int ExcludedPlayer;
         public readonly PlanningResult Ai;
         internal TradePlan Trade = TradePlan.Empty;
+        internal PolityPlan Polities = PolityPlan.Empty;
         internal readonly Dictionary<int, DraftIntent> Intents = new Dictionary<int, DraftIntent>();
         internal PlanningDraft(WorldState world, int excludedPlayer, PlanningResult ai)
         {
@@ -227,7 +240,12 @@ namespace Anthropocene.Simulation
     {
         internal static bool IsPolicyOrder(OrderKind kind)
             => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus
-               || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture;
+               || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture
+               || kind == OrderKind.TributePosture;
+
+        internal static bool IsDiplomaticOrder(OrderKind kind)
+            => kind == OrderKind.ProposeConfederacy || kind == OrderKind.ProposePatronage
+               || kind == OrderKind.DemandTribute || kind == OrderKind.RenegotiateOrSecede;
 
         private static Dictionary<int, CampPolicies> EffectivePolicies(WorldState world, IEnumerable<Order> orders)
         {
@@ -235,19 +253,22 @@ namespace Anthropocene.Simulation
             foreach (var camp in world.Camps) result[camp.Id] = CampPolicies.From(camp);
             bool civicEnabled = CivicGovernance.Enabled(world.Config);
             bool warfareEnabled = WarfareEconomy.Enabled(world.Config);
+            bool politiesEnabled = PolityEconomy.Enabled(world.Config);
             foreach (var order in orders.Where(o => o != null && IsPolicyOrder(o.Kind)).OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind))
             {
                 if (!result.TryGetValue(order.Entity, out var current)) continue;
                 if (order.Kind == OrderKind.FissionPolicy && order.Target >= 0 && order.Target <= (int)FissionPolicy.Encourage)
-                    result[order.Entity] = new CampPolicies((FissionPolicy)order.Target, current.Immigration, current.CivicFocus, current.MartialFocus, current.SecurityPosture);
+                    result[order.Entity] = new CampPolicies((FissionPolicy)order.Target, current.Immigration, current.CivicFocus, current.MartialFocus, current.SecurityPosture, current.TributePosture, current.RequireMutualPolityConsent);
                 else if (civicEnabled && order.Kind == OrderKind.ImmigrationPolicy && order.Target >= 0 && order.Target <= (int)ImmigrationPolicy.Restricted)
-                    result[order.Entity] = new CampPolicies(current.Fission, (ImmigrationPolicy)order.Target, current.CivicFocus, current.MartialFocus, current.SecurityPosture);
+                    result[order.Entity] = new CampPolicies(current.Fission, (ImmigrationPolicy)order.Target, current.CivicFocus, current.MartialFocus, current.SecurityPosture, current.TributePosture, current.RequireMutualPolityConsent);
                 else if (civicEnabled && order.Kind == OrderKind.CivicFocus && order.Target >= 0 && order.Target <= (int)CivicFocus.Centralized)
-                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, (CivicFocus)order.Target, current.MartialFocus, current.SecurityPosture);
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, (CivicFocus)order.Target, current.MartialFocus, current.SecurityPosture, current.TributePosture, current.RequireMutualPolityConsent);
                 else if (warfareEnabled && order.Kind == OrderKind.MartialFocus && order.Target >= 0 && order.Target <= (int)MartialFocus.Martial)
-                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, (MartialFocus)order.Target, current.SecurityPosture);
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, (MartialFocus)order.Target, current.SecurityPosture, current.TributePosture, current.RequireMutualPolityConsent);
                 else if (warfareEnabled && order.Kind == OrderKind.SecurityPosture && order.Target >= 0 && order.Target <= (int)SecurityPosture.MartialAusterity)
-                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, current.MartialFocus, (SecurityPosture)order.Target);
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, current.MartialFocus, (SecurityPosture)order.Target, current.TributePosture, current.RequireMutualPolityConsent);
+                else if (politiesEnabled && order.Kind == OrderKind.TributePosture && order.Target >= 0 && order.Target <= (int)TributeResponsePosture.Exit)
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, current.MartialFocus, current.SecurityPosture, (TributeResponsePosture)order.Target, order.Population == 1);
             }
             return result;
         }
@@ -280,11 +301,14 @@ namespace Anthropocene.Simulation
                 var observation = new AgentObservationBuilder().BuildForValidation(world, camp.Player, index);
                 foreach (var group in orders.Where(o => o != null).GroupBy(o => o.Entity).OrderBy(g => g.Key))
                 {
-                    // A camp may carry one ordinary order and, besides it, at most one policy order per distinct policy kind.
-                    var ordinary = group.Where(o => !IsPolicyOrder(o.Kind)).ToArray();
+                    // A camp may carry one ordinary order, up to one diplomatic order (mutually exclusive with LaunchRaid),
+                    // and at most one policy order per distinct policy kind.
+                    var ordinary = group.Where(o => !IsPolicyOrder(o.Kind) && !IsDiplomaticOrder(o.Kind)).ToArray();
+                    var diplomatic = group.Where(o => IsDiplomaticOrder(o.Kind)).OrderBy(o => (int)o.Kind).ToArray();
                     var policies = group.Where(o => IsPolicyOrder(o.Kind)).OrderBy(o => (int)o.Kind).ToArray();
-                    if (ordinary.Length > 1 || policies.GroupBy(o => o.Kind).Any(g => g.Count() > 1)) { prepared.Rejections.Add("Rejected conflicting orders for " + group.Key); continue; }
-                    foreach (var order in ordinary.Concat(policies))
+                    bool raidAndDiplomatic = diplomatic.Length > 0 && ordinary.Any(o => o.Kind == OrderKind.LaunchRaid);
+                    if (ordinary.Length > 1 || diplomatic.Length > 1 || raidAndDiplomatic || policies.GroupBy(o => o.Kind).Any(g => g.Count() > 1)) { prepared.Rejections.Add("Rejected conflicting orders for " + group.Key); continue; }
+                    foreach (var order in ordinary.Concat(diplomatic).Concat(policies))
                     {
                         string error = OrderRules.Validate(observation, order);
                         prepared.OrderReceipts.Add(camp.Player + ":" + order + ":" + (error ?? "accepted"));
@@ -294,14 +318,22 @@ namespace Anthropocene.Simulation
                 }
             }
             validateScope.Dispose();
+            if (PolityEconomy.Enabled(world))
+                using (PhaseProfile.Scope("Polities.Plan"))
+                    prepared.Polities = PolityEconomy.Plan(world, prepared.Orders, execution);
+            IEnumerable<Order> placementOrders = prepared.Polities != null && prepared.Polities.ExitMoves.Count > 0
+                ? prepared.Orders.Concat(prepared.Polities.ExitOrdersForPlacement())
+                : (IEnumerable<Order>)prepared.Orders;
+            prepared.Placement = CampPlacement.Resolve(world, placementOrders);
+            if (PolityEconomy.Enabled(world))
+                PolityEconomy.ReconcileBlockedExits(world, prepared.Polities, prepared.Placement);
             if (WarfareEconomy.Enabled(world))
-                prepared.Raids = WarfareEconomy.PlanRaids(world, prepared.Orders);
-            prepared.Placement = CampPlacement.Resolve(world, prepared.Orders);
+                prepared.Raids = WarfareEconomy.PlanRaids(world, prepared.Orders, prepared.Polities);
             foreach (var camp in world.Camps.Where(c => c.IsVillage))
                 if (prepared.Placement.Destinations[camp.Id] != camp.Tile)
                     prepared.AbandoningVillages.Add(camp.Id);
             var aiEconomicRequests = new HashSet<int>(prepared.Orders.Where(o => o.RequestAutomaticEconomy).Select(o => o.Entity));
-            var acceptedActions = prepared.Orders.Where(o => o.Kind != OrderKind.Economy && !IsPolicyOrder(o.Kind)).ToDictionary(o => o.Entity);
+            var acceptedActions = prepared.Orders.Where(o => o.Kind != OrderKind.Economy && !IsPolicyOrder(o.Kind) && !IsDiplomaticOrder(o.Kind)).ToDictionary(o => o.Entity);
             var acceptedEconomy = prepared.Orders.Where(o => o.Kind == OrderKind.Economy).ToDictionary(o => o.Entity);
             var effectivePolicies = EffectivePolicies(world, prepared.Orders);
             var submittedAutomated = acceptedEconomy.Where(p => p.Value.Economy != null && p.Value.Economy.AutomationTurns != 0)
@@ -315,13 +347,17 @@ namespace Anthropocene.Simulation
             // committed world plus prewarmed indexes. Evaluate in parallel,
             // then append accepted intents in stable camp-ID order.
             bool useDraft = draft != null && draft.Matches(world);
+            bool reuseDraftTrade = useDraft
+                && PolityPlan.TradeModifiersEqual(draft.Polities, prepared.Polities)
+                && PolityPlan.TributeExportsEqual(draft.Polities, prepared.Polities);
             var diagnostics = TurnDiagnostics.For(world);
-            // The handshake reads only the committed world (never orders), so a
-            // matching draft's plan is the plan Prepare would compute.
+            // The handshake reads the committed world plus bilateral polity modifiers/tribute reserves,
+            // so a matching draft's trade plan is reused iff modifiers and tribute exports match exactly.
             var tradeTimer = System.Diagnostics.Stopwatch.StartNew();
-            prepared.Trade = useDraft ? draft.Trade : Trade.Plan(world, execution);
+            prepared.Trade = reuseDraftTrade ? draft.Trade : Trade.Plan(world, execution, prepared.Polities);
             prepared.TradeMilliseconds = tradeTimer.Elapsed.TotalMilliseconds;
             var trade = prepared.Trade;
+            var polities = prepared.Polities;
             var fishingAccess = BuildFishingAccessPlans(world, world.Camps, prepared.Placement,
                 prepared.Horizon, useDraft ? draft.Intents : null);
             var intentsScope = PhaseProfile.Scope("Intents");
@@ -331,15 +367,19 @@ namespace Anthropocene.Simulation
                 bool abandoning = prepared.AbandoningVillages.Contains(camp.Id);
                 int departing = acceptedActions.TryGetValue(camp.Id, out var campAct) && campAct.Kind == OrderKind.Dispatch ? campAct.Population : 0;
                 var policies = effectivePolicies[camp.Id];
+                ulong polityStamp = polities != null ? polities.StampOf(camp.Id) : 0UL;
                 bool hasSubmitted = submittedAutomated.TryGetValue(camp.Id, out var submittedOrder);
-                if (!hasSubmitted && useDraft && draft.Intents.TryGetValue(camp.Id, out var cached) &&
+                if (!hasSubmitted && reuseDraftTrade && draft.Intents.TryGetValue(camp.Id, out var cached) &&
                     cached.Tile == effectiveTile && cached.Abandoning == abandoning &&
                     cached.Departing == departing &&
                     cached.FissionPolicy == policies.Fission &&
                     cached.ImmigrationPolicy == policies.Immigration &&
                     cached.CivicFocus == policies.CivicFocus &&
                     cached.MartialFocus == policies.MartialFocus &&
-                    cached.SecurityPosture == policies.SecurityPosture)
+                    cached.SecurityPosture == policies.SecurityPosture &&
+                    cached.TributePosture == policies.TributePosture &&
+                    cached.RequireMutualPolityConsent == policies.RequireMutualPolityConsent &&
+                    cached.PolityStamp == polityStamp)
                 {
                     Interlocked.Increment(ref diagnostics.DraftIntentsReused);
                     // Reconciliation belongs to this prepared turn, never to
@@ -352,7 +392,7 @@ namespace Anthropocene.Simulation
                 }
                 if (useDraft) Interlocked.Increment(ref diagnostics.DraftIntentsRecomputed);
                 fishingAccess.TryGetValue(camp.Id, out var access);
-                return AutomaticIntent(world, camp, effectiveTile, abandoning, index, trade, access, policies, hasSubmitted ? submittedOrder.Economy : null, departing);
+                return AutomaticIntent(world, camp, effectiveTile, abandoning, index, trade, access, policies, hasSubmitted ? submittedOrder.Economy : null, departing, polities);
             });
             intentsScope.Dispose();
             Dictionary<int, ExpeditionPlan> automatedExpeditions = null;
@@ -383,7 +423,7 @@ namespace Anthropocene.Simulation
                 .ToDictionary(g => g.Key, g => g.OrderBy(h => h.Id).ToArray());
             if (ExpeditionEconomy.Enabled(world))
                 ExpeditionEconomy.PreparePlans(world, prepared, acceptedActions, acceptedEconomy, effectivePolicies,
-                    automatedExpeditions, huntersByCamp, (c, t, tr, p) => PlanningCampAt(c, t, tr, p), index);
+                    automatedExpeditions, huntersByCamp, (c, t, tr, p) => PlanningCampAt(c, t, tr, p, prepared.Polities), index);
             var camps = world.Camps.OrderBy(c => c.Id).ToArray();
             TurnNeeds[] needsResults;
             using (PhaseProfile.Scope("Needs"))
@@ -396,7 +436,7 @@ namespace Anthropocene.Simulation
                     && prepared.ExpeditionPlans.TryGetValue(camp.Id, out var expPlan)
                     && expPlan != null && expPlan.Crew > 0)
                 {
-                    var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], prepared.Trade, effectivePolicies[camp.Id]);
+                    var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], prepared.Trade, effectivePolicies[camp.Id], prepared.Polities);
                     if (ExpeditionEconomy.ReconcilePlanWithNeeds(world, planningCamp, expPlan, needsResults[i], out bool expCancelled))
                     {
                         if (expCancelled)
@@ -420,7 +460,7 @@ namespace Anthropocene.Simulation
                     .Sum(a => a.Population) ?? 0);
                 int residents = prepared.Needs.TryGetValue(camp.Id, out var need) ? need.Residents : camp.Population;
                 fishers = Math.Min(Math.Max(0, residents), fishers);
-                var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], trade, effectivePolicies[camp.Id]);
+                var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], trade, effectivePolicies[camp.Id], prepared.Polities);
                 double fishingTools = Math.Max(0, planningCamp.Inventory.FishingTools);
                 bool departing = prepared.Placement.Destinations[camp.Id] != camp.Tile;
                 prepared.FishingPlans[camp.Id] = FishingEconomy.PreparePlan(world, camp, access,
@@ -434,10 +474,10 @@ namespace Anthropocene.Simulation
         // Dispatch does not suppress automation. Shared by Prepare and Draft
         // so both run literally the same code. Pure over the committed world.
         private static AutomaticPlan AutomaticIntent(WorldState world, Camp camp, int effectiveTile, bool abandoning,
-            PlanningIndex index, TradePlan trade, FishingAccessPlan fishingAccess, CampPolicies policies, EconomicIntent overrideSettings = null, int departing = 0)
+            PlanningIndex index, TradePlan trade, FishingAccessPlan fishingAccess, CampPolicies policies, EconomicIntent overrideSettings = null, int departing = 0, PolityPlan polities = null)
         {
             using var profile = PhaseProfile.Scope("Intent");
-            var planningCamp = PlanningCampAt(camp, effectiveTile, trade, policies);
+            var planningCamp = PlanningCampAt(camp, effectiveTile, trade, policies, polities);
             if (departing > 0 && ExpeditionEconomy.Enabled(world))
             {
                 if (ReferenceEquals(planningCamp, camp)) planningCamp = camp.WithPrivateInventory();
@@ -553,7 +593,15 @@ namespace Anthropocene.Simulation
             var ai = AiPlanning.Decide(world, execution, excludedPlayer);
             var orders = ai.Orders.OrderBy(p => p.Key).SelectMany(p => p.Value).Where(o => o != null).ToArray();
             var effectivePolicies = EffectivePolicies(world, orders);
-            var placement = CampPlacement.Resolve(world, orders);
+            var polities = PolityEconomy.Enabled(world)
+                ? PolityEconomy.Plan(world, orders, execution)
+                : PolityPlan.Empty;
+            IEnumerable<Order> placementOrders = polities.ExitMoves.Count > 0
+                ? orders.Concat(polities.ExitOrdersForPlacement())
+                : (IEnumerable<Order>)orders;
+            var placement = CampPlacement.Resolve(world, placementOrders);
+            if (PolityEconomy.Enabled(world))
+                PolityEconomy.ReconcileBlockedExits(world, polities, placement);
             var abandoning = new HashSet<int>();
             foreach (var camp in world.Camps.Where(c => c.IsVillage))
                 if (placement.Destinations[camp.Id] != camp.Tile) abandoning.Add(camp.Id);
@@ -564,7 +612,7 @@ namespace Anthropocene.Simulation
                 CultivationEconomy.EconomyEnabled(world, c) && !explicitEconomy.Contains(c.Id))
                 .OrderBy(c => c.Id).ToArray();
             var index = new PlanningIndex(world);
-            var trade = Trade.Plan(world, execution);
+            var trade = Trade.Plan(world, execution, polities);
             var fishingAccess = BuildFishingAccessPlans(world, world.Camps, placement, TurnHorizon.Next(world));
             var intentsScope = PhaseProfile.Scope("Intents");
             var departingByCamp = new Dictionary<int, int>();
@@ -577,15 +625,17 @@ namespace Anthropocene.Simulation
                 int departing = departingByCamp.TryGetValue(camp.Id, out int dep) ? dep : 0;
                 var policies = effectivePolicies[camp.Id];
                 fishingAccess.TryGetValue(camp.Id, out var access);
-                var plan = AutomaticIntent(world, camp, tile, abandon, index, trade, access, policies, null, departing);
+                var plan = AutomaticIntent(world, camp, tile, abandon, index, trade, access, policies, null, departing, polities);
                 return new DraftIntent { Camp = camp.Id, Tile = tile, Departing = departing, Abandoning = abandon,
                     FissionPolicy = policies.Fission, ImmigrationPolicy = policies.Immigration, CivicFocus = policies.CivicFocus,
                     MartialFocus = policies.MartialFocus, SecurityPosture = policies.SecurityPosture,
+                    TributePosture = policies.TributePosture, RequireMutualPolityConsent = policies.RequireMutualPolityConsent,
+                    PolityStamp = polities.StampOf(camp.Id),
                     Order = plan.Order, Production = plan.Production, FishingAccess = plan.FishingAccess, DemandAllocation = plan.DemandAllocation,
                     ExpeditionPlan = plan.ExpeditionPlan };
             });
             intentsScope.Dispose();
-            var draft = new PlanningDraft(world, excludedPlayer, ai) { Trade = trade };
+            var draft = new PlanningDraft(world, excludedPlayer, ai) { Trade = trade, Polities = polities };
             foreach (var result in results) draft.Intents[result.Camp] = result;
             return draft;
         }
@@ -615,7 +665,7 @@ namespace Anthropocene.Simulation
             IReadOnlyDictionary<int, Hunter[]> huntersByCamp, IReadOnlyDictionary<int, CampPolicies> effectivePolicies)
         {
             using var profile = PhaseProfile.Scope("Camp");
-            var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], prepared.Trade, effectivePolicies[camp.Id]);
+            var planningCamp = PlanningCampAt(camp, prepared.Placement.Destinations[camp.Id], prepared.Trade, effectivePolicies[camp.Id], prepared.Polities);
             // Dispatch changes who remains a camp resident, but creates no
             // new person. Goods and QoL follow those staying at the camp;
             // the departing cohort follows the hunter provision rules.
@@ -650,6 +700,8 @@ namespace Anthropocene.Simulation
             double consumptionRequired = foodConsumers * world.Config.Consumption * intervals;
             TurnResolver.FoodBucketTargets(world, planningCamp, intervals, years, consumptionRequired, planningCamp.Food,
                 out double consumptionTarget, out double reserveTarget, out double reserveFillTarget, out double growthFoodTarget);
+            double stapleTributeTarget = PolityEconomy.Enabled(world) && planningCamp.PolityObligation != null && !planningCamp.PolityObligation.FamineWaived
+                ? Math.Max(0, planningCamp.PolityObligation.StapleFoodTarget) : 0;
             var needs = new TurnNeeds
             {
                 Camp = camp.Id, Residents = residents, LinkedPopulation = linkedPopulation,
@@ -657,7 +709,7 @@ namespace Anthropocene.Simulation
                 ConsumptionRequired = consumptionRequired,
                 ConsumptionTarget = consumptionTarget, ReserveTarget = reserveTarget,
                 ReserveFillTarget = reserveFillTarget, GrowthFoodTarget = growthFoodTarget,
-                FoodTarget = consumptionTarget + reserveFillTarget + growthFoodTarget,
+                FoodTarget = consumptionTarget + reserveFillTarget + growthFoodTarget + stapleTributeTarget,
                 Exports = (double[])planningCamp.TradeExports?.Clone()
             };
             if (residents > 0 && CultivationEconomy.EconomyEnabled(world, planningCamp))
@@ -687,7 +739,9 @@ namespace Anthropocene.Simulation
                 // and ahead of the reserve refill; other feedstock can only
                 // substitute inventory above consumption, clothing and reserve.
                 var clothing = NeolithicProduction.ClothingNeedFeedstock(world.Config.Neolithic, residents, years,
-                    planningCamp.Inventory.Cloth - planningCamp.TradeExport(CraftGood.Cloth), planningCamp.Inventory.AnimalFabric - planningCamp.TradeExport(CraftGood.AnimalFabric), needs.PlantFeedstock, needs.AnimalFeedstock);
+                    planningCamp.Inventory.Cloth - planningCamp.TradeExport(CraftGood.Cloth) - planningCamp.TributeExport(CraftGood.Cloth),
+                    planningCamp.Inventory.AnimalFabric - planningCamp.TradeExport(CraftGood.AnimalFabric) - planningCamp.TributeExport(CraftGood.AnimalFabric),
+                    needs.PlantFeedstock, needs.AnimalFeedstock);
                 if (order != null && order.ProtectedClothingUnits >= 0)
                 {
                     // Diagnostic prototype: the Elder's committed clothing units
@@ -715,15 +769,16 @@ namespace Anthropocene.Simulation
 
         // The camp the planner sees: at its effective tile, with any accepted same-turn
         // policy orders overlaid without mutating the authoritative camp, and holding the
-        // stock its confirmed trades leave it plus export claims (Docs/Trade.md).
-        private static Camp PlanningCampAt(Camp camp, int tile, TradePlan trade, CampPolicies? policies = null)
+        // stock its confirmed polities and trades leave it plus export claims (Docs/Trade.md).
+        private static Camp PlanningCampAt(Camp camp, int tile, TradePlan trade, CampPolicies? policies = null, PolityPlan polities = null)
         {
             var view = PlanningCampAt(camp, tile);
             if (policies.HasValue)
             {
                 var p = policies.Value;
                 if (view.FissionPolicy != p.Fission || view.ImmigrationPolicy != p.Immigration || view.CivicFocus != p.CivicFocus
-                    || view.MartialFocus != p.MartialFocus || view.SecurityPosture != p.SecurityPosture)
+                    || view.MartialFocus != p.MartialFocus || view.SecurityPosture != p.SecurityPosture
+                    || view.TributePosture != p.TributePosture || view.RequireMutualPolityConsent != p.RequireMutualPolityConsent)
                 {
                     if (ReferenceEquals(view, camp)) view = camp.WithPrivateInventory();
                     view.FissionPolicy = p.Fission;
@@ -731,7 +786,14 @@ namespace Anthropocene.Simulation
                     view.CivicFocus = p.CivicFocus;
                     view.MartialFocus = p.MartialFocus;
                     view.SecurityPosture = p.SecurityPosture;
+                    view.TributePosture = p.TributePosture;
+                    view.RequireMutualPolityConsent = p.RequireMutualPolityConsent;
                 }
+            }
+            if (polities != null && polities.Changes(camp.Id))
+            {
+                if (ReferenceEquals(view, camp)) view = camp.WithPrivateInventory();
+                PolityPlan.ApplyToPlanningCamp(view, polities);
             }
             if (trade == null || !trade.Changes(camp.Id)) return view;
             if (ReferenceEquals(view, camp)) view = camp.WithPrivateInventory();

@@ -901,10 +901,24 @@ namespace Anthropocene.Simulation
         }
 
         // O(goods) per camp: one builder call per curve key, one recipe cost per makeable good.
-        internal static Valuation Value(WorldState w, Camp c, double lastProduction = 0, CraftRecipe[] recipes = null, double[] materialUse = null)
+        internal static Valuation Value(WorldState w, Camp c, double lastProduction = 0, CraftRecipe[] recipes = null, double[] materialUse = null, PolityPlan polities = null)
         {
             var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w.Config), MaterialUse = materialUse == null ? new double[6] : materialUse.Length >= 6 ? materialUse : materialUse.Concat(new double[6 - materialUse.Length]).ToArray() };
             var cfg = w.Config;
+            bool politiesEnabled = PolityEconomy.Enabled(w);
+            double[] tribEscrow = null, tribExports = null;
+            if (politiesEnabled)
+            {
+                if (polities != null)
+                {
+                    polities.TributeStockEscrow.TryGetValue(c.Id, out tribEscrow);
+                    polities.TributeExports.TryGetValue(c.Id, out tribExports);
+                }
+                else if (c.TributeExports != null)
+                {
+                    tribExports = c.TributeExports;
+                }
+            }
             var v = new Valuation { Camp = c.Id, CampRef = c, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c), HasCopperWorking = c.People != null && c.People.HasTech(NeolithicTech.CopperWorking) };
             var built = new Dictionary<string, CurveTerms>(); var held = new Dictionary<string, double>();
             // A key the planner has priced uses its published schedule; every other key its provisional builder.
@@ -914,8 +928,16 @@ namespace Anthropocene.Simulation
             {
                 int i = (int)g.Id;
                 v.Active[i] = g.Active(cfg);
-                v.Held[i] = Held(c, g.Id);
-                v.Shares[i] = g.Parts.Select(p => v.Held[i] > 1e-12 ? Math.Max(0, p.Get(c)) / v.Held[i] : 1.0 / g.Parts.Length).ToArray();
+                double rawHeld = Held(c, g.Id);
+                double tribReserved = 0;
+                if (politiesEnabled && g.Recipe.HasValue)
+                {
+                    int cg = (int)g.Recipe.Value;
+                    if (tribEscrow != null && cg < tribEscrow.Length && tribEscrow[cg] > 0) tribReserved += tribEscrow[cg];
+                    if (tribExports != null && cg < tribExports.Length && tribExports[cg] > 0) tribReserved += tribExports[cg];
+                }
+                v.Held[i] = Math.Max(0, rawHeld - tribReserved);
+                v.Shares[i] = g.Parts.Select(p => rawHeld > 1e-12 ? Math.Max(0, p.Get(c)) / rawHeld : 1.0 / g.Parts.Length).ToArray();
                 if (!v.Active[i]) continue;
                 if (!built.TryGetValue(g.Curve, out var terms)) built[g.Curve] = terms = Build(g.Curve);
                 if (terms.Unpriced) { v.Active[i] = false; continue; }
@@ -937,6 +959,16 @@ namespace Anthropocene.Simulation
             double foodPosition = foodTerms.Offset + Held(c, TradeGood.Food), protectedEnd = foodPublished ? foodTerms.Floor : ((BandCurve)foodTerms.Curve).Ends[1];
             double spareFood = Math.Max(0, Math.Min(Held(c, TradeGood.Food), foodPosition - protectedEnd));
             MakeToOrder(w, c, v, foodTerms.Curve.Marginal(foodPosition), spareFood, context, published);
+            if (politiesEnabled && tribExports != null)
+            {
+                foreach (var g in Registry)
+                {
+                    if (!g.Recipe.HasValue) continue;
+                    int cg = (int)g.Recipe.Value;
+                    if (cg < tribExports.Length && tribExports[cg] > 1e-12)
+                        v.Capacity[(int)g.Id] = Math.Max(0, v.Capacity[(int)g.Id] - tribExports[cg]);
+                }
+            }
             return v;
         }
 
@@ -1088,6 +1120,7 @@ namespace Anthropocene.Simulation
             public bool RiverCorridor, SailingCorridor;
             public TradeGood[] Wants, Gives;
             public double Affinity;
+            public double PolityMarginMultiplier = 1.0;
         }
 
         private static bool IngotFlowAllowed(Valuation giver, Valuation receiver, HashSet<int> relayBuyers, Dictionary<int, int> demandHop)
@@ -1113,6 +1146,8 @@ namespace Anthropocene.Simulation
                 margin *= CivicGovernance.TradeMarginMultiplier(cfg, r.HasAccounting, p.HasAccounting);
             if (WarfareEconomy.Enabled(cfg))
                 margin *= WarfareEconomy.TradeMarginMultiplier(cfg, r.CampRef, p.CampRef);
+            if (x.PolityMarginMultiplier < 1.0 - 1e-12)
+                margin *= x.PolityMarginMultiplier;
             double transport = Math.Min(1, x.RiverCorridor || x.SailingCorridor
                 ? cfg.TradeDistanceCostPerHex * x.Distance * CopperEconomy.TransportCostMultiplier(cfg, x.RiverCorridor, x.SailingCorridor)
                 : cfg.TradeDistanceCostPerHex * x.Distance);
@@ -1159,9 +1194,9 @@ namespace Anthropocene.Simulation
         // The bounded same-turn handshake: O(camps (goods log W + contacts)) pure per-camp work, then
         // O(camps K W^2) canonical responses (responder ID, then the responder's own best gain, then requester
         // ID), updating both sides' positions so no camp is promised the same stock or capacity twice.
-        internal static TradePlan Plan(WorldState w, PhaseExecution execution = null)
-            => LivestockEconomy.Attach(w,PastureEconomy.Attach(w,PlanOrdinary(w,execution)));
-        private static TradePlan PlanOrdinary(WorldState w, PhaseExecution execution)
+        internal static TradePlan Plan(WorldState w, PhaseExecution execution = null, PolityPlan polities = null)
+            => LivestockEconomy.Attach(w,PastureEconomy.Attach(w,PlanOrdinary(w,execution,polities)));
+        private static TradePlan PlanOrdinary(WorldState w, PhaseExecution execution, PolityPlan polities = null)
         {
             var cfg = w.Config;
             if (!cfg.TradeEnabled) return TradePlan.Empty;
@@ -1181,6 +1216,7 @@ namespace Anthropocene.Simulation
             // that can take part (a requester with a partner, and its partners) are valued; a camp with no possible partner
             // could never send or receive a requisition.
             bool chalcolithic = CopperEconomy.Enabled(cfg);
+            bool politiesEnabled = PolityEconomy.Enabled(w);
             if (chalcolithic) TradeCorridorIndex.For(w);
             var societyOf = eligible.ToDictionary(c => c.Id, c => c.SocietyId);
             var campById = chalcolithic ? eligible.ToDictionary(c => c.Id) : null;
@@ -1201,6 +1237,11 @@ namespace Anthropocene.Simulation
                     int distance = map.Distance(c.Tile, k.Tile);
                     campById.TryGetValue(k.Camp, out var partnerCamp);
                     long allowed = CopperEconomy.EffectiveTradeRange(w, c, k.Tile, partnerCamp, out bool river, out bool sailing);
+                    if (politiesEnabled)
+                    {
+                        var pMod = polities != null ? polities.TradeModifierFor(c.Id, k.Camp) : PolityEconomy.TradeModifier(w, c.Id, k.Camp);
+                        allowed += pMod.RangeBonus;
+                    }
                     if (distance <= allowed) list.Add((k.Camp, distance, river, sailing));
                 }
                 return list.OrderBy(p => p.Distance).ThenBy(p => p.Camp).Take(maxReqs).ToArray();
@@ -1210,7 +1251,7 @@ namespace Anthropocene.Simulation
                 if (partnersOf[i].Length > 0) { taking.Add(eligible[i].Id); foreach (var partner in partnersOf[i]) taking.Add(partner.Camp); }
             var participants = eligible.Where(c => taking.Contains(c.Id)).ToArray();
             var valueScope = PhaseProfile.Scope("Valuation");
-            var values = workers.Map(participants, c => Value(w, c, production.TryGetValue(c.Id, out double p) ? p : 0, recipeTable, materialUse.TryGetValue(c.Id, out var u) ? u : null));
+            var values = workers.Map(participants, c => Value(w, c, production.TryGetValue(c.Id, out double p) ? p : 0, recipeTable, materialUse.TryGetValue(c.Id, out var u) ? u : null, polities));
             valueScope.Dispose(); PhaseProfile.Count("Trade.Valued", participants.Length);
             if (Counters.Enabled) { Counters.ValueTicks += System.Diagnostics.Stopwatch.GetTimestamp() - stage; stage = System.Diagnostics.Stopwatch.GetTimestamp(); }
             var byCamp = new Dictionary<int, Valuation>(); var offers = new Dictionary<int, bool[]>();
@@ -1347,7 +1388,13 @@ namespace Anthropocene.Simulation
                         && (!chalcolithic || b != TradeGood.CopperIngots || IngotFlowAllowed(r, pv, relayBuyers, demandHop))
                         && BestQuantity(r, a, b) > 1e-6))) continue;
                     societies.TryGetValue(r.Society, out var mine); societies.TryGetValue(pv.Society, out var theirs);
-                    list.Add(new Requisition { From = c.Id, To = p.Camp, Distance = p.Distance, RiverCorridor = p.RiverCorridor, SailingCorridor = p.SailingCorridor, Wants = wants, Gives = gives, Affinity = Kinship.Affinity(mine, theirs) });
+                    double polityMarginMult = 1.0;
+                    if (politiesEnabled)
+                    {
+                        var pMod = polities != null ? polities.TradeModifierFor(c.Id, p.Camp) : PolityEconomy.TradeModifier(w, c.Id, p.Camp);
+                        polityMarginMult = pMod.MarginMultiplier;
+                    }
+                    list.Add(new Requisition { From = c.Id, To = p.Camp, Distance = p.Distance, RiverCorridor = p.RiverCorridor, SailingCorridor = p.SailingCorridor, Wants = wants, Gives = gives, Affinity = Kinship.Affinity(mine, theirs), PolityMarginMultiplier = polityMarginMult });
                 }
                 return list;
             });

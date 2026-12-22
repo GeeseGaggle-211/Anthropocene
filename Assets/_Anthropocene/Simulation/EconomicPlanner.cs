@@ -277,7 +277,7 @@ namespace Anthropocene.Simulation
                 // never own use or an input. They never draw on the own clothing-need feedstock envelope.
                 foreach (var r in recipes)
                 {
-                    double owed = c.TradeExport(r.Good);
+                    double owed = c.TradeExport(r.Good) + c.TributeExport(r.Good);
                     if (!(owed > Epsilon)) continue;
                     double keepPlant = clothingPlant, keepAnimal = clothingAnimal, keepRoom = clothingRoom, keepLeft = clothingLeft;
                     clothingLeft = 0;
@@ -481,6 +481,13 @@ namespace Anthropocene.Simulation
                         materialPlan.Release(r);
                     }
                 materialPlan = null;
+                if (PolityEconomy.Enabled(w) && c.CorveeBuilderYears > Epsilon && years > Epsilon)
+                {
+                    string corveeRole = c.People != null && c.People.HasTech(NeolithicTech.Construction)
+                        ? WorkforceRoles.Builder : WorkforceRoles.Craftsperson;
+                    if (rolesNow.TryGetValue(corveeRole, out double roleWorkers))
+                        rolesNow[corveeRole] = Math.Max(0, roleWorkers - c.CorveeBuilderYears / years);
+                }
                 foreach (var job in rolesNow.OrderBy(p => p.Key, StringComparer.Ordinal))
                     intent.Assignments.Add(new PopulationAssignment { Role = job.Key, Population = (int)Math.Ceiling(job.Value - Epsilon) });
                 if (husbandryEnabled)
@@ -553,7 +560,7 @@ namespace Anthropocene.Simulation
                     forecastAnimalFeedstock = Math.Min(forecastAnimalFeedstock, typedFeedstock.AnimalFood);
                 }
                 var clothingFeedstock = NeolithicProduction.ClothingNeedFeedstock(n, preview.Population, years,
-                    c.Inventory.Cloth - c.TradeExport(CraftGood.Cloth), c.Inventory.AnimalFabric - c.TradeExport(CraftGood.AnimalFabric), forecastPlantFeedstock, forecastAnimalFeedstock);
+                    c.Inventory.Cloth - c.TradeExport(CraftGood.Cloth) - c.TributeExport(CraftGood.Cloth), c.Inventory.AnimalFabric - c.TradeExport(CraftGood.AnimalFabric) - c.TributeExport(CraftGood.AnimalFabric), forecastPlantFeedstock, forecastAnimalFeedstock);
                 double feedstockReserve = Math.Min(NeolithicProduction.DesiredReserveFood(w, consumers, intervals), NeolithicProduction.StorageCapacityAfterPotDepreciation(w, c, intervals, years));
                 NeolithicProduction.FeedstockGaps(c.Food, c.PlantFood, husbandryEnabled ? c.AnimalFood : 0, demand.Meals, feedstockReserve,
                     forecastPlantFeedstock, husbandryEnabled ? forecastAnimalFeedstock : 0,
@@ -812,6 +819,14 @@ namespace Anthropocene.Simulation
             result.RecentMilitaryOutcome = c.RecentMilitaryOutcome;
             result.PredatorReputation = c.PredatorReputation;
             result.PatronReputation = c.PatronReputation;
+            result.TributePosture = c.TributePosture;
+            result.RequireMutualPolityConsent = c.RequireMutualPolityConsent;
+            result.NegotiateTributeCap = c.NegotiateTributeCap;
+            result.TributeExports = (double[])c.TributeExports?.Clone();
+            result.TributeOwed = null;
+            result.PolityObligation = c.PolityObligation?.Copy();
+            result.CorveeBuilderYears = c.CorveeBuilderYears;
+            result.EmergencyExitFission = false;
             result.TradeExports = (double[])c.TradeExports?.Clone(); result.TradeImports = (double[])c.TradeImports?.Clone(); result.Bind(c.People); EconomicIntents.Apply(result, intent); return result;
         }
     }

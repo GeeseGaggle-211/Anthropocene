@@ -158,11 +158,65 @@ namespace Anthropocene.Simulation
         [OptionalField] public double IdleWarriorFeudPenalty = 0.14;
         [OptionalField] public double RaidExposureRelaxationRate = 0.025;
 
+        // ---- Slice C: Coercive Tribute, Ad-Hoc Confederacies, Patron-Client Obligations & Dubious Vassals ----
+        [OptionalField] public bool PolitiesEnabled = false;
+
+        // Graph & Range Bounds
+        [OptionalField] public int MaxConfederacyMembers = 8;
+        [OptionalField] public int MaxTributariesPerOverlord = 12;
+        [OptionalField] public int MaxIncomingPolityOffers = 4;
+        [OptionalField] public int ConfederacyBaseRange = 6;
+        [OptionalField] public int ConfederacyMaxSpan = 14;
+        [OptionalField] public int StapleTributeOverlandRange = 3;
+        [OptionalField] public int StapleTributeRiverBonus = 5;
+        [OptionalField] public int StapleTributeSailingBonus = 6;
+        [OptionalField] public int CorveeOverlandRange = 2;
+        [OptionalField] public int CorveeRiverBonus = 3;
+        [OptionalField] public int WealthTributeOverlandRange = 8;
+
+        // Tribute Tiers & Physical Limits
+        [OptionalField] public double TributeTierModest = 0.08;
+        [OptionalField] public double TributeTierStandard = 0.15;
+        [OptionalField] public double TributeTierHeavy = 0.24;
+        [OptionalField] public double MaxCorveeWorkforceShare = 0.15;
+        [OptionalField] public double CorveeDistanceEfficiencyLoss = 0.12;
+        [OptionalField] public double MaxCaptiveTributeResidentShare = 0.05;
+        [OptionalField] public double MinCoercionProjectionPower = 4.0;
+        [OptionalField] public double VassalSubjugationBreachThreshold = 0.55;
+        [OptionalField] public double TributeTruceYears = 20.0;
+
+        // Confederacy Dynamics & Delian-League Drift
+        [OptionalField] public double ConfederacyReinforcementShare = 0.45;
+        [OptionalField] public double ConfederacyMaxDefenseMultiplier = 2.50;
+        [OptionalField] public double ConfederacyTradeMarginReduction = 0.35;
+        [OptionalField] public int ConfederacyTradeRangeBonus = 2;
+        [OptionalField] public double ConfederacyCrisisAidMaxShare = 0.10;
+        [OptionalField] public double ConfederacyThreatDecayRate = 0.035;
+        [OptionalField] public double ConfederacyCohesionRelaxRate = 0.030;
+        [OptionalField] public double ConfederacyDissolutionThreshold = 0.22;
+        [OptionalField] public double HegemonicPowerShareThreshold = 0.55;
+        [OptionalField] public double HegemonicDominanceRatio = 2.0;
+        [OptionalField] public double HegemonicDriftRatePerYear = 0.045;
+
+        // Patron-Client & Vassal Loyalty Dynamics
+        [OptionalField] public double PatronDefenseShare = 0.65;
+        [OptionalField] public double PatronTradeMarginReduction = 0.40;
+        [OptionalField] public int PatronTradeRangeBonus = 2;
+        [OptionalField] public double PatronFamineReliefMaxShare = 0.12;
+        [OptionalField] public double PatronGiftIngotsPerYear = 0.15;
+        [OptionalField] public double PatronFailureCredibilityShock = 0.35;
+        [OptionalField] public double PatronFailureLoyaltyShock = 0.30;
+        [OptionalField] public double VassalLoyaltyRelaxRate = 0.045;
+        [OptionalField] public double VassalOverlordDefeatShock = 0.25;
+        [OptionalField] public double VassalDubiousThreshold = 0.50;
+        [OptionalField] public double VassalRebellionThreshold = 0.25;
+        [OptionalField] public int PolityProposalCooldownTurns = 2;
+
         [OnDeserializing]
-        private void InitializeSliceBDefaults(StreamingContext context)
+        private void InitializeSliceDefaults(StreamingContext context)
         {
-            // DataContractSerializer skips field initializers, so Slice-A saves missing
-            // Slice B OptionalFields deserialize cleanly with WarfareEnabled = false and valid defaults.
+            // DataContractSerializer skips field initializers, so Slice-A / Slice-B saves missing
+            // newer OptionalFields deserialize cleanly with opt-in flags false and valid defaults.
             WarfareEnabled = false;
             IngotsPerCopperWeapon = 1.0;
             CopperWeaponOutputPerBaseDays = 1.0;
@@ -229,6 +283,52 @@ namespace Anthropocene.Simulation
             MartialCohesionSensitivity = 0.08;
             IdleWarriorFeudPenalty = 0.14;
             RaidExposureRelaxationRate = 0.025;
+
+            // Slice C defaults
+            PolitiesEnabled = false;
+            MaxConfederacyMembers = 8;
+            MaxTributariesPerOverlord = 12;
+            MaxIncomingPolityOffers = 4;
+            ConfederacyBaseRange = 6;
+            ConfederacyMaxSpan = 14;
+            StapleTributeOverlandRange = 3;
+            StapleTributeRiverBonus = 5;
+            StapleTributeSailingBonus = 6;
+            CorveeOverlandRange = 2;
+            CorveeRiverBonus = 3;
+            WealthTributeOverlandRange = 8;
+            TributeTierModest = 0.08;
+            TributeTierStandard = 0.15;
+            TributeTierHeavy = 0.24;
+            MaxCorveeWorkforceShare = 0.15;
+            CorveeDistanceEfficiencyLoss = 0.12;
+            MaxCaptiveTributeResidentShare = 0.05;
+            MinCoercionProjectionPower = 4.0;
+            VassalSubjugationBreachThreshold = 0.55;
+            TributeTruceYears = 20.0;
+            ConfederacyReinforcementShare = 0.45;
+            ConfederacyMaxDefenseMultiplier = 2.50;
+            ConfederacyTradeMarginReduction = 0.35;
+            ConfederacyTradeRangeBonus = 2;
+            ConfederacyCrisisAidMaxShare = 0.10;
+            ConfederacyThreatDecayRate = 0.035;
+            ConfederacyCohesionRelaxRate = 0.030;
+            ConfederacyDissolutionThreshold = 0.22;
+            HegemonicPowerShareThreshold = 0.55;
+            HegemonicDominanceRatio = 2.0;
+            HegemonicDriftRatePerYear = 0.045;
+            PatronDefenseShare = 0.65;
+            PatronTradeMarginReduction = 0.40;
+            PatronTradeRangeBonus = 2;
+            PatronFamineReliefMaxShare = 0.12;
+            PatronGiftIngotsPerYear = 0.15;
+            PatronFailureCredibilityShock = 0.35;
+            PatronFailureLoyaltyShock = 0.30;
+            VassalLoyaltyRelaxRate = 0.045;
+            VassalOverlordDefeatShock = 0.25;
+            VassalDubiousThreshold = 0.50;
+            VassalRebellionThreshold = 0.25;
+            PolityProposalCooldownTurns = 2;
         }
 
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -317,6 +417,8 @@ namespace Anthropocene.Simulation
 
             if (WarfareEnabled)
                 ValidateWarfare();
+            if (PolitiesEnabled)
+                ValidatePolities();
         }
 
         private void ValidateWarfare()
@@ -438,6 +540,99 @@ namespace Anthropocene.Simulation
                 throw new ArgumentException("MartialCohesionSensitivity must lie in [0, 0.25].");
             if (!Finite(IdleWarriorFeudPenalty) || IdleWarriorFeudPenalty < 0 || IdleWarriorFeudPenalty > 0.35)
                 throw new ArgumentException("IdleWarriorFeudPenalty must lie in [0, 0.35].");
+        }
+
+        private void ValidatePolities()
+        {
+            if (MaxConfederacyMembers < 2 || MaxConfederacyMembers > 16)
+                throw new ArgumentException("MaxConfederacyMembers must lie in [2, 16].");
+            if (MaxTributariesPerOverlord < 1 || MaxTributariesPerOverlord > 32)
+                throw new ArgumentException("MaxTributariesPerOverlord must lie in [1, 32].");
+            if (MaxIncomingPolityOffers < 1 || MaxIncomingPolityOffers > 12)
+                throw new ArgumentException("MaxIncomingPolityOffers must lie in [1, 12].");
+            if (ConfederacyBaseRange < 2 || ConfederacyBaseRange > 16)
+                throw new ArgumentException("ConfederacyBaseRange must lie in [2, 16].");
+            if (ConfederacyMaxSpan < ConfederacyBaseRange || ConfederacyMaxSpan > 32)
+                throw new ArgumentException("ConfederacyMaxSpan must lie in [ConfederacyBaseRange, 32].");
+            if (StapleTributeOverlandRange < 1 || StapleTributeOverlandRange > 10)
+                throw new ArgumentException("StapleTributeOverlandRange must lie in [1, 10].");
+            if (StapleTributeRiverBonus < 0 || StapleTributeRiverBonus > 16)
+                throw new ArgumentException("StapleTributeRiverBonus must lie in [0, 16].");
+            if (StapleTributeSailingBonus < 0 || StapleTributeSailingBonus > 16)
+                throw new ArgumentException("StapleTributeSailingBonus must lie in [0, 16].");
+            if (CorveeOverlandRange < 1 || CorveeOverlandRange > 8)
+                throw new ArgumentException("CorveeOverlandRange must lie in [1, 8].");
+            if (CorveeRiverBonus < 0 || CorveeRiverBonus > 10)
+                throw new ArgumentException("CorveeRiverBonus must lie in [0, 10].");
+            if (WealthTributeOverlandRange < StapleTributeOverlandRange || WealthTributeOverlandRange > 20)
+                throw new ArgumentException("WealthTributeOverlandRange must lie in [StapleTributeOverlandRange, 20].");
+
+            if (!Finite(TributeTierModest) || !(TributeTierModest > 0) || TributeTierModest > 0.25)
+                throw new ArgumentException("TributeTierModest must lie in (0, 0.25].");
+            if (!Finite(TributeTierStandard) || !(TributeTierStandard > TributeTierModest) || TributeTierStandard > 0.35)
+                throw new ArgumentException("TributeTierStandard must lie in (TributeTierModest, 0.35].");
+            if (!Finite(TributeTierHeavy) || !(TributeTierHeavy > TributeTierStandard) || TributeTierHeavy > 0.45)
+                throw new ArgumentException("TributeTierHeavy must lie in (TributeTierStandard, 0.45].");
+            if (!Finite(MaxCorveeWorkforceShare) || !(MaxCorveeWorkforceShare > 0) || MaxCorveeWorkforceShare > 0.30)
+                throw new ArgumentException("MaxCorveeWorkforceShare must lie in (0, 0.30].");
+            if (!Finite(CorveeDistanceEfficiencyLoss) || CorveeDistanceEfficiencyLoss < 0 || CorveeDistanceEfficiencyLoss > 0.40)
+                throw new ArgumentException("CorveeDistanceEfficiencyLoss must lie in [0, 0.40].");
+            if (!Finite(MaxCaptiveTributeResidentShare) || MaxCaptiveTributeResidentShare < 0 || MaxCaptiveTributeResidentShare > 0.15)
+                throw new ArgumentException("MaxCaptiveTributeResidentShare must lie in [0, 0.15].");
+            if (!Finite(MinCoercionProjectionPower) || !(MinCoercionProjectionPower > 0))
+                throw new ArgumentException("MinCoercionProjectionPower must be finite and greater than zero.");
+            if (!Finite(VassalSubjugationBreachThreshold) || VassalSubjugationBreachThreshold < 0.25 || VassalSubjugationBreachThreshold > 1.0)
+                throw new ArgumentException("VassalSubjugationBreachThreshold must lie in [0.25, 1.0].");
+            if (!Finite(TributeTruceYears) || !(TributeTruceYears > 0))
+                throw new ArgumentException("TributeTruceYears must be finite and greater than zero.");
+
+            if (!Finite(ConfederacyReinforcementShare) || ConfederacyReinforcementShare < 0 || ConfederacyReinforcementShare > 1.0)
+                throw new ArgumentException("ConfederacyReinforcementShare must lie in [0, 1.0].");
+            if (!Finite(ConfederacyMaxDefenseMultiplier) || ConfederacyMaxDefenseMultiplier < 1.0 || ConfederacyMaxDefenseMultiplier > 5.0)
+                throw new ArgumentException("ConfederacyMaxDefenseMultiplier must lie in [1.0, 5.0].");
+            if (!Finite(ConfederacyTradeMarginReduction) || ConfederacyTradeMarginReduction < 0 || ConfederacyTradeMarginReduction > 0.80)
+                throw new ArgumentException("ConfederacyTradeMarginReduction must lie in [0, 0.80].");
+            if (ConfederacyTradeRangeBonus < 0 || ConfederacyTradeRangeBonus > 8)
+                throw new ArgumentException("ConfederacyTradeRangeBonus must lie in [0, 8].");
+            if (!Finite(ConfederacyCrisisAidMaxShare) || ConfederacyCrisisAidMaxShare < 0 || ConfederacyCrisisAidMaxShare > 0.30)
+                throw new ArgumentException("ConfederacyCrisisAidMaxShare must lie in [0, 0.30].");
+            if (!Finite(ConfederacyThreatDecayRate) || !(ConfederacyThreatDecayRate > 0))
+                throw new ArgumentException("ConfederacyThreatDecayRate must be finite and greater than zero.");
+            if (!Finite(ConfederacyCohesionRelaxRate) || !(ConfederacyCohesionRelaxRate > 0))
+                throw new ArgumentException("ConfederacyCohesionRelaxRate must be finite and greater than zero.");
+            if (!Finite(ConfederacyDissolutionThreshold) || !(ConfederacyDissolutionThreshold > 0) || ConfederacyDissolutionThreshold > 0.50)
+                throw new ArgumentException("ConfederacyDissolutionThreshold must lie in (0, 0.50].");
+            if (!Finite(HegemonicPowerShareThreshold) || HegemonicPowerShareThreshold < 0.40 || HegemonicPowerShareThreshold > 0.90)
+                throw new ArgumentException("HegemonicPowerShareThreshold must lie in [0.40, 0.90].");
+            if (!Finite(HegemonicDominanceRatio) || HegemonicDominanceRatio < 1.25 || HegemonicDominanceRatio > 5.0)
+                throw new ArgumentException("HegemonicDominanceRatio must lie in [1.25, 5.0].");
+            if (!Finite(HegemonicDriftRatePerYear) || HegemonicDriftRatePerYear < 0 || HegemonicDriftRatePerYear > 0.25)
+                throw new ArgumentException("HegemonicDriftRatePerYear must lie in [0, 0.25].");
+
+            if (!Finite(PatronDefenseShare) || PatronDefenseShare < 0 || PatronDefenseShare > 1.0)
+                throw new ArgumentException("PatronDefenseShare must lie in [0, 1.0].");
+            if (!Finite(PatronTradeMarginReduction) || PatronTradeMarginReduction < 0 || PatronTradeMarginReduction > 0.80)
+                throw new ArgumentException("PatronTradeMarginReduction must lie in [0, 0.80].");
+            if (PatronTradeRangeBonus < 0 || PatronTradeRangeBonus > 8)
+                throw new ArgumentException("PatronTradeRangeBonus must lie in [0, 8].");
+            if (!Finite(PatronFamineReliefMaxShare) || PatronFamineReliefMaxShare < 0 || PatronFamineReliefMaxShare > 0.30)
+                throw new ArgumentException("PatronFamineReliefMaxShare must lie in [0, 0.30].");
+            if (!Finite(PatronGiftIngotsPerYear) || PatronGiftIngotsPerYear < 0 || PatronGiftIngotsPerYear > 2.0)
+                throw new ArgumentException("PatronGiftIngotsPerYear must lie in [0, 2.0].");
+            if (!Finite(PatronFailureCredibilityShock) || PatronFailureCredibilityShock < 0 || PatronFailureCredibilityShock > 1.0)
+                throw new ArgumentException("PatronFailureCredibilityShock must lie in [0, 1.0].");
+            if (!Finite(PatronFailureLoyaltyShock) || PatronFailureLoyaltyShock < 0 || PatronFailureLoyaltyShock > 1.0)
+                throw new ArgumentException("PatronFailureLoyaltyShock must lie in [0, 1.0].");
+            if (!Finite(VassalLoyaltyRelaxRate) || !(VassalLoyaltyRelaxRate > 0))
+                throw new ArgumentException("VassalLoyaltyRelaxRate must be finite and greater than zero.");
+            if (!Finite(VassalOverlordDefeatShock) || VassalOverlordDefeatShock < 0 || VassalOverlordDefeatShock > 1.0)
+                throw new ArgumentException("VassalOverlordDefeatShock must lie in [0, 1.0].");
+            if (!Finite(VassalDubiousThreshold) || !(VassalDubiousThreshold > 0.25) || VassalDubiousThreshold > 0.80)
+                throw new ArgumentException("VassalDubiousThreshold must lie in (0.25, 0.80].");
+            if (!Finite(VassalRebellionThreshold) || !(VassalRebellionThreshold > 0) || !(VassalRebellionThreshold < VassalDubiousThreshold))
+                throw new ArgumentException("VassalRebellionThreshold must lie in (0, VassalDubiousThreshold).");
+            if (PolityProposalCooldownTurns < 0 || PolityProposalCooldownTurns > 10)
+                throw new ArgumentException("PolityProposalCooldownTurns must lie in [0, 10].");
         }
     }
 

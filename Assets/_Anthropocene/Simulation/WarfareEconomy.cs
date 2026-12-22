@@ -1395,39 +1395,44 @@ namespace Anthropocene.Simulation
             => ComputeDefensivePower(w, defender, alliedDefensePower, out _, out _, out _, out _, out _, out _, out _);
 
         // ---- Pure Raid Planning & Analytical Duration-Safe Resolution ----
-        public static List<RaidPlan> PlanRaids(WorldState w, IEnumerable<Order> acceptedOrders)
+        public static List<RaidPlan> PlanRaids(WorldState w, IEnumerable<Order> acceptedOrders, PolityPlan polities = null)
         {
             var plans = new List<RaidPlan>();
-            if (!Enabled(w) || acceptedOrders == null || w.Camps == null) return plans;
+            if (!Enabled(w) || w.Camps == null) return plans;
 
-            var campsById = new Dictionary<int, Camp>(w.Camps.Count);
-            for (int i = 0; i < w.Camps.Count; i++)
-                if (w.Camps[i] != null) campsById[w.Camps[i].Id] = w.Camps[i];
-
-            var seenAttackers = new HashSet<int>();
-            foreach (var order in acceptedOrders)
+            if (acceptedOrders != null)
             {
-                if (order == null || order.Kind != OrderKind.LaunchRaid) continue;
-                if (!seenAttackers.Add(order.Entity)) continue;
-                if (!campsById.TryGetValue(order.Entity, out var attacker) || attacker.Population <= 0) continue;
-                if (FreePopulation(attacker) < w.Config.MinimumCamp) continue;
-                if (!campsById.TryGetValue(order.Target, out var target) || target.Population <= 0 || target.Id == attacker.Id) continue;
+                var campsById = new Dictionary<int, Camp>(w.Camps.Count);
+                for (int i = 0; i < w.Camps.Count; i++)
+                    if (w.Camps[i] != null) campsById[w.Camps[i].Id] = w.Camps[i];
 
-                double dEff = EffectiveDistance(w, attacker.Tile, target.Tile, FishingEconomy.SailingEnabled(w, attacker),
-                    out bool reachable, out bool river, out bool sailing);
-                if (!reachable) continue;
-
-                plans.Add(new RaidPlan
+                var seenAttackers = new HashSet<int>();
+                foreach (var order in acceptedOrders)
                 {
-                    AttackerCamp = attacker.Id,
-                    TargetCamp = target.Id,
-                    PlannedTargetTile = target.Tile,
-                    MobilizedMilitia = ComputeOffensiveMilitia(w, attacker),
-                    EffectiveDistance = dEff,
-                    RiverCorridor = river,
-                    SailingCorridor = sailing
-                });
+                    if (order == null || order.Kind != OrderKind.LaunchRaid) continue;
+                    if (!seenAttackers.Add(order.Entity)) continue;
+                    if (!campsById.TryGetValue(order.Entity, out var attacker) || attacker.Population <= 0) continue;
+                    if (FreePopulation(attacker) < w.Config.MinimumCamp) continue;
+                    if (!campsById.TryGetValue(order.Target, out var target) || target.Population <= 0 || target.Id == attacker.Id) continue;
+
+                    double dEff = EffectiveDistance(w, attacker.Tile, target.Tile, FishingEconomy.SailingEnabled(w, attacker),
+                        out bool reachable, out bool river, out bool sailing);
+                    if (!reachable) continue;
+
+                    plans.Add(new RaidPlan
+                    {
+                        AttackerCamp = attacker.Id,
+                        TargetCamp = target.Id,
+                        PlannedTargetTile = target.Tile,
+                        MobilizedMilitia = ComputeOffensiveMilitia(w, attacker),
+                        EffectiveDistance = dEff,
+                        RiverCorridor = river,
+                        SailingCorridor = sailing
+                    });
+                }
             }
+            if (polities != null && polities.BackedRaids.Count > 0)
+                PolityWarfareSeam.AttachBackedRaidsAndDefenders(w, polities, plans);
             plans.Sort((a, b) =>
             {
                 int cmp = a.TargetCamp.CompareTo(b.TargetCamp);
@@ -1802,7 +1807,7 @@ namespace Anthropocene.Simulation
         }
 
         public static void ResolveRaids(WorldState w, IReadOnlyList<RaidPlan> plans, double years,
-            TurnRecord record, List<PendingCapture> pendingCaptures)
+            TurnRecord record, List<PendingCapture> pendingCaptures, PolityPlan polities = null)
         {
             if (!Enabled(w) || w.Camps == null) return;
             var ch = w.Config.Chalcolithic;
@@ -1824,7 +1829,8 @@ namespace Anthropocene.Simulation
                     var plan = ordered[i];
                     campsById.TryGetValue(plan.AttackerCamp, out var att);
                     campsById.TryGetValue(plan.TargetCamp, out var def);
-                    var report = ExecuteSingleRaid(w, att, def, plan, 0.0, dt, record, pendingCaptures);
+                    double alliedDefensePower = polities != null ? PolityWarfareSeam.AlliedDefensePowerFor(polities, plan.TargetCamp) : 0.0;
+                    var report = ExecuteSingleRaid(w, att, def, plan, alliedDefensePower, dt, record, pendingCaptures);
                     if (report.Status != "Aborted" && report.Status != "Evaded")
                     {
                         engagedCamps.Add(plan.AttackerCamp);

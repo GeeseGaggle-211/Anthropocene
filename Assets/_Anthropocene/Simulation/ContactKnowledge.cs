@@ -5,7 +5,7 @@ using System.Runtime.Serialization;
 
 namespace Anthropocene.Simulation
 {
-    public enum ContactSource { Sighting, Trade, Kin, Migration, Raid, Scout }
+    public enum ContactSource { Sighting, Trade, Kin, Migration, Raid, Scout, Diplomacy }
 
     // A snapshot of where one foreign camp was last known. It carries location
     // and, when Chalcolithic warfare is enabled, dated qualitative intelligence
@@ -27,6 +27,8 @@ namespace Anthropocene.Simulation
         [OptionalField] public int PredatorBand;      // 0=peaceful/unknown, 1=Opportunist, 2=Predator, 3=Chronic Raider
         [OptionalField] public int PatronBand;        // 0=none/unknown, 1=Fair Partner, 2=Reliable Patron (Slice C seam)
         [OptionalField] public int PolityId;          // 0=independent (Slice C seam)
+        [OptionalField] public int ObservedOverlordCamp;       // 0=independent/unknown, >0=Overlord Camp.Id (Slice C)
+        [OptionalField] public int ObservedConfederacySizeBand; // 0=none, 1=Small(2-3), 2=Medium(4-5), 3=Large(6+) (Slice C)
 #pragma warning restore SYSLIB0050
         public SettlementContact Copy() => (SettlementContact)MemberwiseClone();
     }
@@ -185,7 +187,7 @@ namespace Anthropocene.Simulation
         public readonly int Camp, Owner, Tile, Turn;
         public readonly ContactSource Source;
         public readonly bool Moved;
-        public readonly int IntelTurn, SizeBand, FortificationBand, MilitaryBand, CopperArmingBand, WealthBand, PredatorBand, PatronBand, PolityId;
+        public readonly int IntelTurn, SizeBand, FortificationBand, MilitaryBand, CopperArmingBand, WealthBand, PredatorBand, PatronBand, PolityId, ObservedOverlordCamp, ObservedConfederacySizeBand;
         public readonly bool RiverCorridor, SailingCorridor;
         internal SettlementContactObservation(SettlementContact c, bool riverCorridor = false, bool sailingCorridor = false)
         {
@@ -199,6 +201,8 @@ namespace Anthropocene.Simulation
             PredatorBand = c.PredatorBand;
             PatronBand = c.PatronBand;
             PolityId = c.PolityId;
+            ObservedOverlordCamp = c.ObservedOverlordCamp;
+            ObservedConfederacySizeBand = c.ObservedConfederacySizeBand;
             RiverCorridor = !c.Moved && riverCorridor;
             SailingCorridor = !c.Moved && sailingCorridor;
         }
@@ -249,6 +253,7 @@ namespace Anthropocene.Simulation
             foreach (var c in w.Camps) { if (!campsByTile.TryGetValue(c.Tile, out var list)) campsByTile[c.Tile] = list = new List<Camp>(); list.Add(c); }
             bool chalcolithic = CopperEconomy.Enabled(w);
             bool warfare = WarfareEconomy.Enabled(w);
+            bool polities = PolityEconomy.Enabled(w);
             TradeCorridorIndex corridors = null;
             Dictionary<int, List<Camp>> activeCampsBySociety = null;
             int riverContactRange = 0, sailingContactRange = 0;
@@ -270,6 +275,10 @@ namespace Anthropocene.Simulation
             Dictionary<int, List<int>> scoutSources = null;
             Dictionary<int, Camp> campsById = null;
             Dictionary<int, int> domesticAnimalsByCamp = null;
+            Dictionary<int, List<int>> diplomaticPartnersBySociety = null;
+            Dictionary<int, int> polityTagByCamp = null;
+            Dictionary<int, int> overlordByCamp = null;
+            Dictionary<int, int> confSizeBandByCamp = null;
             if (warfare)
             {
                 HashSet<int> prospectHunters = null;
@@ -311,6 +320,102 @@ namespace Anthropocene.Simulation
                             domesticAnimalsByCamp[h.DomesticCamp] = prior + h.Animals;
                         }
                     }
+                }
+                if (polities)
+                {
+                    Dictionary<int, HashSet<int>> diplomaticPartnerSets = null;
+                    void AddDiplomaticPartner(int observerSocietyId, int partnerCampId)
+                    {
+                        if (diplomaticPartnerSets == null)
+                        {
+                            diplomaticPartnerSets = new Dictionary<int, HashSet<int>>();
+                            diplomaticPartnersBySociety = new Dictionary<int, List<int>>();
+                        }
+                        if (!diplomaticPartnerSets.TryGetValue(observerSocietyId, out var set))
+                        {
+                            diplomaticPartnerSets[observerSocietyId] = set = new HashSet<int>();
+                            diplomaticPartnersBySociety[observerSocietyId] = new List<int>(4);
+                        }
+                        if (set.Add(partnerCampId))
+                            diplomaticPartnersBySociety[observerSocietyId].Add(partnerCampId);
+                    }
+                    void AddMutualDiplomacy(int campAId, int campBId, bool skipIfBRelocated = false)
+                    {
+                        if (campAId == campBId) return;
+                        if (!campsById.TryGetValue(campAId, out var campA) || campA.Population <= 0) return;
+                        if (!campsById.TryGetValue(campBId, out var campB) || campB.Population <= 0) return;
+                        if (campA.SocietyId == campB.SocietyId) return;
+                        if (!(skipIfBRelocated && campB.Moves > 0 && campB.StationaryTurns == 0))
+                            AddDiplomaticPartner(campA.SocietyId, campB.Id);
+                        AddDiplomaticPartner(campB.SocietyId, campA.Id);
+                    }
+                    if (w.Polities != null)
+                    {
+                        // Build O(C) polity lookup maps once for O(1) UpsertPolityIntelIndexed per refreshed contact.
+                        // Reverse precedence (Pacts first, Confederacies second) matches PolityEconomy.PolityTagOf identically.
+                        int pactCount = w.Polities.Pacts?.Count ?? 0;
+                        int confCount = w.Polities.Confederacies?.Count ?? 0;
+                        if (pactCount > 0 || confCount > 0)
+                        {
+                            polityTagByCamp = new Dictionary<int, int>(pactCount * 2 + confCount * 4);
+                            overlordByCamp = new Dictionary<int, int>(pactCount);
+                            confSizeBandByCamp = new Dictionary<int, int>(confCount * 4);
+                        }
+                        if (w.Polities.Pacts != null)
+                        {
+                            for (int i = 0; i < w.Polities.Pacts.Count; i++)
+                            {
+                                var p = w.Polities.Pacts[i];
+                                if (p == null) continue;
+                                int ov = p.OverlordCamp > 0 ? p.OverlordCamp : 0;
+                                overlordByCamp[p.SubordinateCamp] = ov;
+                                polityTagByCamp[p.SubordinateCamp] = p.OverlordCamp;
+                                if (!polityTagByCamp.ContainsKey(p.OverlordCamp))
+                                    polityTagByCamp[p.OverlordCamp] = p.OverlordCamp;
+                                AddMutualDiplomacy(p.OverlordCamp, p.SubordinateCamp);
+                            }
+                        }
+                        if (w.Polities.Confederacies != null)
+                        {
+                            for (int i = 0; i < w.Polities.Confederacies.Count; i++)
+                            {
+                                var league = w.Polities.Confederacies[i];
+                                if (league?.Members == null) continue;
+                                int sizeBand = PolityEconomy.ComputeConfederacySizeBand(league.Members.Count);
+                                for (int a = 0; a < league.Members.Count; a++)
+                                {
+                                    int memberId = league.Members[a];
+                                    confSizeBandByCamp[memberId] = sizeBand;
+                                    polityTagByCamp[memberId] = league.Id;
+                                    for (int b = a + 1; b < league.Members.Count; b++)
+                                        AddMutualDiplomacy(memberId, league.Members[b]);
+                                }
+                            }
+                        }
+                        if (w.Polities.Offers != null)
+                        {
+                            for (int i = 0; i < w.Polities.Offers.Count; i++)
+                            {
+                                var offer = w.Polities.Offers[i];
+                                if (offer != null) AddMutualDiplomacy(offer.FromCamp, offer.ToCamp);
+                            }
+                        }
+                    }
+                    if (lockedOrders != null)
+                    {
+                        for (int i = 0; i < lockedOrders.Count; i++)
+                        {
+                            var ord = lockedOrders[i];
+                            if (ord == null) continue;
+                            if (ord.Kind == OrderKind.ProposeConfederacy || ord.Kind == OrderKind.ProposePatronage || ord.Kind == OrderKind.RenegotiateOrSecede)
+                                AddMutualDiplomacy(ord.Entity, ord.Target);
+                            else if (ord.Kind == OrderKind.DemandTribute)
+                                AddMutualDiplomacy(ord.Entity, ord.Target, skipIfBRelocated: true);
+                        }
+                    }
+                    if (diplomaticPartnersBySociety != null)
+                        foreach (var pair in diplomaticPartnersBySociety)
+                            pair.Value.Sort();
                 }
             }
             var updates = execution.Map(societies, s =>
@@ -396,6 +501,30 @@ namespace Anthropocene.Simulation
                             includeMilitary: s.DirectVision,
                             includeFortificationAndCopper: s.DirectVision,
                             domesticAnimals: animals);
+                        if (polities) UpsertPolityIntelIndexed(contact, targetCamp, polityTagByCamp, overlordByCamp, confSizeBandByCamp);
+                    }
+                }
+                if (polities && diplomaticPartnersBySociety != null && diplomaticPartnersBySociety.TryGetValue(u.Society.Id, out var partners))
+                {
+                    for (int i = 0; i < partners.Count; i++)
+                    {
+                        int partnerId = partners[i];
+                        if (!campsById.TryGetValue(partnerId, out var partnerCamp) || partnerCamp.Population <= 0 || partnerCamp.SocietyId == u.Society.Id)
+                            continue;
+                        var existing = memory.Find(partnerId);
+                        if (existing != null && existing.Turn == turn
+                            && (existing.Source == ContactSource.Sighting || existing.Source == ContactSource.Scout || existing.Source == ContactSource.Raid))
+                        {
+                            UpsertPolityIntelIndexed(existing, partnerCamp, polityTagByCamp, overlordByCamp, confSizeBandByCamp);
+                            continue;
+                        }
+                        var contact = memory.UpsertAndGet(partnerCamp.Id, partnerCamp.Player, partnerCamp.Tile, turn, ContactSource.Diplomacy);
+                        domesticAnimalsByCamp.TryGetValue(partnerCamp.Id, out int animals);
+                        WarfareEconomy.PopulateIntel(w, contact, partnerCamp, turn,
+                            includeMilitary: false,
+                            includeFortificationAndCopper: true,
+                            domesticAnimals: animals);
+                        UpsertPolityIntelIndexed(contact, partnerCamp, polityTagByCamp, overlordByCamp, confSizeBandByCamp);
                     }
                 }
                 // A recorded tile now in view without its camp means the camp moved away.
@@ -406,6 +535,31 @@ namespace Anthropocene.Simulation
             }
         }
 
+        private static void UpsertPolityIntelIndexed(SettlementContact contact, Camp target,
+            Dictionary<int, int> polityTagByCamp, Dictionary<int, int> overlordByCamp, Dictionary<int, int> confSizeBandByCamp)
+        {
+            if (contact == null || target == null || target.Population <= 0) return;
+            contact.PolityId = polityTagByCamp != null && polityTagByCamp.TryGetValue(target.Id, out int tag) ? tag : 0;
+            contact.ObservedOverlordCamp = overlordByCamp != null && overlordByCamp.TryGetValue(target.Id, out int ov) ? ov : 0;
+            contact.ObservedConfederacySizeBand = confSizeBandByCamp != null && confSizeBandByCamp.TryGetValue(target.Id, out int cb) ? cb : 0;
+            contact.PatronBand = WarfareEconomy.ComputePatronBand(target);
+        }
+
+        // Slice C dated polity intelligence refresh (Docs/ChalcolithicSliceCContract.md §6.2).
+        // Invoked strictly on real contact events (Sighting, Trade, Kin, Migration, Raid, Scout, Diplomacy);
+        // unrefreshed contacts stay frozen and uncontacted camps are never peeked at.
+        public static void UpsertPolityIntel(WorldState w, SettlementContact contact, Camp target)
+        {
+            if (w == null || contact == null || target == null || target.Population <= 0 || !PolityEconomy.Enabled(w))
+                return;
+            contact.PolityId = PolityEconomy.PolityTagOf(w, target.Id);
+            int overlord = PolityEconomy.OverlordOf(w, target.Id);
+            contact.ObservedOverlordCamp = overlord > 0 ? overlord : 0;
+            var league = PolityEconomy.ConfederacyOf(w, target.Id);
+            contact.ObservedConfederacySizeBand = league != null ? PolityEconomy.ComputeConfederacySizeBand(league.Members.Count) : 0;
+            contact.PatronBand = WarfareEconomy.ComputePatronBand(target);
+        }
+
         // Trade hook (called by later trade work): society learns the partner camp's
         // current location. Call once per direction. Societies before their first breakthrough remember nothing.
         public static void RecordTrade(WorldState w, Society society, Camp partner)
@@ -413,7 +567,10 @@ namespace Anthropocene.Simulation
             if (w == null || society == null || partner == null || !Remembers(society) || partner.SocietyId == society.Id) return;
             var contact = MemoryOf(w, society).UpsertAndGet(partner.Id, partner.Player, partner.Tile, w.Turn, ContactSource.Trade);
             if (WarfareEconomy.Enabled(w) && partner.Population > 0)
+            {
                 WarfareEconomy.PopulateIntel(w, contact, partner, w.Turn, includeMilitary: false, includeFortificationAndCopper: true);
+                if (PolityEconomy.Enabled(w)) UpsertPolityIntel(w, contact, partner);
+            }
         }
 
         // Migration hook (WP10b): people moved between two known settlements, so each Society learns the other camp's
@@ -421,7 +578,9 @@ namespace Anthropocene.Simulation
         public static void RecordMigration(WorldState w, Society society, Camp other)
         {
             if (!Remembers(society) || other.SocietyId == society.Id) return;
-            MemoryOf(w, society).Upsert(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Migration);
+            var contact = MemoryOf(w, society).UpsertAndGet(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Migration);
+            if (PolityEconomy.Enabled(w) && other.Population > 0)
+                UpsertPolityIntel(w, contact, other);
         }
 
         // Kin hook (called by later fission work). The daughter receives a plain copy of
@@ -432,6 +591,7 @@ namespace Anthropocene.Simulation
         public static void RecordKin(WorldState w, Society parent, Society daughter, Camp parentCamp, Camp daughterCamp)
         {
             bool warfare = WarfareEconomy.Enabled(w);
+            bool polities = PolityEconomy.Enabled(w);
             if (Remembers(parent))
             {
                 var parentMemory = MemoryOf(w, parent);
@@ -443,13 +603,19 @@ namespace Anthropocene.Simulation
                 }
                 var daughterContact = parentMemory.UpsertAndGet(daughterCamp.Id, daughterCamp.Player, daughterCamp.Tile, w.Turn, ContactSource.Kin);
                 if (warfare && daughterCamp.Population > 0)
+                {
                     WarfareEconomy.PopulateIntel(w, daughterContact, daughterCamp, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
+                    if (polities) UpsertPolityIntel(w, daughterContact, daughterCamp);
+                }
             }
             if (Remembers(daughter))
             {
                 var parentContact = MemoryOf(w, daughter).UpsertAndGet(parentCamp.Id, parentCamp.Player, parentCamp.Tile, w.Turn, ContactSource.Kin);
                 if (warfare && parentCamp.Population > 0)
+                {
                     WarfareEconomy.PopulateIntel(w, parentContact, parentCamp, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
+                    if (polities) UpsertPolityIntel(w, parentContact, parentCamp);
+                }
             }
         }
 
@@ -461,7 +627,24 @@ namespace Anthropocene.Simulation
             if (!Remembers(observer) || other.SocietyId == observer.Id) return;
             var contact = MemoryOf(w, observer).UpsertAndGet(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Raid);
             if (other.Population > 0)
+            {
                 WarfareEconomy.PopulateIntel(w, contact, other, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
+                if (PolityEconomy.Enabled(w)) UpsertPolityIntel(w, contact, other);
+            }
+        }
+
+        // Diplomacy hook (Slice C): bilateral diplomatic contact refreshes dated qualitative intelligence
+        // and public polity affiliation bands (never leaks exact foreign stocks, troops, or continuous loyalty).
+        public static void RecordDiplomacy(WorldState w, Society observer, Camp other)
+        {
+            if (w == null || observer == null || other == null || !PolityEconomy.Enabled(w)) return;
+            if (!Remembers(observer) || other.SocietyId == observer.Id) return;
+            var contact = MemoryOf(w, observer).UpsertAndGet(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Diplomacy);
+            if (other.Population > 0)
+            {
+                WarfareEconomy.PopulateIntel(w, contact, other, w.Turn, includeMilitary: false, includeFortificationAndCopper: true);
+                UpsertPolityIntel(w, contact, other);
+            }
         }
 
         // Read side for observations: remembered static geography outside current
@@ -486,6 +669,11 @@ namespace Anthropocene.Simulation
             bool sailingEnabled = FishingEconomy.SailingEnabled(w, observer);
             int riverMax = ch.BaseRaidRange + ch.RiverRaidRangeBonus;
             int sailingMax = ch.BaseRaidRange + ch.SailingRaidRangeBonus;
+            if (PolityEconomy.Enabled(w))
+            {
+                riverMax = Math.Max(riverMax, Math.Max(PolityEconomy.WealthTributeRange(w.Config, true, false), PolityEconomy.ConfederacyRange(w.Config, true, false)));
+                sailingMax = Math.Max(sailingMax, Math.Max(PolityEconomy.WealthTributeRange(w.Config, false, true), PolityEconomy.ConfederacyRange(w.Config, false, true)));
+            }
             var result = new SettlementContactObservation[s.Memory.Contacts.Count];
             for (int i = 0; i < s.Memory.Contacts.Count; i++)
             {

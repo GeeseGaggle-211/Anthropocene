@@ -303,6 +303,7 @@ internal static class Program
         if (args.Contains("--civic-cooperation-only")) { CivicCooperationChecks.Run(); return 0; }
         if (args.Contains("--chalcolithic-a-only")) { ChalcolithicSliceAChecks.Run(); return 0; }
         if (args.Contains("--chalcolithic-b-only")) { ChalcolithicSliceBChecks.Run(); return 0; }
+        if (args.Contains("--chalcolithic-c-only")) { ChalcolithicSliceCChecks.Run(); return 0; }
         var kernelScaling = args.FirstOrDefault(a => a.StartsWith("--kernel-scaling=", StringComparison.Ordinal));
         if (kernelScaling != null)
         {
@@ -503,6 +504,7 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "SettlingChecks", Cost = 2, Run = () => SettlingChecks.Run() },
                 new ParallelChecks.Entry { Name = "ChalcolithicSliceAChecks", Cost = 2, Run = () => ChalcolithicSliceAChecks.Run() },
                 new ParallelChecks.Entry { Name = "ChalcolithicSliceBChecks", Cost = 2, Run = () => ChalcolithicSliceBChecks.Run() },
+                new ParallelChecks.Entry { Name = "ChalcolithicSliceCChecks", Cost = 3, Run = () => ChalcolithicSliceCChecks.Run() },
             };
             bool filtered = ParallelChecks.Filter(args, ref fixedChecks);
             ParallelChecks.Run(fixedChecks, jobs, args.Contains("--check-timings"));

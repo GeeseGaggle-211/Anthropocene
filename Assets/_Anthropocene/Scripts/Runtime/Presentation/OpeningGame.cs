@@ -29,7 +29,8 @@ namespace Anthropocene.Presentation
         private readonly Dictionary<PolicyOrderKey, Order> plannedPolicies = new Dictionary<PolicyOrderKey, Order>();
         private static bool IsPolicyOrder(OrderKind kind)
             => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus
-            || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture;
+            || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture
+            || kind == OrderKind.TributePosture;
         private IEnumerable<Order> AllPlannedOrders()
             => planned.Values.Concat(plannedPolicies.Values).OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind);
         private void ClearPlanned()
@@ -160,6 +161,13 @@ namespace Anthropocene.Presentation
                 config.Chalcolithic ??= new ChalcolithicSettings();
                 config.Chalcolithic.Enabled = true;
                 config.Chalcolithic.WarfareEnabled = true;
+            }
+            if (Array.IndexOf(args, "--polities") >= 0 || Array.IndexOf(args, "--anthropocene-polities") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
+                config.Chalcolithic.PolitiesEnabled = true;
             }
             if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
             {
@@ -782,6 +790,17 @@ namespace Anthropocene.Presentation
             if (order.Kind == OrderKind.MartialFocus) return "Martial focus: " + (MartialFocus)order.Target;
             if (order.Kind == OrderKind.SecurityPosture) return "Security posture: " + (SecurityPosture)order.Target;
             if (order.Kind == OrderKind.LaunchRaid) return "Launch raid on camp " + order.Target;
+            if (order.Kind == OrderKind.TributePosture) return "Tribute posture: " + (TributeResponsePosture)order.Target + (order.Population == 1 ? " (mutual consent)" : "");
+            if (order.Kind == OrderKind.ProposeConfederacy) return "Propose Confederacy with camp " + order.Target + (order.Population == 1 ? " (crisis aid)" : "");
+            if (order.Kind == OrderKind.ProposePatronage) return order.Population == 2
+                ? "Request patronage from camp " + order.Target
+                : "Offer patronage to camp " + order.Target + (order.Population == 1 ? " (+copper)" : "");
+            if (order.Kind == OrderKind.DemandTribute) return "Demand " + (TributeForm)(order.Population / 3) + " tribute (tier " + (order.Population % 3) + ") from camp " + order.Target;
+            if (order.Kind == OrderKind.RenegotiateOrSecede) return order.Population == 0
+                ? "Secede / leave / release polity with camp " + order.Target
+                : order.Population == 1
+                    ? "Renegotiate / ease pact with camp " + order.Target
+                    : "Enforce tribute on subordinate camp " + order.Target;
             return "Hold position";
         }
         private static string TechName(Technology tech) => tech == Technology.AnimalHusbandry ? "Animal Husbandry" : tech == Technology.Cultivation ? "Agriculture / Cultivation" : "Watercraft";
