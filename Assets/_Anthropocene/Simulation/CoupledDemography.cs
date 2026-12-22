@@ -4,20 +4,23 @@ using System.Linq;
 
 namespace Anthropocene.Simulation
 {
-    // A biological cohort retains its own physical hunger history. Cohorts in one service pool share the same
-    // food, clothing and housing envelope, while every pool in a coupled call contributes to the same evolving
-    // crowding/disease density. This prevents dispatch from becoming a reversible density-avoidance mechanism.
+    // A biological cohort retains its own physical hunger history and optional cohort-local additional mortality
+    // (such as home-camp violent raid mortality isolated from detached or linked scouting expeditions). Cohorts in
+    // one service pool share the same food, clothing and housing envelope, while every pool in a coupled call
+    // contributes to the same evolving crowding/disease density. This prevents dispatch from becoming a reversible
+    // density-avoidance mechanism.
     public sealed class DemographicCohortInput
     {
-        public double Population, DeficitYears;
+        public double Population, DeficitYears, AdditionalMortality;
         public bool IncludeLegacyStarvation = true;
 
         public DemographicCohortInput(double population, double deficitYears = 0,
-            bool includeLegacyStarvation = true)
+            bool includeLegacyStarvation = true, double additionalMortality = 0)
         {
             Population = population;
             DeficitYears = deficitYears;
             IncludeLegacyStarvation = includeLegacyStarvation;
+            AdditionalMortality = additionalMortality;
         }
     }
 
@@ -61,7 +64,7 @@ namespace Anthropocene.Simulation
         {
             public int Pools, Members;
             public int[] PoolOf, WithinPool;
-            public double[] Population, DeficitYears, PoolPopulation;
+            public double[] Population, DeficitYears, AdditionalMortality, PoolPopulation;
             public bool[] IncludeStarvation;
         }
 
@@ -101,13 +104,31 @@ namespace Anthropocene.Simulation
                 double totalPopulation = layout.PoolPopulation.Sum();
                 for (int p = 0; p < count; p++)
                 {
-                    double population = layout.PoolPopulation[p], deficit = 0; bool include = false;
+                    double population = layout.PoolPopulation[p], deficit = 0, cohortAdditional = 0, maxAdditional = 0;
+                    double firstAdditional = 0;
+                    bool include = false, uniformAdditional = true, hasPositiveMember = false;
                     for (int i = 0; i < layout.Members; i++)
-                        if (layout.PoolOf[i] == p) { deficit += layout.DeficitYears[i] * layout.Population[i]; include |= layout.IncludeStarvation[i]; }
+                        if (layout.PoolOf[i] == p)
+                        {
+                            double memberPop = layout.Population[i];
+                            deficit += layout.DeficitYears[i] * memberPop;
+                            include |= layout.IncludeStarvation[i];
+                            if (memberPop > 0)
+                            {
+                                double memberAdditional = layout.AdditionalMortality[i];
+                                if (!hasPositiveMember) { firstAdditional = memberAdditional; hasPositiveMember = true; }
+                                else if (memberAdditional != firstAdditional) uniformAdditional = false;
+                                if (memberAdditional > maxAdditional) maxAdditional = memberAdditional;
+                                if (memberAdditional > 0) cohortAdditional += memberAdditional * (memberPop / population);
+                            }
+                        }
                     deficit = population > 0 ? deficit / population : 0;
+                    if (cohortAdditional > maxAdditional) cohortAdditional = maxAdditional;
+                    double poolCohortAdditional = !hasPositiveMember ? 0 : (uniformAdditional ? firstAdditional : cohortAdditional);
+                    double poolAdditional = CombineAdditionalMortality(additionalMortality, poolCohortAdditional);
                     if (population > 0) SurplusBudget(config, population, years, pools[p].FoodBudget, pools[p].ClothingBudget,
                         pools[p].HousingCapacity, deficit, include, Math.Max(0, totalPopulation - population), out poolFertility[p],
-                        false, crowdingMitigation, diseaseMitigation, fertilityFactor, additionalMortality);
+                        false, crowdingMitigation, diseaseMitigation, fertilityFactor, poolAdditional);
                     else poolFertility[p] = 1;
                 }
             }
@@ -377,9 +398,10 @@ namespace Anthropocene.Simulation
                 double n = Math.Exp(state[offset + CoupledX]);
                 double h = poolPopulation[p] > 0
                     ? Math.Min(1, pools[p].HousingCapacity / poolPopulation[p]) : 1;
+                double totalAdditional = CombineAdditionalMortality(additionalMortality, layout.AdditionalMortality[i]);
                 DemographicRates rates = RatesAtDensityCoverage(config, density, nutrition[p], clothing[p], h,
                     starvationActive[i], crowdingMitigation, diseaseMitigation,
-                    fertilityFactor * (fertility != null ? fertility[p] : 1), additionalMortality);
+                    fertilityFactor * (fertility != null ? fertility[p] : 1), totalAdditional);
                 derivative[offset + CoupledX] = rates.Net;
                 derivative[offset + CoupledY] = n;
                 derivative[offset + CoupledBirths] = rates.Birth * n;
@@ -392,6 +414,9 @@ namespace Anthropocene.Simulation
                 rateEvaluations++;
             }
         }
+
+        private static double CombineAdditionalMortality(double sharedAdditional, double cohortAdditional)
+            => cohortAdditional == 0 ? sharedAdditional : sharedAdditional + cohortAdditional;
 
         private static CoupledLayout ValidateCoupledCall(SimulationConfig config,
             IReadOnlyList<DemographicServicePoolInput> pools, double years,
@@ -419,7 +444,8 @@ namespace Anthropocene.Simulation
             {
                 Pools = pools.Count, Members = members, PoolOf = new int[members], WithinPool = new int[members],
                 Population = new double[members], DeficitYears = new double[members],
-                IncludeStarvation = new bool[members], PoolPopulation = new double[pools.Count]
+                AdditionalMortality = new double[members], IncludeStarvation = new bool[members],
+                PoolPopulation = new double[pools.Count]
             };
             int index = 0;
             for (int p = 0; p < pools.Count; p++)
@@ -430,8 +456,13 @@ namespace Anthropocene.Simulation
                     if (!Finite(cohort.Population) || !Finite(cohort.DeficitYears)
                         || cohort.Population < 0 || cohort.DeficitYears < 0)
                         throw new ArgumentException("Coupled cohort population and hunger history must be finite and nonnegative.");
+                    if (!Finite(cohort.AdditionalMortality) || cohort.AdditionalMortality < 0)
+                        throw new ArgumentException("Coupled cohort additional mortality must be finite and nonnegative.");
+                    if (!Finite(CombineAdditionalMortality(additionalMortality, cohort.AdditionalMortality)))
+                        throw new ArgumentException("Combined coupled additional mortality must be finite and nonnegative.");
                     layout.PoolOf[index] = p; layout.WithinPool[index] = c;
                     layout.Population[index] = cohort.Population; layout.DeficitYears[index] = cohort.DeficitYears;
+                    layout.AdditionalMortality[index] = cohort.AdditionalMortality;
                     layout.IncludeStarvation[index] = cohort.IncludeLegacyStarvation;
                     layout.PoolPopulation[p] += cohort.Population;
                 }
@@ -453,8 +484,11 @@ namespace Anthropocene.Simulation
             }
             double deficit = layout.DeficitYears[firstMember];
             bool include = layout.IncludeStarvation[firstMember];
+            double cohortAdditional = layout.AdditionalMortality[firstMember];
             for (int i = 0; i < layout.Members; i++)
-                if (layout.Population[i] > 0 && (layout.DeficitYears[i] != deficit || layout.IncludeStarvation[i] != include))
+                if (layout.Population[i] > 0 && (layout.DeficitYears[i] != deficit
+                    || layout.IncludeStarvation[i] != include
+                    || layout.AdditionalMortality[i] != cohortAdditional))
                     return false;
             int firstPool = Array.FindIndex(layout.PoolPopulation, n => n > 0);
             double firstPopulation = layout.PoolPopulation[firstPool];
@@ -479,8 +513,9 @@ namespace Anthropocene.Simulation
             double totalFood = pools.Sum(p => p.FoodBudget);
             double totalClothing = pools.Sum(p => p.ClothingBudget);
             double totalHousing = pools.Sum(p => p.HousingCapacity);
+            double totalAdditional = CombineAdditionalMortality(additionalMortality, cohortAdditional);
             DemographicResult scalar = AdvanceBudget(config, totalPopulation, years, totalFood, totalClothing,
-                totalHousing, deficit, include, 0, crowdingMitigation, diseaseMitigation, fertilityFactor, additionalMortality);
+                totalHousing, deficit, include, 0, crowdingMitigation, diseaseMitigation, fertilityFactor, totalAdditional);
             result = EmptyCoupledResult(pools, layout);
             for (int p = 0; p < pools.Count; p++)
             {

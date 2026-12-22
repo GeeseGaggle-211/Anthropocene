@@ -835,6 +835,8 @@ namespace Anthropocene.Simulation
                 * (n.RudimentaryWeightClothing * clothing + n.RudimentaryWeightHousing * housing);
             if (CivicGovernance.Enabled(w.Config))
                 q = Numbers.Clamp(q * CivicGovernance.QoLEqualityMultiplier(w, c), 0, 1);
+            if (WarfareEconomy.Enabled(w))
+                q = Numbers.Clamp(q * WarfareEconomy.AusterityQoLMultiplier(w, c), 0, 1);
             return population * q;
         }
         public static double MarginalWelfare(WorldState w, Camp c)
@@ -1008,9 +1010,12 @@ namespace Anthropocene.Simulation
         internal double KilnConstruction;
         internal double WeirConstruction;
         internal double SmelterConstruction;
+        internal double FortificationConstruction;
+        internal double FortificationMaintenance;
+        internal bool FortificationUpgradeToTier2;
         internal double ExportCopperOreTarget;
         internal int WeirTile = -1;
-        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0 || SmelterConstruction > 0;
+        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0 || SmelterConstruction > 0 || FortificationConstruction > 0 || FortificationMaintenance > 0;
         internal ProductionOrder CopyForPreparation()
         {
             var copy = ceilings == null
@@ -1020,6 +1025,9 @@ namespace Anthropocene.Simulation
             copy.KilnConstruction = KilnConstruction;
             copy.WeirConstruction = WeirConstruction; copy.WeirTile = WeirTile;
             copy.SmelterConstruction = SmelterConstruction;
+            copy.FortificationConstruction = FortificationConstruction;
+            copy.FortificationMaintenance = FortificationMaintenance;
+            copy.FortificationUpgradeToTier2 = FortificationUpgradeToTier2;
             copy.ExportCopperOreTarget = ExportCopperOreTarget;
             if (Irrigation != null) copy.Irrigation = new IrrigationOrder {
                 Project = Irrigation.Project, Construction = Irrigation.Construction, Upkeep = Irrigation.Upkeep };

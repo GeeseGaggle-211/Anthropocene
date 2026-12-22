@@ -38,6 +38,8 @@ namespace Anthropocene.Simulation
         internal readonly Dictionary<int, ExpeditionPlan> ExpeditionPlans = new Dictionary<int, ExpeditionPlan>();
         internal readonly List<ExpeditionReport> ExpeditionPreflightReports = new List<ExpeditionReport>();
         internal readonly HashSet<int> SanitizeStaleExpeditionPolicies = new HashSet<int>();
+        // Transient Chalcolithic Slice B raid plans frozen at preparation (before Move).
+        internal List<RaidPlan> Raids = new List<RaidPlan>();
 
         internal PreparedTurn(WorldState world)
         {
@@ -161,12 +163,15 @@ namespace Anthropocene.Simulation
         public readonly FissionPolicy Fission;
         public readonly ImmigrationPolicy Immigration;
         public readonly CivicFocus CivicFocus;
-        public CampPolicies(FissionPolicy fission, ImmigrationPolicy immigration, CivicFocus civicFocus)
-        { Fission = fission; Immigration = immigration; CivicFocus = civicFocus; }
-        public static CampPolicies From(Camp c) => new CampPolicies(c.FissionPolicy, c.ImmigrationPolicy, c.CivicFocus);
-        public bool Equals(CampPolicies other) => Fission == other.Fission && Immigration == other.Immigration && CivicFocus == other.CivicFocus;
+        public readonly MartialFocus MartialFocus;
+        public readonly SecurityPosture SecurityPosture;
+        public CampPolicies(FissionPolicy fission, ImmigrationPolicy immigration, CivicFocus civicFocus,
+            MartialFocus martialFocus = MartialFocus.Auto, SecurityPosture securityPosture = SecurityPosture.Normal)
+        { Fission = fission; Immigration = immigration; CivicFocus = civicFocus; MartialFocus = martialFocus; SecurityPosture = securityPosture; }
+        public static CampPolicies From(Camp c) => new CampPolicies(c.FissionPolicy, c.ImmigrationPolicy, c.CivicFocus, c.MartialFocus, c.SecurityPosture);
+        public bool Equals(CampPolicies other) => Fission == other.Fission && Immigration == other.Immigration && CivicFocus == other.CivicFocus && MartialFocus == other.MartialFocus && SecurityPosture == other.SecurityPosture;
         public override bool Equals(object obj) => obj is CampPolicies other && Equals(other);
-        public override int GetHashCode() => ((int)Fission * 16) ^ ((int)Immigration * 4) ^ (int)CivicFocus;
+        public override int GetHashCode() => ((int)Fission * 256) ^ ((int)Immigration * 64) ^ ((int)CivicFocus * 16) ^ ((int)MartialFocus * 4) ^ (int)SecurityPosture;
         public static bool operator ==(CampPolicies a, CampPolicies b) => a.Equals(b);
         public static bool operator !=(CampPolicies a, CampPolicies b) => !a.Equals(b);
     }
@@ -178,6 +183,8 @@ namespace Anthropocene.Simulation
         public FissionPolicy FissionPolicy;
         public ImmigrationPolicy ImmigrationPolicy;
         public CivicFocus CivicFocus;
+        public MartialFocus MartialFocus;
+        public SecurityPosture SecurityPosture;
         public Order Order;
         public ProductionOrder Production;
         public FishingAccessPlan FishingAccess;
@@ -219,22 +226,28 @@ namespace Anthropocene.Simulation
     public static class TurnPlanner
     {
         internal static bool IsPolicyOrder(OrderKind kind)
-            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus;
+            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus
+               || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture;
 
         private static Dictionary<int, CampPolicies> EffectivePolicies(WorldState world, IEnumerable<Order> orders)
         {
             var result = new Dictionary<int, CampPolicies>(world.Camps.Count);
             foreach (var camp in world.Camps) result[camp.Id] = CampPolicies.From(camp);
             bool civicEnabled = CivicGovernance.Enabled(world.Config);
+            bool warfareEnabled = WarfareEconomy.Enabled(world.Config);
             foreach (var order in orders.Where(o => o != null && IsPolicyOrder(o.Kind)).OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind))
             {
                 if (!result.TryGetValue(order.Entity, out var current)) continue;
                 if (order.Kind == OrderKind.FissionPolicy && order.Target >= 0 && order.Target <= (int)FissionPolicy.Encourage)
-                    result[order.Entity] = new CampPolicies((FissionPolicy)order.Target, current.Immigration, current.CivicFocus);
+                    result[order.Entity] = new CampPolicies((FissionPolicy)order.Target, current.Immigration, current.CivicFocus, current.MartialFocus, current.SecurityPosture);
                 else if (civicEnabled && order.Kind == OrderKind.ImmigrationPolicy && order.Target >= 0 && order.Target <= (int)ImmigrationPolicy.Restricted)
-                    result[order.Entity] = new CampPolicies(current.Fission, (ImmigrationPolicy)order.Target, current.CivicFocus);
+                    result[order.Entity] = new CampPolicies(current.Fission, (ImmigrationPolicy)order.Target, current.CivicFocus, current.MartialFocus, current.SecurityPosture);
                 else if (civicEnabled && order.Kind == OrderKind.CivicFocus && order.Target >= 0 && order.Target <= (int)CivicFocus.Centralized)
-                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, (CivicFocus)order.Target);
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, (CivicFocus)order.Target, current.MartialFocus, current.SecurityPosture);
+                else if (warfareEnabled && order.Kind == OrderKind.MartialFocus && order.Target >= 0 && order.Target <= (int)MartialFocus.Martial)
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, (MartialFocus)order.Target, current.SecurityPosture);
+                else if (warfareEnabled && order.Kind == OrderKind.SecurityPosture && order.Target >= 0 && order.Target <= (int)SecurityPosture.MartialAusterity)
+                    result[order.Entity] = new CampPolicies(current.Fission, current.Immigration, current.CivicFocus, current.MartialFocus, (SecurityPosture)order.Target);
             }
             return result;
         }
@@ -281,6 +294,8 @@ namespace Anthropocene.Simulation
                 }
             }
             validateScope.Dispose();
+            if (WarfareEconomy.Enabled(world))
+                prepared.Raids = WarfareEconomy.PlanRaids(world, prepared.Orders);
             prepared.Placement = CampPlacement.Resolve(world, prepared.Orders);
             foreach (var camp in world.Camps.Where(c => c.IsVillage))
                 if (prepared.Placement.Destinations[camp.Id] != camp.Tile)
@@ -322,7 +337,9 @@ namespace Anthropocene.Simulation
                     cached.Departing == departing &&
                     cached.FissionPolicy == policies.Fission &&
                     cached.ImmigrationPolicy == policies.Immigration &&
-                    cached.CivicFocus == policies.CivicFocus)
+                    cached.CivicFocus == policies.CivicFocus &&
+                    cached.MartialFocus == policies.MartialFocus &&
+                    cached.SecurityPosture == policies.SecurityPosture)
                 {
                     Interlocked.Increment(ref diagnostics.DraftIntentsReused);
                     // Reconciliation belongs to this prepared turn, never to
@@ -467,7 +484,10 @@ namespace Anthropocene.Simulation
                 Agriculture = CultivationEconomy.Enabled(camp), Husbandry = CultivationEconomy.HusbandryEnabled(camp),
                 FishingEnabled = FishingEconomy.FeatureEnabled(world, camp),
                 StewardEnabled = CivicGovernance.StewardAvailable(world, camp),
-                Population = planningCamp.Population, Technologies = camp.People.NeolithicTechnologies.ToArray(),
+                WarfareEnabled = WarfareEconomy.Enabled(world),
+                Population = planningCamp.Population,
+                Captives = Math.Min(planningCamp.Population, Math.Max(0, planningCamp.Captives)),
+                Technologies = camp.People.NeolithicTechnologies.ToArray(),
                 FocusTiles = CultivationEconomy.Footprint(world, planningCamp).ToArray()
             };
             intent.Expedition = ExpeditionEconomy.SanitizePolicy(intent.Expedition, constraints.ExpeditionEnabled, constraints.MaxExpeditionCrewPercent, constraints.ExpeditionSites);
@@ -517,6 +537,7 @@ namespace Anthropocene.Simulation
             if (world == null) throw new ArgumentNullException(nameof(world));
             TurnDiagnostics.For(world);
             if (world.Resources != null || ExpeditionEconomy.Enabled(world)) MaterialAccessIndex.For(world);
+            if (CopperEconomy.Enabled(world.Config)) TradeCorridorIndex.For(world);
             var map = world.Map;
             foreach (var camp in world.Camps) { var people = camp.People; var gatherers = camp.GathererPopulation; }
         }
@@ -559,6 +580,7 @@ namespace Anthropocene.Simulation
                 var plan = AutomaticIntent(world, camp, tile, abandon, index, trade, access, policies, null, departing);
                 return new DraftIntent { Camp = camp.Id, Tile = tile, Departing = departing, Abandoning = abandon,
                     FissionPolicy = policies.Fission, ImmigrationPolicy = policies.Immigration, CivicFocus = policies.CivicFocus,
+                    MartialFocus = policies.MartialFocus, SecurityPosture = policies.SecurityPosture,
                     Order = plan.Order, Production = plan.Production, FishingAccess = plan.FishingAccess, DemandAllocation = plan.DemandAllocation,
                     ExpeditionPlan = plan.ExpeditionPlan };
             });
@@ -700,12 +722,15 @@ namespace Anthropocene.Simulation
             if (policies.HasValue)
             {
                 var p = policies.Value;
-                if (view.FissionPolicy != p.Fission || view.ImmigrationPolicy != p.Immigration || view.CivicFocus != p.CivicFocus)
+                if (view.FissionPolicy != p.Fission || view.ImmigrationPolicy != p.Immigration || view.CivicFocus != p.CivicFocus
+                    || view.MartialFocus != p.MartialFocus || view.SecurityPosture != p.SecurityPosture)
                 {
                     if (ReferenceEquals(view, camp)) view = camp.WithPrivateInventory();
                     view.FissionPolicy = p.Fission;
                     view.ImmigrationPolicy = p.Immigration;
                     view.CivicFocus = p.CivicFocus;
+                    view.MartialFocus = p.MartialFocus;
+                    view.SecurityPosture = p.SecurityPosture;
                 }
             }
             if (trade == null || !trade.Changes(camp.Id)) return view;

@@ -798,7 +798,16 @@ namespace Anthropocene.Simulation
             return Numbers.Clamp(1 - alpha * cov, cfg.Civic.MinCrowdingMitigation, 1);
         }
         public static double CrowdingMitigation(WorldState w, Camp c)
-            => w == null || c == null || !Enabled(w.Config) ? 1 : CrowdingMitigationFor(w.Config, c.CivicComplexity, c.CivicStratification, CivicCoverage(w, c));
+        {
+            if (w == null || c == null || !Enabled(w.Config)) return 1;
+            double mitigation = CrowdingMitigationFor(w.Config, c.CivicComplexity, c.CivicStratification, CivicCoverage(w, c));
+            if (WarfareEconomy.Enabled(w))
+            {
+                double idlePenalty = WarfareEconomy.IdleWarriorCrowdingPenalty(w, c);
+                if (idlePenalty > 0) mitigation += idlePenalty;
+            }
+            return mitigation;
+        }
 
         public static double DiseaseMitigationFor(SimulationConfig cfg, double complexity, double stratification, double coverage)
         {
@@ -1812,6 +1821,15 @@ namespace Anthropocene.Simulation
                 double pEnv = ClampFinite((sP - 0.42) / 0.42, -1, 1);
                 if (CivicCooperation.Enabled(cfg))
                     pEnv = ClampFinite(pEnv - CivicCooperation.Signals(c).cooperation, -1, 1);
+                if (WarfareEconomy.Enabled(world))
+                {
+                    double push = WarfareEconomy.StratificationPush(world, c);
+                    if (push > 0)
+                    {
+                        double scaled = pEnv < 0 ? pEnv * Math.Max(0, 1.0 - 0.65 * Math.Min(1.0, push)) : pEnv;
+                        pEnv = ClampFinite(scaled + push, -1, 1);
+                    }
+                }
 
                 double rhoCrowd = BaseCohesionCrowding(world, c);
                 double gN = Numbers.Clamp((c.Population - 150.0) / 350.0, 0, 1);

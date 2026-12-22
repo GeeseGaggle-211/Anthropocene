@@ -25,6 +25,7 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int,LivestockSavingsReceipt[]> livestockSavings;
         private readonly Dictionary<int, ExpeditionReport[]> expeditionReports;
         private readonly Dictionary<int, TradeRecord[]> ownTradesByCamp;
+        private readonly Dictionary<int, RaidReport[]> ownRaidsByCamp;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
         internal readonly Dictionary<int, Camp> Camps;
@@ -43,6 +44,15 @@ namespace Anthropocene.Simulation
                     : new[] { (Camp: t.Requester, Record: t), (Camp: t.Responder, Record: t) })
                 .GroupBy(x => x.Camp)
                 .ToDictionary(g => g.Key, g => g.Select(x => x.Record).ToArray());
+            var lastRaids = w.History.LastOrDefault()?.Raids;
+            ownRaidsByCamp = lastRaids == null || lastRaids.Count == 0
+                ? new Dictionary<int, RaidReport[]>()
+                : lastRaids.Where(r => r != null)
+                    .SelectMany(r => r.Attacker == r.Defender
+                        ? new[] { (Camp: r.Attacker, Report: r) }
+                        : new[] { (Camp: r.Attacker, Report: r), (Camp: r.Defender, Report: r) })
+                    .GroupBy(x => x.Camp)
+                    .ToDictionary(g => g.Key, g => g.Select(x => x.Report).ToArray());
             world = w; Camps = w.Camps.ToDictionary(c => c.Id);
             pastureAgreements=(w.PastureAgreements??new List<PastureAgreement>()).SelectMany(a=>new[]{(Camp:a.Host,Agreement:a),(Camp:a.Visitor,Agreement:a)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Agreement).ToArray());
             pastureReports=(w.History.LastOrDefault()?.Pastures??new List<PastureReport>()).SelectMany(r=>new[]{(Camp:r.Host,Report:r),(Camp:r.Camp,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
@@ -76,6 +86,7 @@ namespace Anthropocene.Simulation
         internal PastureReport[] PastureReports(int camp)=>At(pastureReports,camp);
         internal ExpeditionReport[] ExpeditionReports(int camp) => At(expeditionReports, camp);
         internal TradeRecord[] OwnTrades(int camp) => At(ownTradesByCamp, camp);
+        internal RaidReport[] OwnRaids(int camp) => At(ownRaidsByCamp, camp);
         internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
         internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
         internal Camp[] OwnCamps(int player) => At(campsByPlayer, player);
@@ -137,6 +148,15 @@ namespace Anthropocene.Simulation
         public readonly double FishingTools, DairyFood, MilkingWorkerYears, KilnCapacity;
         public readonly double CopperOre, CopperIngots, CopperTools, SmelterCapacity, CopperMastery;
         public readonly TradeRecord[] OwnTrades;
+        // Owner-only Chalcolithic Slice B warfare, fortification, captives & martial ethos state.
+        public readonly bool WarfareEnabled;
+        public readonly int RetinuePopulation, Captives, FreePopulation, FreeGatherers, FortificationTier;
+        public readonly double CopperWeapons, FortificationCapital, FortificationCoverage;
+        public readonly double CivicMartialEthos, LastEnvironmentalMartialEthos, PredatorReputation, PatronReputation, RecentRaidExposure;
+        public readonly MartialFocus MartialFocus;
+        public readonly SecurityPosture SecurityPosture;
+        public readonly int[] RaidTargetCamps;
+        public readonly RaidReport[] OwnRaids;
         public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
         public readonly string[] LivestockSpecies;
         public readonly LivestockPolicy LivestockPolicy;
@@ -188,20 +208,72 @@ namespace Anthropocene.Simulation
             Delivered = t.Delivered, Countered = t.Countered,
             GiveDelivered = t.GiveDelivered, WantMadeToOrder = t.WantMadeToOrder, GiveMadeToOrder = t.GiveMadeToOrder
         };
+        internal static RaidReport CopyRaid(RaidReport r) => r == null ? null : new RaidReport
+        {
+            Turn = r.Turn, Attacker = r.Attacker, Defender = r.Defender,
+            AttackerTile = r.AttackerTile, TargetTile = r.TargetTile, Status = r.Status,
+            EffectiveDistance = r.EffectiveDistance, RiverCorridor = r.RiverCorridor, SailingCorridor = r.SailingCorridor,
+            AttackerRetinue = r.AttackerRetinue, AttackerMilitia = r.AttackerMilitia,
+            DefenderRetinue = r.DefenderRetinue, DefenderMilitia = r.DefenderMilitia,
+            DefenderFortificationTier = r.DefenderFortificationTier, DefenderFortificationCoverage = r.DefenderFortificationCoverage,
+            OffensivePower = r.OffensivePower, DefensivePower = r.DefensivePower,
+            ForceRatio = r.ForceRatio, BreachIntensity = r.BreachIntensity,
+            AnimalsTaken = r.AnimalsTaken, AnimalsSlaughteredForFood = r.AnimalsSlaughteredForFood,
+            CaptivesTaken = r.CaptivesTaken,
+            CopperOreLooted = r.CopperOreLooted, CopperIngotsLooted = r.CopperIngotsLooted,
+            CopperToolsLooted = r.CopperToolsLooted, CopperWeaponsLooted = r.CopperWeaponsLooted,
+            ClothLooted = r.ClothLooted, AnimalFabricLooted = r.AnimalFabricLooted,
+            PotsLooted = r.PotsLooted, FoodLooted = r.FoodLooted,
+            FoodBurned = r.FoodBurned, PotsDestroyed = r.PotsDestroyed,
+            FixedHousingDestroyed = r.FixedHousingDestroyed, LightHousingDestroyed = r.LightHousingDestroyed,
+            FortificationDestroyed = r.FortificationDestroyed, KilnDestroyed = r.KilnDestroyed,
+            SmelterDestroyed = r.SmelterDestroyed, CultivationDisrupted = r.CultivationDisrupted,
+            AttackerMortalityRate = r.AttackerMortalityRate, DefenderMortalityRate = r.DefenderMortalityRate,
+            AttackerWeaponsWorn = r.AttackerWeaponsWorn, AttackerIngotsRecovered = r.AttackerIngotsRecovered,
+            DefenderWeaponsWorn = r.DefenderWeaponsWorn, DefenderIngotsRecovered = r.DefenderIngotsRecovered
+        };
         // forValidation (order validation only): MaterialSources is empty and FixedHousing 0; OrderRules.Validate reads neither.
         public SettlementObservation(Camp c, PlanningIndex index, bool recommendEconomy = false, bool forValidation = false)
         {
             Id = c.Id; Tile = c.Tile; Population = c.Population; Gatherers = c.GathererPopulation; LinkedPopulation = index.Population(c);
             FisherPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Fisher).Sum(a => a.Population);
             StewardPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
+            RetinuePopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Retinue).Sum(a => a.Population);
+            Captives = Math.Max(0, c.Captives);
+            FreePopulation = WarfareEconomy.FreePopulation(c);
+            FreeGatherers = WarfareEconomy.FreeGatherers(c);
             FishingTools = c.Inventory.FishingTools;
             KilnCapacity = KilnEconomy.Capacity(index.World, c, index.World.Days);
             CopperOre = c.Inventory.CopperOre;
             CopperIngots = c.Inventory.CopperIngots;
             CopperTools = c.Inventory.CopperTools;
+            CopperWeapons = c.Inventory.CopperWeapons;
             SmelterCapacity = CopperEconomy.SmelterCapacity(index.World, c, index.World.Days);
             CopperMastery = CopperEconomy.Mastery(index.World, c);
             OwnTrades = forValidation ? Array.Empty<TradeRecord>() : index.OwnTrades(c.Id).Select(CopyTrade).ToArray();
+            WarfareEnabled = WarfareEconomy.Enabled(index.World);
+            if (WarfareEnabled)
+            {
+                FortificationCapital = WarfareEconomy.FortificationCapital(index.World, c, index.World.Days, out int fortTier);
+                FortificationTier = fortTier;
+                FortificationCoverage = WarfareEconomy.FortificationCoverage(index.World, c, useActiveIfSet: false);
+                CivicMartialEthos = c.CivicMartialEthos;
+                LastEnvironmentalMartialEthos = c.LastEnvironmentalMartialEthos;
+                PredatorReputation = c.PredatorReputation;
+                PatronReputation = c.PatronReputation;
+                RecentRaidExposure = c.RecentRaidExposure;
+                MartialFocus = c.MartialFocus;
+                SecurityPosture = c.SecurityPosture;
+                // Populated even when forValidation == true (mirroring ExpeditionSites)
+                // because TurnPlanner.Prepare's BuildForValidation leaves KnownSettlements empty.
+                RaidTargetCamps = WarfareEconomy.ReachableRaidTargets(index.World, c);
+                OwnRaids = forValidation ? Array.Empty<RaidReport>() : index.OwnRaids(c.Id).Select(CopyRaid).ToArray();
+            }
+            else
+            {
+                RaidTargetCamps = Array.Empty<int>();
+                OwnRaids = Array.Empty<RaidReport>();
+            }
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
             SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);

@@ -802,6 +802,16 @@ namespace Anthropocene.Simulation
             result.FoodNeedsMetRatio = c.FoodNeedsMetRatio;
             result.FissionPolicy = c.FissionPolicy;
             CivicGovernance.CopyCampCivicState(c, result);
+            result.Captives = Math.Min(result.Population, Math.Max(0, c.Captives));
+            result.CaptiveOrigins = c.CaptiveOrigins?.Select(o => o.Copy()).ToList();
+            result.CivicMartialEthos = c.CivicMartialEthos;
+            result.LastEnvironmentalMartialEthos = c.LastEnvironmentalMartialEthos;
+            result.MartialFocus = c.MartialFocus;
+            result.SecurityPosture = c.SecurityPosture;
+            result.RecentRaidExposure = c.RecentRaidExposure;
+            result.RecentMilitaryOutcome = c.RecentMilitaryOutcome;
+            result.PredatorReputation = c.PredatorReputation;
+            result.PatronReputation = c.PatronReputation;
             result.TradeExports = (double[])c.TradeExports?.Clone(); result.TradeImports = (double[])c.TradeImports?.Clone(); result.Bind(c.People); EconomicIntents.Apply(result, intent); return result;
         }
     }

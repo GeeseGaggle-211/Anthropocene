@@ -108,5 +108,6 @@
     <Compile Include="SettlingChecks.cs" />
   <Compile Include="PastoralCraftChecks.cs" />
     <Compile Include="ChalcolithicSliceAChecks.cs" />
+    <Compile Include="ChalcolithicSliceBChecks.cs" />
   </ItemGroup>
 </Project>

@@ -612,6 +612,7 @@ namespace Anthropocene.Simulation
             view.Inventory.HousingUnits = 0; view.Workforce = WorkforceTransfer.Copy(workforce);
             view.Workforce.Normalize(view.Population); view.EconomicLabor = null; view.IsVillage = false;
             CivicGovernance.InitializeDaughterView(world, parent, view);
+            WarfareEconomy.InitializeDaughterView(world, parent, view);
             return new SocialSettlementState
             {
                 Origin = parent, View = view, DeficitYears = Math.Max(0, parent.FoodDeficitYears),
@@ -864,8 +865,11 @@ namespace Anthropocene.Simulation
             double protection = Math.Max(n.RudimentaryWeightClothing * (1 - e), n.RudimentaryWeightClothing)
                 + Math.Max(n.RudimentaryWeightHousing * (1 - e), n.RudimentaryWeightHousing);
             bool civicEnabled = CivicGovernance.Enabled(cfg);
+            bool warfareEnabled = WarfareEconomy.Enabled(cfg);
             double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+            if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(world, c);
             double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
+            if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(world, c);
             if (!(civicMult > 0) || double.IsNaN(civicMult) || double.IsInfinity(civicMult) ||
                 !(eqMult >= 0) || double.IsNaN(eqMult) || double.IsInfinity(eqMult))
                 return double.PositiveInfinity;
@@ -875,7 +879,7 @@ namespace Anthropocene.Simulation
             double cohesion = Math.Max(NeolithicProduction.SocialCohesion(n, 0, c.Population, civicMult),
                 NeolithicProduction.SocialCohesion(n, 1, c.Population, civicMult));
             double baseQoL = f.Nutrition * state.WaterCoverage * Math.Max(0, protection) * cohesion;
-            double qoL = Numbers.Clamp(civicEnabled ? baseQoL * eqMult : baseQoL, 0, 1);
+            double qoL = Numbers.Clamp((civicEnabled || warfareEnabled) ? baseQoL * eqMult : baseQoL, 0, 1);
 
             bool deficient = f.Nutrition < 1 - 1e-12;
             double years = f.Years;
@@ -962,8 +966,11 @@ namespace Anthropocene.Simulation
                 shelter = new NeolithicProduction.ShelterCapacity(fixedPeople, lightPeople);
             }
             bool civicEnabled = CivicGovernance.Enabled(cfg);
+            bool warfareEnabled = WarfareEconomy.Enabled(cfg);
             double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+            if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(world, c);
             double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
+            if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(world, c);
             double housingCoverage = NeolithicProduction.HousingCoverage(shelter, c.Population);
             double housingShare = NeolithicProduction.HousingShare(n, shelter, c.Population);
             double expectation = Expectation(n, c);
@@ -971,7 +978,7 @@ namespace Anthropocene.Simulation
                 + n.RudimentaryWeightHousing * (1 - expectation * (1 - housingCoverage));
             double qoL = nutrition * state.WaterCoverage * protection
                 * NeolithicProduction.SocialCohesion(n, housingShare, c.Population, civicMult);
-            if (civicEnabled) qoL *= eqMult;
+            if (civicEnabled || warfareEnabled) qoL *= eqMult;
 
             bool deficient = nutrition < 1 - 1e-12;
             double graceRemaining = deficient

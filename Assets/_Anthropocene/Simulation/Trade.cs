@@ -17,7 +17,7 @@ namespace Anthropocene.Simulation
     // list: adding a good is one descriptor and, if it needs a new one, one value-curve builder. Member
     // names match the CraftGood names used by earlier records.
     // Append only: saved records store the numeric value.
-    public enum TradeGood { Cloth, AnimalFabric, HousingMaterial, Food, LightHousing, Pots, HandTools, FarmTools, Stone, Clay, Wood, CopperOre, CopperIngots, CopperTools }
+    public enum TradeGood { Cloth, AnimalFabric, HousingMaterial, Food, LightHousing, Pots, HandTools, FarmTools, Stone, Clay, Wood, CopperOre, CopperIngots, CopperTools, CopperWeapons }
 
     // One confirmed and settled exchange, recorded canonically (agreement order).
     [Serializable]
@@ -416,6 +416,8 @@ namespace Anthropocene.Simulation
                 Parts = new[] { Field("CopperIngots", i => i.CopperIngots, (i, v) => i.CopperIngots = v) } },
             new GoodDescriptor { Id = TradeGood.CopperTools, Curve = "CopperTools", Active = cfg => CopperEconomy.Enabled(cfg), Recipe = CraftGood.CopperTools,
                 Parts = new[] { Field("CopperTools", i => i.CopperTools, (i, v) => i.CopperTools = v) } },
+            new GoodDescriptor { Id = TradeGood.CopperWeapons, Curve = "CopperWeapons", Active = cfg => WarfareEconomy.Enabled(cfg), Recipe = CraftGood.CopperWeapons,
+                Parts = new[] { Field("CopperWeapons", i => i.CopperWeapons, (i, v) => i.CopperWeapons = v) } },
         };
         private static readonly int[] partOffsets = Offsets();
         private static int[] Offsets()
@@ -625,6 +627,12 @@ namespace Anthropocene.Simulation
                     double targetTools = CopperEconomy.TargetCopperTools(w, c, years, c.Population);
                     double ownIngotNeed = Math.Max(0, targetTools - Held(c, TradeGood.CopperTools)) * ch.IngotsPerCopperTool
                         + Math.Max(0, x.MaterialUse[5]) * 0.5;
+                    if (WarfareEconomy.Enabled(cfg))
+                    {
+                        int retinue = c.Workforce != null ? Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Retinue)) : 0;
+                        double targetWeapons = retinue * ch.WeaponsPerRetinue;
+                        ownIngotNeed += Math.Max(0, targetWeapons - Held(c, TradeGood.CopperWeapons)) * ch.IngotsPerCopperWeapon;
+                    }
                     double ownIngotValue = Math.Max(exportPrice, 2.2 * vRef);
 
                     if (heldIngots > ownIngotNeed + 1e-9)
@@ -652,6 +660,37 @@ namespace Anthropocene.Simulation
                     return new CurveTerms
                     {
                         Curve = new ExponentialCurve(3.2 * vRef, target, n.ValueCurveSteepness),
+                        Floor = target
+                    };
+                })
+                : new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity },
+            ["CopperWeapons"] = (w, c, x) => WarfareEconomy.Enabled(w.Config)
+                ? Priced(c, price =>
+                {
+                    var cfg = w.Config; var n = cfg.Neolithic; var ch = cfg.Chalcolithic;
+                    double vRef = price * CopperEconomy.ReferenceIngotLaborYears(cfg);
+                    if (!(vRef > 0)) return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+                    int retinue = c.Workforce != null ? Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Retinue)) : 0;
+                    double threatBoost = 1.0 + Math.Max(0, c.CivicMartialEthos) * 0.5
+                        + Numbers.Clamp(c.RecentRaidExposure / 0.15, 0, 1) * 0.75
+                        + (c.SecurityPosture == SecurityPosture.MartialAusterity ? 0.6 : c.SecurityPosture == SecurityPosture.Alert ? 0.3 : 0.0);
+                    double target = Math.Max(retinue * ch.WeaponsPerRetinue,
+                        (c.CivicMartialEthos > 0.15 || c.RecentRaidExposure > 0.02 || c.SecurityPosture >= SecurityPosture.Alert)
+                            ? Math.Min(WarfareEconomy.FreePopulation(c), Math.Max(1.0, c.Population * 0.04)) * ch.WeaponsPerRetinue
+                            : 0);
+                    if (!(target > 1e-9))
+                    {
+                        if (c.People != null && c.People.HasTech(NeolithicTech.CopperWorking))
+                        {
+                            double held = Held(c, TradeGood.CopperWeapons);
+                            double exportPrice = ch.ExportReservationDiscount * vRef * ch.IngotsPerCopperWeapon;
+                            return new CurveTerms { Curve = new BandCurve(new[] { Math.Max(0, held) }, new[] { exportPrice }), Floor = 0 };
+                        }
+                        return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+                    }
+                    return new CurveTerms
+                    {
+                        Curve = new ExponentialCurve(3.4 * ch.IngotsPerCopperWeapon * vRef * threatBoost, target, n.ValueCurveSteepness),
                         Floor = target
                     };
                 })
@@ -726,6 +765,7 @@ namespace Anthropocene.Simulation
         internal sealed class Valuation
         {
             public int Camp, Society, Tile;
+            public Camp CampRef;
             public bool HasAccounting, HasCopperWorking;
             public readonly ValueCurve[] Curves = new ValueCurve[Registry.Length];      // per good (shared instances per key)
             public readonly double[] Held = new double[Registry.Length];
@@ -865,7 +905,7 @@ namespace Anthropocene.Simulation
         {
             var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w.Config), MaterialUse = materialUse == null ? new double[6] : materialUse.Length >= 6 ? materialUse : materialUse.Concat(new double[6 - materialUse.Length]).ToArray() };
             var cfg = w.Config;
-            var v = new Valuation { Camp = c.Id, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c), HasCopperWorking = c.People != null && c.People.HasTech(NeolithicTech.CopperWorking) };
+            var v = new Valuation { Camp = c.Id, CampRef = c, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c), HasCopperWorking = c.People != null && c.People.HasTech(NeolithicTech.CopperWorking) };
             var built = new Dictionary<string, CurveTerms>(); var held = new Dictionary<string, double>();
             // A key the planner has priced uses its published schedule; every other key its provisional builder.
             var published = Published(c);
@@ -1071,6 +1111,8 @@ namespace Anthropocene.Simulation
             double margin = cfg.TradeMargin * (1 - x.Affinity);
             if (r.HasAccounting || p.HasAccounting)
                 margin *= CivicGovernance.TradeMarginMultiplier(cfg, r.HasAccounting, p.HasAccounting);
+            if (WarfareEconomy.Enabled(cfg))
+                margin *= WarfareEconomy.TradeMarginMultiplier(cfg, r.CampRef, p.CampRef);
             double transport = Math.Min(1, x.RiverCorridor || x.SailingCorridor
                 ? cfg.TradeDistanceCostPerHex * x.Distance * CopperEconomy.TransportCostMultiplier(cfg, x.RiverCorridor, x.SailingCorridor)
                 : cfg.TradeDistanceCostPerHex * x.Distance);

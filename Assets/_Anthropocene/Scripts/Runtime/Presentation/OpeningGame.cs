@@ -28,7 +28,8 @@ namespace Anthropocene.Presentation
         private readonly Dictionary<int, Order> planned = new Dictionary<int, Order>();
         private readonly Dictionary<PolicyOrderKey, Order> plannedPolicies = new Dictionary<PolicyOrderKey, Order>();
         private static bool IsPolicyOrder(OrderKind kind)
-            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus;
+            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus
+            || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture;
         private IEnumerable<Order> AllPlannedOrders()
             => planned.Values.Concat(plannedPolicies.Values).OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind);
         private void ClearPlanned()
@@ -153,6 +154,12 @@ namespace Anthropocene.Presentation
             {
                 config.Chalcolithic ??= new ChalcolithicSettings();
                 config.Chalcolithic.Enabled = true;
+            }
+            if (Array.IndexOf(args, "--warfare") >= 0 || Array.IndexOf(args, "--anthropocene-warfare") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
             }
             if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
             {
@@ -332,7 +339,9 @@ namespace Anthropocene.Presentation
             if (Button(new Rect(14, y, width, 36), mode == "Move" ? "◆ MOVE [M]  ·  choose a green tile" : "◇ MOVE [M]  ·  preview range", mode == "Move")) BeginMode("Move"); y += 42;
             if (selected == camp.Id)
             {
-                int maximum = Math.Max(0, Math.Min(camp.GathererPopulation, camp.Population - world.Config.MinimumCamp));
+                int maxGatherers = WarfareEconomy.Enabled(world) || camp.Captives > 0 ? WarfareEconomy.FreeGatherers(camp) : camp.GathererPopulation;
+                int availPop = WarfareEconomy.Enabled(world) || camp.Captives > 0 ? WarfareEconomy.FreePopulation(camp) : camp.Population;
+                int maximum = Math.Max(0, Math.Min(maxGatherers, availPop - world.Config.MinimumCamp));
                 dispatch = Mathf.Clamp(dispatch, 1, Math.Max(1, maximum));
                 bool controls = GUI.enabled; GUI.enabled = controls && maximum > 0;
                 if (Button(new Rect(14, y, 38, 32), "−")) dispatch = Math.Max(1, dispatch - 1);
@@ -770,6 +779,9 @@ namespace Anthropocene.Presentation
             if (order.Kind == OrderKind.FissionPolicy) return "Fission policy: " + (FissionPolicy)order.Target;
             if (order.Kind == OrderKind.ImmigrationPolicy) return "Immigration policy: " + (ImmigrationPolicy)order.Target;
             if (order.Kind == OrderKind.CivicFocus) return "Civic focus: " + (CivicFocus)order.Target;
+            if (order.Kind == OrderKind.MartialFocus) return "Martial focus: " + (MartialFocus)order.Target;
+            if (order.Kind == OrderKind.SecurityPosture) return "Security posture: " + (SecurityPosture)order.Target;
+            if (order.Kind == OrderKind.LaunchRaid) return "Launch raid on camp " + order.Target;
             return "Hold position";
         }
         private static string TechName(Technology tech) => tech == Technology.AnimalHusbandry ? "Animal Husbandry" : tech == Technology.Cultivation ? "Agriculture / Cultivation" : "Watercraft";

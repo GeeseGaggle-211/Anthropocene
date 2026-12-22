@@ -16,7 +16,29 @@ namespace Anthropocene.Simulation
             var source = settlement ?? o.Settlements.FirstOrDefault(c => c.Id == hunter.SourceCamp);
             if (source == null || source.LinkedPopulation == 0) return "The tribe has no surviving people.";
             int tile = settlement != null ? settlement.Tile : hunter.Tile;
-            if (order.Kind == OrderKind.Economy) return order.Target >= 0 || order.Destination >= 0 || order.Population != 0 ? "Economic plans cannot bundle movement or dispatch." : EconomicIntents.Validate(o, settlement, order.Economy);
+            if (order.Kind == OrderKind.Economy)
+            {
+                if (order.Target >= 0 || order.Destination >= 0 || order.Population != 0)
+                    return "Economic plans cannot bundle movement or dispatch.";
+                string economyError = EconomicIntents.Validate(o, settlement, order.Economy);
+                if (economyError != null) return economyError;
+                if (order.Economy?.Assignments != null)
+                {
+                    int retinue = 0, stewards = 0;
+                    for (int i = 0; i < order.Economy.Assignments.Count; i++)
+                    {
+                        var a = order.Economy.Assignments[i];
+                        if (a == null) continue;
+                        if (a.Role == WorkforceRoles.Retinue) retinue += a.Population;
+                        else if (a.Role == WorkforceRoles.Steward) stewards += a.Population;
+                    }
+                    if (!o.WarfareEnabled && retinue > 0)
+                        return "Retinue assignments require Chalcolithic warfare to be enabled.";
+                    if (settlement != null && (o.WarfareEnabled || settlement.Captives > 0) && stewards + retinue > settlement.FreePopulation)
+                        return "Free-only workforce roles cannot exceed the settlement's free population.";
+                }
+                return null;
+            }
             if (order.Economy != null) return "Economic payload requires an economic order.";
             if (order.Kind == OrderKind.FissionPolicy)
                 return settlement == null || order.Target < 0 || order.Target > (int)FissionPolicy.Encourage || order.Destination >= 0 || order.Population != 0 ? "A fission policy must name Neutral, Discourage or Encourage for a settlement." : null;
@@ -28,9 +50,36 @@ namespace Anthropocene.Simulation
                 return !o.CivicGovernanceEnabled ? "Civic focus requires civic governance."
                     : settlement == null || order.Target < 0 || order.Target > (int)CivicFocus.Centralized || order.Destination >= 0 || order.Population != 0
                         ? "A civic focus must name Auto, Communal or Centralized for a settlement." : null;
+            if (order.Kind == OrderKind.MartialFocus)
+                return !o.WarfareEnabled ? "Martial focus requires Chalcolithic warfare."
+                    : settlement == null || order.Target < 0 || order.Target > (int)MartialFocus.Martial || order.Destination >= 0 || order.Population != 0
+                        ? "A martial focus must name Auto, Conciliatory or Martial for a settlement." : null;
+            if (order.Kind == OrderKind.SecurityPosture)
+                return !o.WarfareEnabled ? "Security posture requires Chalcolithic warfare."
+                    : settlement == null || order.Target < 0 || order.Target > (int)SecurityPosture.MartialAusterity || order.Destination >= 0 || order.Population != 0
+                        ? "A security posture must name Normal, Alert or MartialAusterity for a settlement." : null;
+            if (order.Kind == OrderKind.LaunchRaid)
+            {
+                if (!o.WarfareEnabled) return "Raiding requires Chalcolithic warfare.";
+                if (settlement == null) return "Only a settlement can launch a raid.";
+                if (order.Destination != -1 || order.Population != 0)
+                    return "LaunchRaid cannot include movement or dispatch.";
+                if (settlement.FreePopulation < o.MinimumCamp)
+                    return "Launching a raid requires at least the minimum free camp population.";
+                if (settlement.RaidTargetCamps == null || Array.IndexOf(settlement.RaidTargetCamps, order.Target) < 0)
+                    return "Raid target is not a known reachable foreign settlement.";
+                return null;
+            }
             if (order.Kind == OrderKind.NoOp) return order.Destination >= 0 || order.Target >= 0 || order.Population != 0 ? "Wait cannot include movement or another action." : null;
             if (order.Kind == OrderKind.Dispatch)
-                return settlement == null || order.Destination >= 0 || order.Target >= 0 || order.Population <= 0 || order.Population > settlement.Gatherers || settlement.Population - order.Population < o.MinimumCamp ? "Dispatch must use available gatherers and preserve the camp's minimum population." : null;
+            {
+                if (settlement == null || order.Destination >= 0 || order.Target >= 0 || order.Population <= 0)
+                    return "Dispatch must use available gatherers and preserve the camp's minimum population.";
+                int maxGatherers = o.WarfareEnabled || settlement.Captives > 0 ? settlement.FreeGatherers : settlement.Gatherers;
+                int availablePop = o.WarfareEnabled || settlement.Captives > 0 ? settlement.FreePopulation : settlement.Population;
+                return order.Population > maxGatherers || availablePop - order.Population < o.MinimumCamp
+                    ? "Dispatch must use available gatherers and preserve the camp's minimum population." : null;
+            }
             if (order.Kind == OrderKind.Reintegrate)
                 return hunter == null || order.Destination >= 0 || order.Population != 0 || order.Target != source.Id || hunter.Tile != source.Tile ? "Hunters must be at their source camp to reintegrate." : null;
             if (order.Kind == OrderKind.Move || order.Destination >= 0)
@@ -98,7 +147,17 @@ namespace Anthropocene.Simulation
                         foreach (ImmigrationPolicy policy in Enum.GetValues(typeof(ImmigrationPolicy))) Add(new Order(OrderKind.ImmigrationPolicy, entity, target: (int)policy));
                         foreach (CivicFocus focus in Enum.GetValues(typeof(CivicFocus))) Add(new Order(OrderKind.CivicFocus, entity, target: (int)focus));
                     }
-                    int max = Math.Min(camp.Gatherers, camp.Population - o.MinimumCamp);
+                    if (o.WarfareEnabled)
+                    {
+                        foreach (MartialFocus focus in Enum.GetValues(typeof(MartialFocus))) Add(new Order(OrderKind.MartialFocus, entity, target: (int)focus));
+                        foreach (SecurityPosture posture in Enum.GetValues(typeof(SecurityPosture))) Add(new Order(OrderKind.SecurityPosture, entity, target: (int)posture));
+                        if (camp.RaidTargetCamps != null)
+                            foreach (int targetCamp in camp.RaidTargetCamps)
+                                Add(new Order(OrderKind.LaunchRaid, entity, target: targetCamp));
+                    }
+                    int maxGatherers = o.WarfareEnabled || camp.Captives > 0 ? camp.FreeGatherers : camp.Gatherers;
+                    int availablePop = o.WarfareEnabled || camp.Captives > 0 ? camp.FreePopulation : camp.Population;
+                    int max = Math.Min(maxGatherers, availablePop - o.MinimumCamp);
                     if (OrderRules.Validate(o, new Order(OrderKind.Dispatch, entity, population: max)) == null) { mask.MinimumDispatch = 1; mask.MaximumDispatch = max; }
                 }
                 else

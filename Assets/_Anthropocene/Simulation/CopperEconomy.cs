@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Threading;
+#pragma warning disable SYSLIB0050 // OptionalField supports DataContractSerializer Slice-A save compatibility, not BinaryFormatter.
 
 namespace Anthropocene.Simulation
 {
@@ -77,6 +79,157 @@ namespace Anthropocene.Simulation
         // Mining Outpost Fission
         public double MiningOutpostSiteBonus = 0.15;
         public int MiningOutpostFissionRadius = 6;
+
+        // ---- Slice B: Baseline & Copper Warfare, Fortifications, Captives & Martial Ethos ----
+        [OptionalField] public bool WarfareEnabled = false;
+
+        // Copper Weapons & Recasting
+        [OptionalField] public double IngotsPerCopperWeapon = 1.0;
+        [OptionalField] public double CopperWeaponOutputPerBaseDays = 1.0;
+        [OptionalField] public double WeaponsPerRetinue = 1.0;
+        [OptionalField] public double CopperWeaponRetinueBonus = 0.85;
+        [OptionalField] public double ArsenicalWeaponBonus = 0.25;
+        [OptionalField] public double CopperWeaponMilitiaBonus = 0.40;
+        [OptionalField] public double WeaponCombatWearPerYear = 0.06;
+        [OptionalField] public double WeaponPeacetimeWearPerYear = 0.008;
+
+        // Fortification Capital (Tier 1 & Tier 2)
+        [OptionalField] public double FortificationTier1PerSqrtPop = 2.0;
+        [OptionalField] public double FortificationTier2PerSqrtPop = 4.5;
+        [OptionalField] public double FortificationTier2MinComplexity = 0.25;
+        [OptionalField] public int FortificationTier2NonCivicMinPop = 120;
+        [OptionalField] public double FortificationTier1DecayPerYear = 0.030;
+        [OptionalField] public double FortificationTier2DecayPerYear = 0.015;
+        [OptionalField] public double FortificationBuildBuilderYears = 1.5;
+        [OptionalField] public double FortificationBuildHousingMaterials = 0.75;
+        [OptionalField] public double FortificationMaintainBuilderYears = 0.75;
+        [OptionalField] public double FortificationMaintainHousingMaterials = 0.35;
+        [OptionalField] public double FortificationTier1DefenseBonus = 0.75;
+        [OptionalField] public double FortificationTier2DefenseBonus = 2.00;
+        [OptionalField] public double FortificationTier1GarrisonFloor = 12.0;
+        [OptionalField] public double FortificationTier2GarrisonFloor = 30.0;
+        [OptionalField] public double FortificationPaybackYears = 40.0;
+
+        // Three-Pillar Military & Raiding
+        [OptionalField] public int BaseRaidRange = 5;
+        [OptionalField] public int RiverRaidRangeBonus = 3;
+        [OptionalField] public int SailingRaidRangeBonus = 4;
+        [OptionalField] public double RiverRaidDistanceMultiplier = 0.55;
+        [OptionalField] public double SailingRaidDistanceMultiplier = 0.50;
+        [OptionalField] public double RaidProjectionScale = 5.5;
+        [OptionalField] public double RaidOverlandFoodDecayScale = 1.6;
+        [OptionalField] public double RaidCorridorFoodDecayScale = 5.0;
+        [OptionalField] public double RetinueCombatWeight = 3.2;
+        [OptionalField] public double MaxRetinueFraction = 0.15;
+        [OptionalField] public double AusterityMaxRetinueFraction = 0.22;
+        [OptionalField] public double RaidMilitiaLaborDutyShare = 0.20;
+        [OptionalField] public double RaidCarryPerFighter = 1.2;
+        [OptionalField] public double RaidFoodPerCarryUnit = 12.0;
+        [OptionalField] public double RaidVarianceHalfWidth = 0.10;
+        [OptionalField] public double RaidHerdLootRatePerYear = 0.035;
+        [OptionalField] public double RaidMaxHerdLootFraction = 0.55;
+        [OptionalField] public double RaidCaptureRatePerYear = 0.014;
+        [OptionalField] public double RaidMaxCaptureFraction = 0.25;
+        [OptionalField] public double RaidGoodsLootRatePerYear = 0.045;
+        [OptionalField] public double RaidDestructionRatePerYear = 0.025;
+        [OptionalField] public double RaidMaxDestructionFraction = 0.45;
+        [OptionalField] public double RaidBaseCombatMortalityRate = 0.012;
+        [OptionalField] public double RaidMaxMortalityRate = 0.045;
+
+        // Captives & Unfree Labor
+        [OptionalField] public double CaptivesPerGuardRetinue = 6.5;
+        [OptionalField] public double CaptiveFortificationPolicingReduction = 0.40;
+        [OptionalField] public double CaptiveBaseEscapeRatePerYear = 0.060;
+        [OptionalField] public double CaptiveAssimilationRatePerYear = 0.025;
+        [OptionalField] public double CaptiveStratificationPush = 0.30;
+        [OptionalField] public int CaptiveEscapeReturnRange = 12;
+        [OptionalField] public int CaptiveEscapeRefugeRange = 8;
+
+        // Martial Ethos (M) & Pole Trade-Offs
+        [OptionalField] public double MartialRelaxationRate = 0.022;
+        [OptionalField] public double MartialFeedbackStrength = 0.20;
+        [OptionalField] public double MartialFocusSteeringShift = 0.35;
+        [OptionalField] public double DaughterMartialRetention = 0.60;
+        [OptionalField] public double MartialTradeFrictionScale = 0.35;
+        [OptionalField] public double PredatorTradeFrictionScale = 0.40;
+        [OptionalField] public double MartialImmigrationFriction = 0.035;
+        [OptionalField] public double PredatorImmigrationFriction = 0.040;
+        [OptionalField] public double MartialCohesionSensitivity = 0.08;
+        [OptionalField] public double IdleWarriorFeudPenalty = 0.14;
+        [OptionalField] public double RaidExposureRelaxationRate = 0.025;
+
+        [OnDeserializing]
+        private void InitializeSliceBDefaults(StreamingContext context)
+        {
+            // DataContractSerializer skips field initializers, so Slice-A saves missing
+            // Slice B OptionalFields deserialize cleanly with WarfareEnabled = false and valid defaults.
+            WarfareEnabled = false;
+            IngotsPerCopperWeapon = 1.0;
+            CopperWeaponOutputPerBaseDays = 1.0;
+            WeaponsPerRetinue = 1.0;
+            CopperWeaponRetinueBonus = 0.85;
+            ArsenicalWeaponBonus = 0.25;
+            CopperWeaponMilitiaBonus = 0.40;
+            WeaponCombatWearPerYear = 0.06;
+            WeaponPeacetimeWearPerYear = 0.008;
+            FortificationTier1PerSqrtPop = 2.0;
+            FortificationTier2PerSqrtPop = 4.5;
+            FortificationTier2MinComplexity = 0.25;
+            FortificationTier2NonCivicMinPop = 120;
+            FortificationTier1DecayPerYear = 0.030;
+            FortificationTier2DecayPerYear = 0.015;
+            FortificationBuildBuilderYears = 1.5;
+            FortificationBuildHousingMaterials = 0.75;
+            FortificationMaintainBuilderYears = 0.75;
+            FortificationMaintainHousingMaterials = 0.35;
+            FortificationTier1DefenseBonus = 0.75;
+            FortificationTier2DefenseBonus = 2.00;
+            FortificationTier1GarrisonFloor = 12.0;
+            FortificationTier2GarrisonFloor = 30.0;
+            FortificationPaybackYears = 40.0;
+            BaseRaidRange = 5;
+            RiverRaidRangeBonus = 3;
+            SailingRaidRangeBonus = 4;
+            RiverRaidDistanceMultiplier = 0.55;
+            SailingRaidDistanceMultiplier = 0.50;
+            RaidProjectionScale = 5.5;
+            RaidOverlandFoodDecayScale = 1.6;
+            RaidCorridorFoodDecayScale = 5.0;
+            RetinueCombatWeight = 3.2;
+            MaxRetinueFraction = 0.15;
+            AusterityMaxRetinueFraction = 0.22;
+            RaidMilitiaLaborDutyShare = 0.20;
+            RaidCarryPerFighter = 1.2;
+            RaidFoodPerCarryUnit = 12.0;
+            RaidVarianceHalfWidth = 0.10;
+            RaidHerdLootRatePerYear = 0.035;
+            RaidMaxHerdLootFraction = 0.55;
+            RaidCaptureRatePerYear = 0.014;
+            RaidMaxCaptureFraction = 0.25;
+            RaidGoodsLootRatePerYear = 0.045;
+            RaidDestructionRatePerYear = 0.025;
+            RaidMaxDestructionFraction = 0.45;
+            RaidBaseCombatMortalityRate = 0.012;
+            RaidMaxMortalityRate = 0.045;
+            CaptivesPerGuardRetinue = 6.5;
+            CaptiveFortificationPolicingReduction = 0.40;
+            CaptiveBaseEscapeRatePerYear = 0.060;
+            CaptiveAssimilationRatePerYear = 0.025;
+            CaptiveStratificationPush = 0.30;
+            CaptiveEscapeReturnRange = 12;
+            CaptiveEscapeRefugeRange = 8;
+            MartialRelaxationRate = 0.022;
+            MartialFeedbackStrength = 0.20;
+            MartialFocusSteeringShift = 0.35;
+            DaughterMartialRetention = 0.60;
+            MartialTradeFrictionScale = 0.35;
+            PredatorTradeFrictionScale = 0.40;
+            MartialImmigrationFriction = 0.035;
+            PredatorImmigrationFriction = 0.040;
+            MartialCohesionSensitivity = 0.08;
+            IdleWarriorFeudPenalty = 0.14;
+            RaidExposureRelaxationRate = 0.025;
+        }
 
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 
@@ -161,6 +314,130 @@ namespace Anthropocene.Simulation
                 if (!(ExportReservationDiscount < minRelayFactor))
                     throw new ArgumentException("ExportReservationDiscount must be strictly below RelayBuyFactor * RelayHopDecay^(RelayMaxHops - 1).");
             }
+
+            if (WarfareEnabled)
+                ValidateWarfare();
+        }
+
+        private void ValidateWarfare()
+        {
+            double[] positiveWarfare =
+            {
+                IngotsPerCopperWeapon, CopperWeaponOutputPerBaseDays, WeaponsPerRetinue,
+                FortificationTier1PerSqrtPop, FortificationTier2PerSqrtPop,
+                FortificationTier1DecayPerYear, FortificationTier2DecayPerYear,
+                FortificationBuildBuilderYears, FortificationMaintainBuilderYears, FortificationPaybackYears,
+                RaidProjectionScale, RaidOverlandFoodDecayScale, RaidCorridorFoodDecayScale,
+                RaidCarryPerFighter, RaidFoodPerCarryUnit,
+                CaptivesPerGuardRetinue, MartialRelaxationRate, RaidExposureRelaxationRate
+            };
+            for (int i = 0; i < positiveWarfare.Length; i++)
+                if (!Finite(positiveWarfare[i]) || !(positiveWarfare[i] > 0))
+                    throw new ArgumentException("Chalcolithic warfare positive setting must be finite and greater than zero.");
+
+            double[] nonNegativeWarfare =
+            {
+                FortificationBuildHousingMaterials, FortificationMaintainHousingMaterials,
+                FortificationTier1GarrisonFloor, FortificationTier2GarrisonFloor
+            };
+            for (int i = 0; i < nonNegativeWarfare.Length; i++)
+                if (!Finite(nonNegativeWarfare[i]) || nonNegativeWarfare[i] < 0)
+                    throw new ArgumentException("Chalcolithic warfare cost/floor setting must be finite and nonnegative.");
+
+            if (!Finite(CopperWeaponRetinueBonus) || CopperWeaponRetinueBonus < 0 || CopperWeaponRetinueBonus > 3.0)
+                throw new ArgumentException("CopperWeaponRetinueBonus must lie in [0, 3.0].");
+            if (!Finite(ArsenicalWeaponBonus) || ArsenicalWeaponBonus < 0 || ArsenicalWeaponBonus > 1.5)
+                throw new ArgumentException("ArsenicalWeaponBonus must lie in [0, 1.5].");
+            if (!Finite(CopperWeaponMilitiaBonus) || CopperWeaponMilitiaBonus < 0 || CopperWeaponMilitiaBonus > 2.0)
+                throw new ArgumentException("CopperWeaponMilitiaBonus must lie in [0, 2.0].");
+            if (!Finite(WeaponCombatWearPerYear) || WeaponCombatWearPerYear < 0 || WeaponCombatWearPerYear > 0.50)
+                throw new ArgumentException("WeaponCombatWearPerYear must lie in [0, 0.50].");
+            if (!Finite(WeaponPeacetimeWearPerYear) || WeaponPeacetimeWearPerYear < 0 || WeaponPeacetimeWearPerYear > 0.20)
+                throw new ArgumentException("WeaponPeacetimeWearPerYear must lie in [0, 0.20].");
+
+            if (!(FortificationTier2PerSqrtPop > FortificationTier1PerSqrtPop))
+                throw new ArgumentException("FortificationTier2PerSqrtPop must exceed FortificationTier1PerSqrtPop.");
+            if (!Finite(FortificationTier2MinComplexity) || FortificationTier2MinComplexity < 0 || FortificationTier2MinComplexity > 1.0)
+                throw new ArgumentException("FortificationTier2MinComplexity must lie in [0, 1.0].");
+            if (FortificationTier2NonCivicMinPop < 20)
+                throw new ArgumentException("FortificationTier2NonCivicMinPop must be at least 20.");
+            if (!Finite(FortificationTier1DefenseBonus) || FortificationTier1DefenseBonus < 0 || FortificationTier1DefenseBonus > 3.0)
+                throw new ArgumentException("FortificationTier1DefenseBonus must lie in [0, 3.0].");
+            if (!Finite(FortificationTier2DefenseBonus) || FortificationTier2DefenseBonus < FortificationTier1DefenseBonus || FortificationTier2DefenseBonus > 5.0)
+                throw new ArgumentException("FortificationTier2DefenseBonus must lie in [FortificationTier1DefenseBonus, 5.0].");
+            if (FortificationTier2GarrisonFloor < FortificationTier1GarrisonFloor)
+                throw new ArgumentException("FortificationTier2GarrisonFloor must be at least FortificationTier1GarrisonFloor.");
+
+            if (BaseRaidRange < 2 || BaseRaidRange > 12)
+                throw new ArgumentException("BaseRaidRange must lie in [2, 12].");
+            if (RiverRaidRangeBonus < 0 || RiverRaidRangeBonus > 12)
+                throw new ArgumentException("RiverRaidRangeBonus must lie in [0, 12].");
+            if (SailingRaidRangeBonus < 0 || SailingRaidRangeBonus > 12)
+                throw new ArgumentException("SailingRaidRangeBonus must lie in [0, 12].");
+            if (!Finite(RiverRaidDistanceMultiplier) || !(RiverRaidDistanceMultiplier > 0) || RiverRaidDistanceMultiplier > 1.0)
+                throw new ArgumentException("RiverRaidDistanceMultiplier must lie in (0, 1.0].");
+            if (!Finite(SailingRaidDistanceMultiplier) || !(SailingRaidDistanceMultiplier > 0) || SailingRaidDistanceMultiplier > 1.0)
+                throw new ArgumentException("SailingRaidDistanceMultiplier must lie in (0, 1.0].");
+            if (!Finite(RetinueCombatWeight) || RetinueCombatWeight < 1.0 || RetinueCombatWeight > 10.0)
+                throw new ArgumentException("RetinueCombatWeight must lie in [1.0, 10.0].");
+            if (!Finite(MaxRetinueFraction) || !(MaxRetinueFraction > 0) || MaxRetinueFraction > 0.35)
+                throw new ArgumentException("MaxRetinueFraction must lie in (0, 0.35].");
+            if (!Finite(AusterityMaxRetinueFraction) || AusterityMaxRetinueFraction < MaxRetinueFraction || AusterityMaxRetinueFraction > 0.45)
+                throw new ArgumentException("AusterityMaxRetinueFraction must lie in [MaxRetinueFraction, 0.45].");
+            if (!Finite(RaidMilitiaLaborDutyShare) || RaidMilitiaLaborDutyShare < 0.05 || RaidMilitiaLaborDutyShare > 0.75)
+                throw new ArgumentException("RaidMilitiaLaborDutyShare must lie in [0.05, 0.75].");
+            if (!Finite(RaidVarianceHalfWidth) || RaidVarianceHalfWidth < 0 || RaidVarianceHalfWidth > 0.35)
+                throw new ArgumentException("RaidVarianceHalfWidth must lie in [0, 0.35].");
+            if (!Finite(RaidHerdLootRatePerYear) || RaidHerdLootRatePerYear < 0 || RaidHerdLootRatePerYear > 0.25)
+                throw new ArgumentException("RaidHerdLootRatePerYear must lie in [0, 0.25].");
+            if (!Finite(RaidMaxHerdLootFraction) || !(RaidMaxHerdLootFraction > 0) || RaidMaxHerdLootFraction > 0.90)
+                throw new ArgumentException("RaidMaxHerdLootFraction must lie in (0, 0.90].");
+            if (!Finite(RaidCaptureRatePerYear) || RaidCaptureRatePerYear < 0 || RaidCaptureRatePerYear > 0.15)
+                throw new ArgumentException("RaidCaptureRatePerYear must lie in [0, 0.15].");
+            if (!Finite(RaidMaxCaptureFraction) || !(RaidMaxCaptureFraction > 0) || RaidMaxCaptureFraction > 0.50)
+                throw new ArgumentException("RaidMaxCaptureFraction must lie in (0, 0.50].");
+            if (!Finite(RaidGoodsLootRatePerYear) || RaidGoodsLootRatePerYear < 0 || RaidGoodsLootRatePerYear > 0.25)
+                throw new ArgumentException("RaidGoodsLootRatePerYear must lie in [0, 0.25].");
+            if (!Finite(RaidDestructionRatePerYear) || RaidDestructionRatePerYear < 0 || RaidDestructionRatePerYear > 0.20)
+                throw new ArgumentException("RaidDestructionRatePerYear must lie in [0, 0.20].");
+            if (!Finite(RaidMaxDestructionFraction) || !(RaidMaxDestructionFraction > 0) || RaidMaxDestructionFraction > 0.80)
+                throw new ArgumentException("RaidMaxDestructionFraction must lie in (0, 0.80].");
+            if (!Finite(RaidBaseCombatMortalityRate) || RaidBaseCombatMortalityRate < 0 || RaidBaseCombatMortalityRate > 0.10)
+                throw new ArgumentException("RaidBaseCombatMortalityRate must lie in [0, 0.10].");
+            if (!Finite(RaidMaxMortalityRate) || RaidMaxMortalityRate < RaidBaseCombatMortalityRate || RaidMaxMortalityRate > 0.20)
+                throw new ArgumentException("RaidMaxMortalityRate must lie in [RaidBaseCombatMortalityRate, 0.20].");
+
+            if (!Finite(CaptiveFortificationPolicingReduction) || CaptiveFortificationPolicingReduction < 0 || CaptiveFortificationPolicingReduction > 0.75)
+                throw new ArgumentException("CaptiveFortificationPolicingReduction must lie in [0, 0.75].");
+            if (!Finite(CaptiveBaseEscapeRatePerYear) || CaptiveBaseEscapeRatePerYear < 0 || CaptiveBaseEscapeRatePerYear > 0.50)
+                throw new ArgumentException("CaptiveBaseEscapeRatePerYear must lie in [0, 0.50].");
+            if (!Finite(CaptiveAssimilationRatePerYear) || CaptiveAssimilationRatePerYear < 0 || CaptiveAssimilationRatePerYear > 0.20)
+                throw new ArgumentException("CaptiveAssimilationRatePerYear must lie in [0, 0.20].");
+            if (!Finite(CaptiveStratificationPush) || CaptiveStratificationPush < 0 || CaptiveStratificationPush > 0.60)
+                throw new ArgumentException("CaptiveStratificationPush must lie in [0, 0.60].");
+            if (CaptiveEscapeReturnRange < 1 || CaptiveEscapeReturnRange > 24)
+                throw new ArgumentException("CaptiveEscapeReturnRange must lie in [1, 24].");
+            if (CaptiveEscapeRefugeRange < 1 || CaptiveEscapeRefugeRange > 20)
+                throw new ArgumentException("CaptiveEscapeRefugeRange must lie in [1, 20].");
+
+            if (!Finite(MartialFeedbackStrength) || MartialFeedbackStrength < 0 || MartialFeedbackStrength > 0.30)
+                throw new ArgumentException("MartialFeedbackStrength must lie in [0, 0.30].");
+            if (!Finite(MartialFocusSteeringShift) || MartialFocusSteeringShift < 0 || MartialFocusSteeringShift > 0.75)
+                throw new ArgumentException("MartialFocusSteeringShift must lie in [0, 0.75].");
+            if (!Finite(DaughterMartialRetention) || DaughterMartialRetention < 0 || DaughterMartialRetention > 1.0)
+                throw new ArgumentException("DaughterMartialRetention must lie in [0, 1.0].");
+            if (!Finite(MartialTradeFrictionScale) || MartialTradeFrictionScale < 0 || MartialTradeFrictionScale > 0.75)
+                throw new ArgumentException("MartialTradeFrictionScale must lie in [0, 0.75].");
+            if (!Finite(PredatorTradeFrictionScale) || PredatorTradeFrictionScale < 0 || PredatorTradeFrictionScale > 1.0)
+                throw new ArgumentException("PredatorTradeFrictionScale must lie in [0, 1.0].");
+            if (!Finite(MartialImmigrationFriction) || MartialImmigrationFriction < 0 || MartialImmigrationFriction > 0.15)
+                throw new ArgumentException("MartialImmigrationFriction must lie in [0, 0.15].");
+            if (!Finite(PredatorImmigrationFriction) || PredatorImmigrationFriction < 0 || PredatorImmigrationFriction > 0.20)
+                throw new ArgumentException("PredatorImmigrationFriction must lie in [0, 0.20].");
+            if (!Finite(MartialCohesionSensitivity) || MartialCohesionSensitivity < 0 || MartialCohesionSensitivity > 0.25)
+                throw new ArgumentException("MartialCohesionSensitivity must lie in [0, 0.25].");
+            if (!Finite(IdleWarriorFeudPenalty) || IdleWarriorFeudPenalty < 0 || IdleWarriorFeudPenalty > 0.35)
+                throw new ArgumentException("IdleWarriorFeudPenalty must lie in [0, 0.35].");
         }
     }
 
@@ -485,8 +762,12 @@ namespace Anthropocene.Simulation
         public static bool Enabled(WorldState w, Camp c) => Enabled(w) && c != null && c.People != null && c.People.HasTech(NeolithicTech.CopperWorking);
         public static bool PlayerZeroTradeEnabled(SimulationConfig cfg) => Enabled(cfg) && cfg.Chalcolithic.PlayerZeroTradeEnabled;
         public static bool Infrastructure(CraftGood good) => good == CraftGood.SmelterConstruction;
+        private static bool IsCopperWeaponsGood(CraftGood good)
+            => (int)good > (int)CraftGood.CopperTools && good.ToString() == "CopperWeapons";
+
         public static bool IsCopperRecipe(CraftGood good)
-            => good == CraftGood.SmelterConstruction || good == CraftGood.CopperSmelting || good == CraftGood.CopperTools;
+            => good == CraftGood.SmelterConstruction || good == CraftGood.CopperSmelting || good == CraftGood.CopperTools
+               || IsCopperWeaponsGood(good);
 
         // ---- Mastery & Durability ----
         public static double Mastery(WorldState w, Society s)
@@ -609,6 +890,22 @@ namespace Anthropocene.Simulation
             if (!(actualWorn > 0)) return 0;
             c.Inventory.CopperTools = Math.Max(0, c.Inventory.CopperTools - actualWorn);
             double recovered = actualWorn * ch.RecastRecoveryFraction * ch.IngotsPerCopperTool;
+            c.Inventory.CopperIngots += recovered;
+            return recovered;
+        }
+
+        public static double ApplyWeaponWear(WorldState w, Camp c, double wornWeapons)
+            => ApplyWeaponWear(w, c, wornWeapons, out _);
+
+        public static double ApplyWeaponWear(WorldState w, Camp c, double wornWeapons, out double actualWorn)
+        {
+            actualWorn = 0;
+            if (!WarfareEconomy.Enabled(w) || c?.Inventory == null || !(wornWeapons > 0)) return 0;
+            var ch = w.Config.Chalcolithic;
+            actualWorn = Math.Min(Math.Max(0, c.Inventory.CopperWeapons), wornWeapons);
+            if (!(actualWorn > 0)) return 0;
+            c.Inventory.CopperWeapons = Math.Max(0, c.Inventory.CopperWeapons - actualWorn);
+            double recovered = actualWorn * ch.RecastRecoveryFraction * ch.IngotsPerCopperWeapon;
             c.Inventory.CopperIngots += recovered;
             return recovered;
         }
@@ -758,7 +1055,7 @@ namespace Anthropocene.Simulation
                 s.CraftExperience.TryGetValue(NeolithicTech.CopperWorking, out double prior);
                 s.CraftExperience[NeolithicTech.CopperWorking] = prior + work * ch.DiscoveryCraftWeight;
             }
-            else if (recipe.Good == CraftGood.CopperSmelting || recipe.Good == CraftGood.CopperTools)
+            else if (recipe.Good == CraftGood.CopperSmelting || recipe.Good == CraftGood.CopperTools || IsCopperWeaponsGood(recipe.Good))
             {
                 s.CraftExperience.TryGetValue(MasteryKey, out double prior);
                 s.CraftExperience[MasteryKey] = prior + work;
@@ -785,7 +1082,7 @@ namespace Anthropocene.Simulation
         {
             if ((int)good <= (int)TradeGood.Wood) return false;
             string name = good.ToString();
-            return name == "CopperOre" || name == "CopperIngots" || name == "CopperTools";
+            return name == "CopperOre" || name == "CopperIngots" || name == "CopperTools" || name == "CopperWeapons";
         }
 
         internal static void RecordTradeDiffusion(WorldState w, Society receiver, Society partner, TradeRecord tradeRecord, double civicVolume)

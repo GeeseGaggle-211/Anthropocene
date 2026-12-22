@@ -294,7 +294,7 @@ namespace Anthropocene.Simulation
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled;
         internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn;
         internal readonly int ProspectRadius;
         public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
@@ -346,6 +346,7 @@ namespace Anthropocene.Simulation
             CivicGovernanceEnabled = CivicGovernance.Enabled(w.Config);
             SanitationEnabled = CivicGovernance.SanitationEnabled(w.Config);
             ExpeditionsEnabled = ExpeditionEconomy.Enabled(w);
+            WarfareEnabled = WarfareEconomy.Enabled(w);
             ScoutUrgencyThreshold = ExpeditionsEnabled ? w.Config.Expeditions.ScoutUrgencyThreshold : 0.25;
             ProspectRadius = ExpeditionsEnabled ? w.Config.Expeditions.ProspectRadius : 1;
             SurveyMemoryYears = ExpeditionsEnabled ? w.Config.Expeditions.SurveyMemoryYears : 100.0;
@@ -363,7 +364,7 @@ namespace Anthropocene.Simulation
             {
                 RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
                     : index.Remembered(camp.People, Player).ToDictionary(t => t.Id));
-                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(camp.People));
+                KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(w, camp));
                 DiscoveredDistantSources = forValidation || !ExpeditionsEnabled || w.MaterialKnowledge == null
                     ? Array.Empty<DiscoveredMaterialObservation>()
                     : MaterialAccessIndex.For(w).KnownBySociety(camp.SocietyId)
@@ -843,7 +844,10 @@ namespace Anthropocene.Simulation
             int assignedHunters = o.Hunters.Sum(h => h.Population);
             double hunterShare = huntingFocus ? .55 + m.Risk * .1 : fishingFocus ? .30 : huntOpportunity ? .35 + m.Risk * .15 : .25 + m.Risk * .1;
             int desiredHunters = opportunity ? Math.Max(8, (int)Math.Round(o.LinkedPopulation * hunterShare)) : 0;
-            int dispatchable = Math.Min(o.GathererPopulation, o.CampPopulation - o.MinimumCamp - (huntingFocus ? 0 : 4));
+            var primarySettlement = o.Settlements.FirstOrDefault(s => s.Id == o.CampId);
+            int maxDispatchGatherers = o.WarfareEnabled && primarySettlement != null ? primarySettlement.FreeGatherers : o.GathererPopulation;
+            int maxDispatchPop = o.WarfareEnabled && primarySettlement != null ? primarySettlement.FreePopulation : o.CampPopulation;
+            int dispatchable = Math.Min(maxDispatchGatherers, maxDispatchPop - o.MinimumCamp - (huntingFocus ? 0 : 4));
             int allocation = Math.Min(8, Math.Min(Math.Max(0, desiredHunters - assignedHunters), dispatchable));
             if (!retainedEconomicCapital &&
                 !(economicCamp?.FishingEnabled ?? false) &&
@@ -854,8 +858,7 @@ namespace Anthropocene.Simulation
             { campChoice = new Order(OrderKind.Dispatch, o.CampId, population: allocation); result.Trace.Candidates.Add(new CandidateTrace { Plan = campChoice.ToString(), Components = "Growing population and visible subsistence opportunity; hunter share expands while preserving the camp reserve", Score = 1, Selected = true }); }
             if (o.ExpeditionsEnabled && campChoice.Kind == OrderKind.NoOp && !recallPending)
             {
-                var primary = o.Settlements.FirstOrDefault(s => s.Id == o.CampId);
-                var scoutDispatch = TryBuildScoutDispatch(o, primary);
+                var scoutDispatch = TryBuildScoutDispatch(o, primarySettlement);
                 if (scoutDispatch != null)
                 {
                     campChoice = scoutDispatch;
@@ -868,11 +871,29 @@ namespace Anthropocene.Simulation
                     });
                 }
             }
+            HashSet<int> raidingCamps = null;
+            if (o.WarfareEnabled && campChoice.Kind == OrderKind.NoOp && !recallPending && primarySettlement != null)
+            {
+                var raidOrder = TryBuildRaidOrder(o, primarySettlement, out double raidScore, out string raidComponents);
+                if (raidOrder != null)
+                {
+                    campChoice = raidOrder;
+                    raidingCamps = new HashSet<int> { primarySettlement.Id };
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = campChoice.ToString(),
+                        Components = raidComponents,
+                        Score = raidScore,
+                        Selected = true
+                    });
+                }
+            }
             // AI economic preparation is a distinct pass, even when its camp
             // movement is the submitted action. The persisted automation-Off
             // setting remains authoritative for player-issued movement.
             if (economicCamp != null) campChoice.RequestAutomaticEconomy = true;
             result.Orders.Add(campChoice);
+            HashSet<int> secondaryActed = null;
             if (o.ExpeditionsEnabled && o.Settlements.Count > 1)
             {
                 foreach (var secondary in o.Settlements.Where(s => s.Id != o.CampId && s.Population > 0).OrderBy(s => s.Id))
@@ -884,11 +905,36 @@ namespace Anthropocene.Simulation
                     if (secondary.Agriculture || secondary.Husbandry || secondary.FishingEnabled)
                         secDispatch.RequestAutomaticEconomy = true;
                     result.Orders.Add(secDispatch);
+                    if (secondaryActed == null) secondaryActed = new HashSet<int>();
+                    secondaryActed.Add(secondary.Id);
                     result.Trace.Candidates.Add(new CandidateTrace
                     {
                         Plan = secDispatch.ToString(),
                         Components = "ExpeditionScouting: dispatch bounded scout for acute " + secDispatch.ScoutObjective,
                         Score = 1,
+                        Selected = true
+                    });
+                }
+            }
+            if (o.WarfareEnabled && o.Settlements.Count > 1)
+            {
+                foreach (var secondary in o.Settlements.Where(s => s.Id != o.CampId && s.Population > 0).OrderBy(s => s.Id))
+                {
+                    if (secondaryActed != null && secondaryActed.Contains(secondary.Id)) continue;
+                    bool secRecall = o.Hunters.Any(h => h.SourceCamp == secondary.Id && h.EconomicTransitionRecall);
+                    if (secRecall) continue;
+                    var secRaid = TryBuildRaidOrder(o, secondary, out double secRaidScore, out string secRaidComponents);
+                    if (secRaid == null) continue;
+                    if (secondary.Agriculture || secondary.Husbandry || secondary.FishingEnabled)
+                        secRaid.RequestAutomaticEconomy = true;
+                    result.Orders.Add(secRaid);
+                    if (raidingCamps == null) raidingCamps = new HashSet<int>();
+                    raidingCamps.Add(secondary.Id);
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = secRaid.ToString(),
+                        Components = secRaidComponents,
+                        Score = secRaidScore,
                         Selected = true
                     });
                 }
@@ -927,6 +973,47 @@ namespace Anthropocene.Simulation
                             Score = 1,
                             Selected = true
                         });
+                    }
+                }
+            }
+            if (o.WarfareEnabled)
+            {
+                foreach (var settlement in o.Settlements.OrderBy(s => s.Id))
+                {
+                    if (settlement.Population <= 0) continue;
+                    double threatScore = ComputeThreatScore(o, settlement);
+                    bool preparingRaid = raidingCamps != null && raidingCamps.Contains(settlement.Id);
+                    var desiredPosture = DesiredSecurityPosture(settlement, threatScore, preparingRaid, settlement.Id == o.CampId && o.DeficitTurns > 0);
+                    if (desiredPosture != settlement.SecurityPosture)
+                    {
+                        var postureOrder = new Order(OrderKind.SecurityPosture, settlement.Id, target: (int)desiredPosture);
+                        if (OrderRules.Validate(o, postureOrder) == null)
+                        {
+                            result.Orders.Add(postureOrder);
+                            result.Trace.Candidates.Add(new CandidateTrace
+                            {
+                                Plan = postureOrder.ToString(),
+                                Components = "WarfareEconomy: adjust SecurityPosture from nutrition, raid exposure, fortifications and dated neighbor threat",
+                                Score = threatScore,
+                                Selected = true
+                            });
+                        }
+                    }
+                    var desiredFocus = DesiredMartialFocus(settlement, threatScore);
+                    if (desiredFocus != settlement.MartialFocus)
+                    {
+                        var focusOrder = new Order(OrderKind.MartialFocus, settlement.Id, target: (int)desiredFocus);
+                        if (OrderRules.Validate(o, focusOrder) == null)
+                        {
+                            result.Orders.Add(focusOrder);
+                            result.Trace.Candidates.Add(new CandidateTrace
+                            {
+                                Plan = focusOrder.ToString(),
+                                Components = "WarfareEconomy: adjust MartialFocus from dated frontier threat, trade volume and current martial ethos",
+                                Score = threatScore,
+                                Selected = true
+                            });
+                        }
                     }
                 }
             }
@@ -1019,6 +1106,229 @@ namespace Anthropocene.Simulation
                 s.CivicStratification >= 0.30 && s.CrowdingMortalityRate >= 0.025)
                 return ImmigrationPolicy.Restricted;
             return ImmigrationPolicy.Neutral;
+        }
+        private static int EstimateOwnMilitaryBand(SettlementObservation s)
+        {
+            if (s == null || s.Population <= 0) return 0;
+            int retinue = s.RetinuePopulation;
+            double retFrac = retinue / Math.Max(1.0, (double)s.Population);
+            if ((s.FortificationTier >= 2 && s.FortificationCoverage >= 0.5 && retinue >= 10) || (retinue >= 20 && retFrac >= 0.08))
+                return 4;
+            if ((retinue >= 8 && retFrac >= 0.05) || s.FortificationTier >= 2)
+                return 3;
+            if (retinue >= 2 || s.FortificationTier >= 1)
+                return 2;
+            return 1;
+        }
+        private static double ComputeThreatScore(AgentObservation o, SettlementObservation s)
+        {
+            if (o == null || s == null || s.Population <= 0) return 0;
+            double raidExp = Numbers.Clamp(s.RecentRaidExposure, 0, 1);
+            double neighborThreat = 0;
+            if (o.KnownSettlements != null && o.KnownSettlements.Count > 0)
+            {
+                int ownMil = EstimateOwnMilitaryBand(s);
+                HashSet<int> raidable = s.RaidTargetCamps != null && s.RaidTargetCamps.Length > 0
+                    ? new HashSet<int>(s.RaidTargetCamps) : null;
+                for (int i = 0; i < o.KnownSettlements.Count; i++)
+                {
+                    var k = o.KnownSettlements[i];
+                    if (k == null || k.Moved || k.Tile < 0 || k.Owner == o.Player || k.Camp == s.Id) continue;
+                    int d = o.Map.Distance(s.Tile, k.Tile);
+                    bool inReach = (raidable != null && raidable.Contains(k.Camp)) || d <= 6 || k.RiverCorridor || k.SailingCorridor;
+                    if (!inReach) continue;
+                    double predatorWeight = (Numbers.Clamp(k.PredatorBand, 0, 3) / 3.0) * 0.65;
+                    double strongerWeight = k.MilitaryBand > ownMil ? 0.25 * (k.MilitaryBand - ownMil) : 0.0;
+                    double copperWeight = k.CopperArmingBand >= 2 && s.CopperWeapons < 1.0 ? 0.15 : 0.0;
+                    double prox = (k.RiverCorridor || k.SailingCorridor)
+                        ? Math.Exp(-d * 0.50 / 6.0)
+                        : Math.Exp(-d / 5.5);
+                    neighborThreat += (predatorWeight + strongerWeight + copperWeight) * prox;
+                }
+            }
+            return Numbers.Clamp(0.95 * raidExp + 0.55 * Numbers.Clamp(neighborThreat, 0, 1.5), 0, 1.5);
+        }
+        private static SecurityPosture DesiredSecurityPosture(SettlementObservation s, double threatScore, bool preparingRaid, bool observationDeficit)
+        {
+            if (s.Nutrition < 0.85 - 1e-9 || s.CampDeficitTurns > 0 || observationDeficit)
+                return SecurityPosture.Normal;
+            if (s.RecentRaidExposure >= 0.45 && s.FortificationCoverage < 0.50 && threatScore >= 0.80)
+                return SecurityPosture.MartialAusterity;
+            if (threatScore >= 0.35 || preparingRaid)
+                return SecurityPosture.Alert;
+            return SecurityPosture.Normal;
+        }
+        private static MartialFocus DesiredMartialFocus(SettlementObservation s, double threatScore)
+        {
+            int tradeCount = s.OwnTrades != null ? s.OwnTrades.Length : 0;
+            if (tradeCount >= 2 && threatScore < 0.15 && s.CivicMartialEthos > 0.15)
+                return MartialFocus.Conciliatory;
+            if (threatScore >= 0.70 && s.CivicMartialEthos < 0.10)
+                return MartialFocus.Martial;
+            return MartialFocus.Auto;
+        }
+        private static Order TryBuildRaidOrder(AgentObservation o, SettlementObservation s, out double bestUtility, out string components)
+        {
+            bestUtility = double.NegativeInfinity;
+            components = null;
+            if (!o.WarfareEnabled || s == null || s.RaidTargetCamps == null || s.RaidTargetCamps.Length == 0)
+                return null;
+            if (s.Population < 30 || s.FreePopulation < 24 || s.FreePopulation < o.MinimumCamp)
+                return null;
+            if (s.CampFoodReserveTurns < 1.0 - 1e-9 || s.Nutrition < 0.90 - 1e-9 || s.CampDeficitTurns > 0 || (s.Id == o.CampId && o.DeficitTurns > 0))
+                return null;
+            if (o.KnownSettlements == null || o.KnownSettlements.Count == 0)
+                return null;
+
+            double m = Numbers.Clamp(s.CivicMartialEthos, -1, 1);
+            double p = Numbers.Clamp(s.CivicStratification, -1, 1);
+            int rA = Math.Max(0, s.RetinuePopulation);
+            int freeAvail = Math.Max(0, s.FreePopulation - rA);
+            double postureBonus = s.SecurityPosture == SecurityPosture.Alert ? 0.05
+                : s.SecurityPosture == SecurityPosture.MartialAusterity ? 0.10 : 0.0;
+            double mShare = Numbers.Clamp(0.18 + 0.08 * Math.Max(0, -p) + 0.10 * m + postureBonus, 0.08, 0.38);
+            int lA = (int)Math.Floor(freeAvail * mShare);
+            if (lA <= 0 && rA == 0) lA = Math.Min(freeAvail, Math.Max(1, freeAvail / 5));
+
+            double covWepR = rA > 0 ? Numbers.Clamp(s.CopperWeapons / Math.Max(1.0, (double)rA), 0, 1) : 0;
+            double mWepR = 1.0 + (0.85 + 0.25 * Numbers.Clamp(s.CopperMastery, 0, 1)) * covWepR;
+            double remWep = Math.Max(0, s.CopperWeapons - rA);
+            double covWepL = lA > 0 ? Numbers.Clamp(remWep / Math.Max(1.0, (double)lA), 0, 1) : 0;
+            double mWepL = 1.0 + 0.40 * covWepL;
+            double mPR = 1.0 + 0.15 * Math.Max(0, p);
+            double mOff = 1.0 + 0.28 * m;
+            double ownBaseOffPower = (rA * 3.2 * mWepR * mPR + lA * mWepL) * mOff;
+            if (!(ownBaseOffPower > 1e-6)) return null;
+
+            double fixedShare = s.FixedHousing > 0 ? Numbers.Clamp((s.FixedHousing * 4.0) / Math.Max(1.0, (double)s.Population), 0, 1) : 0;
+            double infraBonus = (s.KilnCapacity > 1e-6 ? 0.15 : 0.0)
+                              + (s.SmelterCapacity > 1e-6 ? 0.15 : 0.0)
+                              + (s.IsVillage ? 0.20 : 0.0);
+            double tradeShare = s.OwnTrades != null ? Numbers.Clamp(s.OwnTrades.Length / 4.0, 0, 1) * 0.25 : 0;
+            double ownSunkExposure = Numbers.Clamp(0.45 * fixedShare + infraBonus + tradeShare, 0, 1);
+
+            HashSet<int> tradePartners = null;
+            if (s.OwnTrades != null && s.OwnTrades.Length > 0)
+            {
+                tradePartners = new HashSet<int>();
+                for (int i = 0; i < s.OwnTrades.Length; i++)
+                {
+                    var tr = s.OwnTrades[i];
+                    if (tr == null) continue;
+                    int other = tr.Requester == s.Id ? tr.Responder : tr.Requester;
+                    if (other != s.Id) tradePartners.Add(other);
+                }
+            }
+
+            Dictionary<int, double> kinAffinityByPlayer = null;
+            if (o.KinRelations != null && o.KinRelations.Count > 0)
+            {
+                kinAffinityByPlayer = new Dictionary<int, double>();
+                for (int i = 0; i < o.KinRelations.Count; i++)
+                {
+                    var kr = o.KinRelations[i];
+                    if (kr == null) continue;
+                    kinAffinityByPlayer.TryGetValue(kr.Player, out double prior);
+                    if (kr.Affinity > prior) kinAffinityByPlayer[kr.Player] = kr.Affinity;
+                }
+            }
+
+            var contactsByCamp = new Dictionary<int, SettlementContactObservation>(o.KnownSettlements.Count);
+            for (int i = 0; i < o.KnownSettlements.Count; i++)
+            {
+                var kc = o.KnownSettlements[i];
+                if (kc != null && !contactsByCamp.ContainsKey(kc.Camp))
+                    contactsByCamp[kc.Camp] = kc;
+            }
+
+            int bestTarget = -1;
+            uint bestHash = uint.MaxValue;
+            double bestRatio = 0;
+            double minRatio = 1.65 - 0.45 * m;
+
+            for (int i = 0; i < s.RaidTargetCamps.Length; i++)
+            {
+                int targetCampId = s.RaidTargetCamps[i];
+                if (!contactsByCamp.TryGetValue(targetCampId, out var k)) continue;
+                if (k.Moved || k.Tile < 0 || k.Owner == o.Player || k.Camp == s.Id) continue;
+
+                // Trade-partner restraint: preserve active trade corridors unless heavily warlike and predatory.
+                if (tradePartners != null && tradePartners.Contains(targetCampId)
+                    && !(m > 0.50 && s.PredatorReputation > 0.40))
+                    continue;
+
+                int hexDist = o.Map.Distance(s.Tile, k.Tile);
+                double dEst = k.SailingCorridor ? hexDist * 0.50
+                    : k.RiverCorridor ? hexDist * 0.55
+                    : hexDist * 1.10;
+                double projEst = Math.Exp(-dEst / 5.5);
+                double projOffEst = ownBaseOffPower * projEst;
+
+                double sizeWeight = k.SizeBand == 1 ? 7.0
+                    : k.SizeBand == 2 ? 16.0
+                    : k.SizeBand == 3 ? 42.0
+                    : k.SizeBand >= 4 ? 95.0 : 22.0;
+                double milWeight = k.MilitaryBand == 1 ? 1.00
+                    : k.MilitaryBand == 2 ? 1.55
+                    : k.MilitaryBand == 3 ? 2.35
+                    : k.MilitaryBand >= 4 ? 3.50 : 1.45;
+                double copperWeight = k.CopperArmingBand >= 2 ? 1.45
+                    : k.CopperArmingBand == 1 ? 1.20 : 1.00;
+                double fortWeight = k.FortificationBand >= 2 ? 2.70
+                    : k.FortificationBand == 1 ? 1.60 : 1.00;
+
+                double targetDefEst = sizeWeight * milWeight * copperWeight * fortWeight;
+                double rEst = projOffEst / Math.Max(1.0, targetDefEst);
+
+                bool retaliation = k.PredatorBand >= 2 && s.RecentRaidExposure > 0.30;
+                // Pacifistic restraint: skip aggressive raiding when M < -0.35; retaliate only with overwhelming edge.
+                if (m < -0.35 && (!retaliation || rEst < 2.1))
+                    continue;
+                double pacifistReluctance = !retaliation && m < -0.10
+                    ? Numbers.Clamp((-0.10 - m) / 0.25, 0.0, 1.0)
+                    : 0.0;
+                double effectiveMinRatio = minRatio + 0.35 * pacifistReluctance;
+                if (rEst < effectiveMinRatio)
+                    continue;
+
+                double wealthAppeal = k.WealthBand == 1 ? 0.50
+                    : k.WealthBand == 2 ? 0.85
+                    : k.WealthBand == 3 ? 1.25
+                    : k.WealthBand >= 4 ? 1.65 : 0.55;
+                double sizeAppeal = k.SizeBand == 1 ? 0.85
+                    : k.SizeBand == 2 ? 1.05
+                    : k.SizeBand == 3 ? 1.25
+                    : k.SizeBand >= 4 ? 1.40 : 0.90;
+                double lootAppeal = wealthAppeal * sizeAppeal * (k.RiverCorridor || k.SailingCorridor ? 1.20 : 1.0);
+                double casualtyRisk = 0.35 * fortWeight * copperWeight;
+                double kinPenalty = 0;
+                if (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(k.Owner, out double kinAff))
+                    kinPenalty = 0.60 * kinAff;
+
+                double utility = lootAppeal * projEst - casualtyRisk / rEst - 0.45 * ownSunkExposure - kinPenalty
+                    - 0.28 * pacifistReluctance
+                    + (retaliation ? 0.20 : 0.0);
+                if (utility <= 0.25) continue;
+
+                uint tieHash = Numbers.Hash(o.PolicySeed, 617, s.Id ^ targetCampId, o.Turn);
+                if (bestTarget < 0
+                    || utility > bestUtility + 1e-9
+                    || (Math.Abs(utility - bestUtility) <= 1e-9
+                        && (tieHash < bestHash || (tieHash == bestHash && targetCampId < bestTarget))))
+                {
+                    bestTarget = targetCampId;
+                    bestUtility = utility;
+                    bestHash = tieHash;
+                    bestRatio = rEst;
+                }
+            }
+
+            if (bestTarget < 0) return null;
+            var candidate = new Order(OrderKind.LaunchRaid, s.Id, target: bestTarget);
+            if (OrderRules.Validate(o, candidate) != null) return null;
+            components = "WarfareEconomy: LaunchRaid scored from dated qualitative intel bands (rEst="
+                + bestRatio.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ")";
+            return candidate;
         }
         private static Order Select(AgentObservation o, List<Candidate> candidates, DecisionTrace trace)
         {
@@ -1486,7 +1796,9 @@ namespace Anthropocene.Simulation
                 return null;
             int activeScouts = o.Hunters.Count(h => h.SourceCamp == s.Id && h.ScoutObjective != ScoutObjective.None);
             if (activeScouts >= MaxActiveScoutsPerCamp) return null;
-            int dispatchable = Math.Min(s.Gatherers, s.Population - o.MinimumCamp - ScoutCampSafetyMargin);
+            int maxGatherers = o.WarfareEnabled || s.Captives > 0 ? s.FreeGatherers : s.Gatherers;
+            int availPop = o.WarfareEnabled || s.Captives > 0 ? s.FreePopulation : s.Population;
+            int dispatchable = Math.Min(maxGatherers, availPop - o.MinimumCamp - ScoutCampSafetyMargin);
             if (dispatchable < MinimumScoutPopulation) return null;
             int scoutPop = Math.Min(MaximumScoutPopulation, Math.Max(MinimumScoutPopulation, Math.Min(dispatchable, Math.Max(MinimumScoutPopulation, s.Population / 8))));
             if (o.DeficitTurns > 0 || s.CampDeficitTurns > 0) return null;

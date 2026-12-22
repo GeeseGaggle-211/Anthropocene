@@ -160,12 +160,15 @@ namespace Anthropocene.Simulation
             double shareNow = Share(residents, fixedPeople, portable), shareRelieved = Share(stay, fixedPeople, portable * (1 - f));
             double shareAfter = shareNow + relief * (shareRelieved - shareNow);
             bool civicEnabled = CivicGovernance.Enabled(cfg);
+            bool warfareEnabled = WarfareEconomy.Enabled(cfg);
             double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
+            if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(w, camp);
             double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+            if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(w, camp);
             double sNow = NeolithicProduction.SocialCohesion(n, shareNow, residents, civicMult), sAfter = NeolithicProduction.SocialCohesion(n, shareAfter, stay, civicMult);
             double qNow = b0 * Coverage(e, housingNow) * sNow;
             double qAfter = stayFood * Coverage(e, housingAfter) * sAfter;
-            if (civicEnabled)
+            if (civicEnabled || warfareEnabled)
             {
                 qNow = Numbers.Clamp(qNow * eqMult, 0, 1);
                 qAfter = Numbers.Clamp(qAfter * eqMult, 0, 1);
@@ -179,7 +182,10 @@ namespace Anthropocene.Simulation
                 ? e
                 : floor + (1 - floor) * Numbers.Clamp((cfg.TurnDays / cfg.DaysPerYear) / n.RudimentaryExpectationRampYears, 0, 1);
             var own = DaughterShelter(w, camp, nd);
-            double housingD = Housing(nd, own.Total), cohesionD = NeolithicProduction.SocialCohesion(n, Share(nd, own.Fixed, own.Light), nd, 1);
+            double daughterCohesionMult = warfareEnabled
+                ? Numbers.Clamp(1.0 - cfg.Chalcolithic.MartialCohesionSensitivity * Numbers.Clamp(cfg.Chalcolithic.DaughterMartialRetention * Numbers.Clamp(camp.CivicMartialEthos, -1, 1), -1, 1), 0.75, 1.12)
+                : 1;
+            double housingD = Housing(nd, own.Total), cohesionD = NeolithicProduction.SocialCohesion(n, Share(nd, own.Fixed, own.Light), nd, daughterCohesionMult);
             double qd = Numbers.Clamp(vetoFood, 0, 1) * Coverage(daughterExpectation, housingD) * cohesionD;
             double qdExpected = Numbers.Clamp(daughterFood, 0, 1) * Numbers.Clamp(daughterWater, 0, 1) * Coverage(e, housingD) * cohesionD;
             if (civicEnabled)
@@ -275,9 +281,13 @@ namespace Anthropocene.Simulation
                 expectation = camp.RudimentaryExpectation > 0 ? camp.RudimentaryExpectation : floor + (1 - floor) * Numbers.Clamp(camp.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
                 shelter = NeolithicProduction.HousingCapacity(w, camp, w.Days);
                 b0 = camp.FoodNeedsMetRatio * camp.WaterNeedsMetRatio;
-                civicEnabled = CivicGovernance.Enabled(w.Config);
-                civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
-                eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+                bool civic = CivicGovernance.Enabled(w.Config);
+                bool warfare = WarfareEconomy.Enabled(w.Config);
+                civicEnabled = civic || warfare;
+                civicMult = civic ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
+                if (warfare) civicMult *= WarfareEconomy.CohesionMultiplier(w, camp);
+                eqMult = civic ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+                if (warfare) eqMult *= WarfareEconomy.AusterityQoLMultiplier(w, camp);
             }
             public double At(int people)
             {
@@ -622,8 +632,12 @@ namespace Anthropocene.Simulation
             var w = context.World; var cfg = w.Config; var e = new Evaluation { Camp = camp };
             var regime = RegimeOf(w, camp); var policy = camp.FissionPolicy; var cached = camp.FissionDestination;
             if (cached != null && cached.Regime != (int)regime) { e.ClearTarget = true; e.Invalidations++; cached = null; }
-            int residents = camp.Population, n0 = Kinship.DaughterSize(residents, policy), minimum = cfg.FissionMinimumDaughter;
+            int residents = camp.Population, minimum = cfg.FissionMinimumDaughter;
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            int freeResidents = warfareEnabled ? WarfareEconomy.FreePopulation(camp) : residents;
+            int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
+            if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             double met = camp.FoodNeedsMetRatio * camp.WaterNeedsMetRatio;
             int short0 = met < 1 - 1e-9 ? (int)Math.Ceiling(residents * (1 - met) - 1e-9) : 0;
@@ -707,8 +721,12 @@ namespace Anthropocene.Simulation
             var regime = RegimeOf(w, camp); var policy = camp.FissionPolicy; var cached = camp.FissionDestination;
             // A change of subsistence regime invalidates the cached destination regardless of the push.
             if (cached != null && cached.Regime != (int)regime) { e.ClearTarget = true; e.Invalidations++; cached = null; }
-            int residents = camp.Population, n0 = Kinship.DaughterSize(residents, policy), minimum = cfg.FissionMinimumDaughter;
+            int residents = camp.Population, minimum = cfg.FissionMinimumDaughter;
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            int freeResidents = warfareEnabled ? WarfareEconomy.FreePopulation(camp) : residents;
+            int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
+            if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
             // The daughter is a smaller group than the parent that remains and meets the minimum viable population.
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             if (!crowdLegal && largest < minimum) return e;
@@ -741,14 +759,17 @@ namespace Anthropocene.Simulation
             bool civicEnabled = CivicGovernance.Enabled(cfg);
             var (daughterC, daughterP) = civicEnabled ? CivicGovernance.DaughterCoordinates(w, camp) : (0.0, 0.0);
             double daughterEqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplierFor(cfg, daughterC, daughterP, 0) : 1;
+            double daughterCohesionMult = warfareEnabled
+                ? Numbers.Clamp(1.0 - cfg.Chalcolithic.MartialCohesionSensitivity * Numbers.Clamp(cfg.Chalcolithic.DaughterMartialRetention * Numbers.Clamp(camp.CivicMartialEthos, -1, 1), -1, 1), 0.75, 1.12)
+                : 1;
             foreach (int candidateSize in candidateSizes)
             {
                 // Full F/C/H/W and zero linked-settlement density are the best
                 // physically possible new-site services at this headcount.
-                double daughterQoLUpper = civicEnabled
+                double daughterQoLUpper = civicEnabled || warfareEnabled
                     ? Numbers.Clamp(Math.Max(
-                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 0, candidateSize),
-                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize)) * daughterEqMult, 0, 1)
+                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 0, candidateSize, daughterCohesionMult),
+                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize, daughterCohesionMult)) * daughterEqMult, 0, 1)
                     : NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize);
                 var daughterRatesLower = PhysicalDemography.Rates(cfg, candidateSize, 1, 1,
                     candidateSize, false);
@@ -1203,6 +1224,7 @@ namespace Anthropocene.Simulation
             }
             else SplitWorkforce(parent, camp, before, n);
             parent.Population = before - n;
+            if (parent.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(parent, before, 0);
             // Same economic settings; automation continuous so the AI economy runs. Fission policy Neutral, no destination.
             camp.CraftingPriorities = new CraftingPriorities { HandTools = parent.CraftingPriorities.HandTools, Pots = parent.CraftingPriorities.Pots, Cloth = parent.CraftingPriorities.Cloth, FarmTools = parent.CraftingPriorities.FarmTools, Housing = parent.CraftingPriorities.Housing, Tools = parent.CraftingPriorities.Tools, AnimalFabric = parent.CraftingPriorities.AnimalFabric, LightHousing = parent.CraftingPriorities.LightHousing, HerdingTools = parent.CraftingPriorities.HerdingTools, FishingTools = parent.CraftingPriorities.FishingTools };
             camp.StonePriority = parent.StonePriority; camp.ClayPriority = parent.ClayPriority; camp.WoodPriority = parent.WoodPriority;
@@ -1211,6 +1233,7 @@ namespace Anthropocene.Simulation
             camp.CultivationFocusTile = -1; camp.EconomyAutomationTurns = -1;
             camp.FissionPolicy = FissionPolicy.Neutral; camp.FissionDestination = null; parent.FissionDestination = null;
             CivicGovernance.InitializeDaughterView(w, parent, camp);
+            WarfareEconomy.InitializeDaughterView(w, parent, camp);
             // Domestic herds move in the same fraction (whole animals, rounded down; the parent keeps the remainder).
             int animals = 0;
             // Animal textile need: a herding parent's daughter leaves with at least one animal of a herd that keeps

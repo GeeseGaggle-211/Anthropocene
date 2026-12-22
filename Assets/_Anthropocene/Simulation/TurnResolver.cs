@@ -100,6 +100,16 @@ namespace Anthropocene.Simulation
                 var camp = w.Camps.First(c => c.Id == order.Entity);
                 camp.CivicFocus = (CivicFocus)order.Target;
             }
+            foreach (var order in locked.Where(o => o.Kind == OrderKind.MartialFocus).OrderBy(o => o.Entity))
+            {
+                var camp = w.Camps.First(c => c.Id == order.Entity);
+                camp.MartialFocus = (MartialFocus)order.Target;
+            }
+            foreach (var order in locked.Where(o => o.Kind == OrderKind.SecurityPosture).OrderBy(o => o.Entity))
+            {
+                var camp = w.Camps.First(c => c.Id == order.Entity);
+                camp.SecurityPosture = (SecurityPosture)order.Target;
+            }
             foreach (var order in locked.Where(o => o.Kind == OrderKind.Economy).OrderBy(o => o.Entity))
             {
                 var camp = w.Camps.First(c => c.Id == order.Entity);
@@ -171,6 +181,7 @@ namespace Anthropocene.Simulation
                     camp.DeathRemainder -= hunter.DeathRemainder;
                 }
                 camp.Population -= order.Population;
+                if (camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, before, 0);
                 w.Hunters.Add(hunter); record.Log("Tribe " + camp.Player + " dispatched " + hunter.Population + " hunters [" + hunter.Id + "].");
             }
             if (ExpeditionEconomy.Enabled(w))
@@ -189,10 +200,27 @@ namespace Anthropocene.Simulation
                     planning, record);
                 Supply.DepositReturns(w, record);
             }
+            if (WarfareEconomy.Enabled(w))
+            {
+                foreach (var c in w.Camps) { c.MobilizedMilitia = 0; c.PendingWarfareMortalityRate = 0; }
+                if (prepared.Raids != null && prepared.Raids.Count > 0)
+                {
+                    var campsById = w.Camps.ToDictionary(c => c.Id);
+                    for (int i = 0; i < prepared.Raids.Count; i++)
+                    {
+                        var plan = prepared.Raids[i];
+                        if (campsById.TryGetValue(plan.AttackerCamp, out var att) && att.Population > 0)
+                        {
+                            plan.MobilizedMilitia = WarfareEconomy.ComputeOffensiveMilitia(w, att);
+                            att.MobilizedMilitia = plan.MobilizedMilitia;
+                        }
+                    }
+                }
+            }
             var touched = new Dictionary<int, TileChange>();
             Action<int> touch = id => { if (!touched.ContainsKey(id)) touched[id] = new TileChange { Tile = id, BeforeFood = w.Tiles[id].Food, BeforePotentialFood = w.Tiles[id].PotentialFood, BeforeFreshwater = w.Tiles[id].Freshwater, BeforeLandCondition = w.Tiles[id].LandCondition, BeforeAquaticCondition = w.Tiles[id].AquaticCondition }; };
             using (PhaseProfile.Scope("Economy")) ResolveEcology(w, locked, establishedHunters, record, touch,
-                prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans);
+                prepared.Needs, prepared.AbandoningVillages, prepared.FishingPlans, prepared.Raids);
             Trade.Finish(w, trade, record);PastureEconomy.Close(w,record);LivestockEconomy.Close(w,trade,record);
             ExpeditionEconomy.CanonicalizeReports(record);
             foreach(var c in w.Camps){c.PastureRuntime=null;c.DraftRuntime=null;c.LivestockSavingsTarget=0;c.ExpeditionRuntime=null;} LastMetrics.TradesSettled = record.Trades.Count; trade = null;
@@ -234,6 +262,7 @@ namespace Anthropocene.Simulation
             CopperEconomy.Close(w, record, horizon.Years);
             FoodPreservation.Close(w, record);
             CivicGovernance.Close(w, record, horizon.Years);
+            WarfareEconomy.Close(w, record, horizon.Years);
             using (PhaseProfile.Scope("FieldDomestication")) fieldContact.Resolve(w, record);
             if (ExpeditionEconomy.Enabled(w))
                 using (PhaseProfile.Scope("Prospecting"))
@@ -280,7 +309,19 @@ namespace Anthropocene.Simulation
             // Remembered contact knowledge: end-of-turn, after movement and placement, from the post-turn vision.
             phaseTimer.Restart(); using (PhaseProfile.Scope("ContactKnowledge"))
             {
-                ContactKnowledge.EndTurn(w, execution);
+                ContactKnowledge.EndTurn(w, execution, locked);
+                if (WarfareEconomy.Enabled(w) && record.Raids != null && record.Raids.Count > 0)
+                {
+                    var campsById = w.Camps.ToDictionary(c => c.Id);
+                    for (int i = 0; i < record.Raids.Count; i++)
+                    {
+                        var r = record.Raids[i];
+                        if (r == null || r.Status == "Aborted" || r.Status == "Evaded") continue;
+                        if (!campsById.TryGetValue(r.Attacker, out var att) || !campsById.TryGetValue(r.Defender, out var def)) continue;
+                        if (att.People != null && def.Population > 0) ContactKnowledge.RecordRaid(w, att.People, def);
+                        if (def.People != null && att.Population > 0) ContactKnowledge.RecordRaid(w, def.People, att);
+                    }
+                }
                 UpdateFishingGroundKnowledge(w, prepared.FishingPlans, record, resolvedFisheryOperations);
                 if (ExpeditionEconomy.Enabled(w)) ExpeditionEconomy.PruneSurveyMemory(w);
             }
@@ -483,6 +524,7 @@ namespace Anthropocene.Simulation
                     }
                     CivicGovernance.ReleaseAbandoned(camp);
                     CopperEconomy.ReleaseAbandoned(w, camp);
+                    WarfareEconomy.ReleaseAbandoned(w, camp);
                     camp.Moves++; camp.StationaryTurns = 0;
                     // Settled expectations survive abandonment, so fixed
                     // housing left behind hurts QoL under the same formula.
@@ -647,7 +689,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
-            KilnEconomy.Validate(w); WeirEconomy.Validate(w); CopperEconomy.Validate(w); PastureEconomy.Validate(w);LivestockEconomy.Validate(w);ExpeditionEconomy.Validate(w);
+            KilnEconomy.Validate(w); WeirEconomy.Validate(w); CopperEconomy.Validate(w); WarfareEconomy.Validate(w); PastureEconomy.Validate(w);LivestockEconomy.Validate(w);ExpeditionEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

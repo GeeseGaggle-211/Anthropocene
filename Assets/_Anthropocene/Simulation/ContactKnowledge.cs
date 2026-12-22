@@ -5,17 +5,29 @@ using System.Runtime.Serialization;
 
 namespace Anthropocene.Simulation
 {
-    public enum ContactSource { Sighting, Trade, Kin, Migration }
+    public enum ContactSource { Sighting, Trade, Kin, Migration, Raid, Scout }
 
     // A snapshot of where one foreign camp was last known. It carries location
-    // only: no population, stores, orders or movement. Tile is -1 once the camp
-    // was found to have left its recorded tile (Moved, location unknown).
+    // and, when Chalcolithic warfare is enabled, dated qualitative intelligence
+    // bands only: no exact population, stores, raw internal ethos, orders or
+    // movement. Tile is -1 once the camp was found to have left its recorded tile.
     [Serializable]
     public sealed class SettlementContact
     {
         public int Camp, Owner, Tile, Turn;
         public ContactSource Source;
         public bool Moved;
+#pragma warning disable SYSLIB0050
+        [OptionalField] public int IntelTurn;
+        [OptionalField] public int SizeBand;          // 0=unknown, 1:<40, 2:40..149, 3:150..499, 4:500+
+        [OptionalField] public int FortificationBand; // 0=none/unknown, 1=Palisade, 2=Ramparts
+        [OptionalField] public int MilitaryBand;      // 0=unknown, 1=Light/Militia, 2=Guarded, 3=Strong Retinue, 4=Formidable
+        [OptionalField] public int CopperArmingBand;  // 0=none/unknown, 1=Sparse, 2=Copper-Armed
+        [OptionalField] public int WealthBand;        // 0=unknown, 1=Lean, 2=Modest, 3=Rich, 4=Prosperous
+        [OptionalField] public int PredatorBand;      // 0=peaceful/unknown, 1=Opportunist, 2=Predator, 3=Chronic Raider
+        [OptionalField] public int PatronBand;        // 0=none/unknown, 1=Fair Partner, 2=Reliable Patron (Slice C seam)
+        [OptionalField] public int PolityId;          // 0=independent (Slice C seam)
+#pragma warning restore SYSLIB0050
         public SettlementContact Copy() => (SettlementContact)MemberwiseClone();
     }
 
@@ -136,10 +148,14 @@ namespace Anthropocene.Simulation
             return ~lo;
         }
         internal void Upsert(int camp, int owner, int tile, int turn, ContactSource source)
+            => UpsertAndGet(camp, owner, tile, turn, source);
+        internal SettlementContact UpsertAndGet(int camp, int owner, int tile, int turn, ContactSource source)
         {
             int at = Index(camp);
-            if (at >= 0) { var c = Contacts[at]; c.Owner = owner; c.Tile = tile; c.Turn = turn; c.Source = source; c.Moved = false; }
-            else Contacts.Insert(~at, new SettlementContact { Camp = camp, Owner = owner, Tile = tile, Turn = turn, Source = source });
+            if (at >= 0) { var c = Contacts[at]; c.Owner = owner; c.Tile = tile; c.Turn = turn; c.Source = source; c.Moved = false; return c; }
+            var created = new SettlementContact { Camp = camp, Owner = owner, Tile = tile, Turn = turn, Source = source };
+            Contacts.Insert(~at, created);
+            return created;
         }
     }
 
@@ -169,7 +185,23 @@ namespace Anthropocene.Simulation
         public readonly int Camp, Owner, Tile, Turn;
         public readonly ContactSource Source;
         public readonly bool Moved;
-        internal SettlementContactObservation(SettlementContact c) { Camp = c.Camp; Owner = c.Owner; Tile = c.Moved ? -1 : c.Tile; Turn = c.Turn; Source = c.Source; Moved = c.Moved; }
+        public readonly int IntelTurn, SizeBand, FortificationBand, MilitaryBand, CopperArmingBand, WealthBand, PredatorBand, PatronBand, PolityId;
+        public readonly bool RiverCorridor, SailingCorridor;
+        internal SettlementContactObservation(SettlementContact c, bool riverCorridor = false, bool sailingCorridor = false)
+        {
+            Camp = c.Camp; Owner = c.Owner; Tile = c.Moved ? -1 : c.Tile; Turn = c.Turn; Source = c.Source; Moved = c.Moved;
+            IntelTurn = c.IntelTurn;
+            SizeBand = c.SizeBand;
+            FortificationBand = c.FortificationBand;
+            MilitaryBand = c.MilitaryBand;
+            CopperArmingBand = c.CopperArmingBand;
+            WealthBand = c.WealthBand;
+            PredatorBand = c.PredatorBand;
+            PatronBand = c.PatronBand;
+            PolityId = c.PolityId;
+            RiverCorridor = !c.Moved && riverCorridor;
+            SailingCorridor = !c.Moved && sailingCorridor;
+        }
     }
 
     // Remembered knowledge: explored static geography and known-settlement
@@ -185,7 +217,7 @@ namespace Anthropocene.Simulation
         public static bool Remembers(Society s) => s.Progression.Era != Era.Paleolithic || s.Technology != Technology.None;
         public static ContactMemory MemoryOf(WorldState w, Society s) => s.Memory ?? (s.Memory = new ContactMemory(w.Config.Width));
 
-        private sealed class Sighting { public int Camp, Owner, Tile; }
+        private sealed class Sighting { public int Camp, Owner, Tile; public ContactSource Source; public bool DirectVision; }
         private sealed class Update { public Society Society; public int[] Tiles; public HashSet<int> Vision; public Sighting[] Seen; }
 
         // Hinterland radius of a camp that has stayed `stationaryTurns` turns with `population` residents: it grows by HinterlandRingsPerTurn
@@ -199,7 +231,7 @@ namespace Anthropocene.Simulation
             return Math.Max(vision, (int)Math.Min(Math.Min(grown, cap), cfg.HinterlandMaxRadius));
         }
 
-        public static void EndTurn(WorldState w, PhaseExecution execution = null)
+        public static void EndTurn(WorldState w, PhaseExecution execution = null, IReadOnlyList<Order> lockedOrders = null)
         {
             var societies = w.Societies.Where(Remembers).OrderBy(s => s.Id).ToArray();
             if (societies.Length == 0) return;
@@ -216,6 +248,7 @@ namespace Anthropocene.Simulation
             var campsByTile = new Dictionary<int, List<Camp>>();
             foreach (var c in w.Camps) { if (!campsByTile.TryGetValue(c.Tile, out var list)) campsByTile[c.Tile] = list = new List<Camp>(); list.Add(c); }
             bool chalcolithic = CopperEconomy.Enabled(w);
+            bool warfare = WarfareEconomy.Enabled(w);
             TradeCorridorIndex corridors = null;
             Dictionary<int, List<Camp>> activeCampsBySociety = null;
             int riverContactRange = 0, sailingContactRange = 0;
@@ -234,6 +267,52 @@ namespace Anthropocene.Simulation
                     list.Add(c);
                 }
             }
+            Dictionary<int, List<int>> scoutSources = null;
+            Dictionary<int, Camp> campsById = null;
+            Dictionary<int, int> domesticAnimalsByCamp = null;
+            if (warfare)
+            {
+                HashSet<int> prospectHunters = null;
+                if (lockedOrders != null)
+                {
+                    for (int i = 0; i < lockedOrders.Count; i++)
+                    {
+                        var o = lockedOrders[i];
+                        if (o != null && o.Kind == OrderKind.Prospect)
+                        {
+                            if (prospectHunters == null) prospectHunters = new HashSet<int>();
+                            prospectHunters.Add(o.Entity);
+                        }
+                    }
+                }
+                for (int i = 0; i < w.Hunters.Count; i++)
+                {
+                    var h = w.Hunters[i];
+                    if (h == null || h.Population <= 0) continue;
+                    if (h.ScoutObjective == ScoutObjective.None && (prospectHunters == null || !prospectHunters.Contains(h.Id)))
+                        continue;
+                    if (scoutSources == null) scoutSources = new Dictionary<int, List<int>>();
+                    if (!scoutSources.TryGetValue(h.SocietyId, out var list))
+                        scoutSources[h.SocietyId] = list = new List<int>(2);
+                    list.Add(h.Tile);
+                }
+                campsById = new Dictionary<int, Camp>(w.Camps.Count);
+                for (int i = 0; i < w.Camps.Count; i++)
+                    if (w.Camps[i] != null) campsById[w.Camps[i].Id] = w.Camps[i];
+                domesticAnimalsByCamp = new Dictionary<int, int>();
+                if (w.Herds != null)
+                {
+                    for (int i = 0; i < w.Herds.Count; i++)
+                    {
+                        var h = w.Herds[i];
+                        if (h != null && h.DomesticCamp >= 0 && h.Animals > 0)
+                        {
+                            domesticAnimalsByCamp.TryGetValue(h.DomesticCamp, out int prior);
+                            domesticAnimalsByCamp[h.DomesticCamp] = prior + h.Animals;
+                        }
+                    }
+                }
+            }
             var updates = execution.Map(societies, s =>
             {
                 var vision = new HashSet<int>();
@@ -245,10 +324,22 @@ namespace Anthropocene.Simulation
                         if (origin[1] > radius) explore.UnionWith(map.Radius(origin[0], origin[1]));
                     }
                 explore.UnionWith(vision);
+                HashSet<int> scoutVision = null;
+                if (warfare && scoutSources != null && scoutSources.TryGetValue(s.Id, out var scouts))
+                {
+                    scoutVision = new HashSet<int>();
+                    for (int i = 0; i < scouts.Count; i++)
+                        scoutVision.UnionWith(map.Radius(scouts[i], radius));
+                }
                 var seen = new List<Sighting>();
                 foreach (int tile in vision)
                     if (campsByTile.TryGetValue(tile, out var here))
-                        foreach (var c in here) if (c.SocietyId != s.Id) seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile });
+                    {
+                        var source = scoutVision != null && scoutVision.Contains(tile) ? ContactSource.Scout : ContactSource.Sighting;
+                        foreach (var c in here)
+                            if (c.SocietyId != s.Id)
+                                seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile, Source = source, DirectVision = true });
+                    }
                 if (chalcolithic && activeCampsBySociety.TryGetValue(s.Id, out var myCamps))
                 {
                     HashSet<int> corridorTiles = null;
@@ -273,7 +364,7 @@ namespace Anthropocene.Simulation
                             if (campsByTile.TryGetValue(tile, out var here))
                                 foreach (var c in here)
                                     if (c.SocietyId != s.Id)
-                                        seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile });
+                                        seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile, Source = ContactSource.Sighting, DirectVision = false });
                         }
                 }
                 seen.Sort((a, b) => a.Camp.CompareTo(b.Camp));
@@ -286,7 +377,27 @@ namespace Anthropocene.Simulation
                 // Blocks stamped at the load turn (saves that predate decay) first, then this turn's marks, then forgetting.
                 memory.Explored.StampUnstamped(turn);
                 foreach (int tile in u.Tiles) memory.Explored.Add(tile, turn);
-                foreach (var s in u.Seen) memory.Upsert(s.Camp, s.Owner, s.Tile, turn, ContactSource.Sighting);
+                foreach (var s in u.Seen)
+                {
+                    if (!warfare)
+                    {
+                        memory.Upsert(s.Camp, s.Owner, s.Tile, turn, ContactSource.Sighting);
+                        continue;
+                    }
+                    var existing = memory.Find(s.Camp);
+                    var source = existing != null && existing.Turn == turn && existing.Source == ContactSource.Raid
+                        ? ContactSource.Raid
+                        : s.Source;
+                    var contact = memory.UpsertAndGet(s.Camp, s.Owner, s.Tile, turn, source);
+                    if (campsById.TryGetValue(s.Camp, out var targetCamp) && targetCamp.Population > 0)
+                    {
+                        domesticAnimalsByCamp.TryGetValue(targetCamp.Id, out int animals);
+                        WarfareEconomy.PopulateIntel(w, contact, targetCamp, turn,
+                            includeMilitary: s.DirectVision,
+                            includeFortificationAndCopper: s.DirectVision,
+                            domesticAnimals: animals);
+                    }
+                }
                 // A recorded tile now in view without its camp means the camp moved away.
                 foreach (var c in memory.Contacts)
                     if (c.Turn != turn && !c.Moved && u.Vision.Contains(c.Tile)) { c.Moved = true; c.Tile = -1; }
@@ -299,8 +410,10 @@ namespace Anthropocene.Simulation
         // current location. Call once per direction. Societies before their first breakthrough remember nothing.
         public static void RecordTrade(WorldState w, Society society, Camp partner)
         {
-            if (!Remembers(society) || partner.SocietyId == society.Id) return;
-            MemoryOf(w, society).Upsert(partner.Id, partner.Player, partner.Tile, w.Turn, ContactSource.Trade);
+            if (w == null || society == null || partner == null || !Remembers(society) || partner.SocietyId == society.Id) return;
+            var contact = MemoryOf(w, society).UpsertAndGet(partner.Id, partner.Player, partner.Tile, w.Turn, ContactSource.Trade);
+            if (WarfareEconomy.Enabled(w) && partner.Population > 0)
+                WarfareEconomy.PopulateIntel(w, contact, partner, w.Turn, includeMilitary: false, includeFortificationAndCopper: true);
         }
 
         // Migration hook (WP10b): people moved between two known settlements, so each Society learns the other camp's
@@ -318,6 +431,7 @@ namespace Anthropocene.Simulation
         // daughter record each other's camps as kin.
         public static void RecordKin(WorldState w, Society parent, Society daughter, Camp parentCamp, Camp daughterCamp)
         {
+            bool warfare = WarfareEconomy.Enabled(w);
             if (Remembers(parent))
             {
                 var parentMemory = MemoryOf(w, parent);
@@ -327,9 +441,27 @@ namespace Anthropocene.Simulation
                     copy.Contacts.RemoveAll(c => c.Camp == daughterCamp.Id || c.Camp == parentCamp.Id);
                     daughter.Memory = copy;
                 }
-                parentMemory.Upsert(daughterCamp.Id, daughterCamp.Player, daughterCamp.Tile, w.Turn, ContactSource.Kin);
+                var daughterContact = parentMemory.UpsertAndGet(daughterCamp.Id, daughterCamp.Player, daughterCamp.Tile, w.Turn, ContactSource.Kin);
+                if (warfare && daughterCamp.Population > 0)
+                    WarfareEconomy.PopulateIntel(w, daughterContact, daughterCamp, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
             }
-            if (Remembers(daughter)) MemoryOf(w, daughter).Upsert(parentCamp.Id, parentCamp.Player, parentCamp.Tile, w.Turn, ContactSource.Kin);
+            if (Remembers(daughter))
+            {
+                var parentContact = MemoryOf(w, daughter).UpsertAndGet(parentCamp.Id, parentCamp.Player, parentCamp.Tile, w.Turn, ContactSource.Kin);
+                if (warfare && parentCamp.Population > 0)
+                    WarfareEconomy.PopulateIntel(w, parentContact, parentCamp, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
+            }
+        }
+
+        // Raid hook (Slice B): an active contact raid identifies the other settlement and refreshes
+        // all dated qualitative intelligence bands even outside vision radius (never leaks raw M or exact stocks).
+        public static void RecordRaid(WorldState w, Society observer, Camp other)
+        {
+            if (w == null || observer == null || other == null || !WarfareEconomy.Enabled(w)) return;
+            if (!Remembers(observer) || other.SocietyId == observer.Id) return;
+            var contact = MemoryOf(w, observer).UpsertAndGet(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Raid);
+            if (other.Population > 0)
+                WarfareEconomy.PopulateIntel(w, contact, other, w.Turn, includeMilitary: true, includeFortificationAndCopper: true);
         }
 
         // Read side for observations: remembered static geography outside current
@@ -342,6 +474,33 @@ namespace Anthropocene.Simulation
         }
         internal static SettlementContactObservation[] Contacts(Society s)
             => s.Memory == null ? Array.Empty<SettlementContactObservation>() : s.Memory.Contacts.Select(c => new SettlementContactObservation(c)).ToArray();
+        internal static SettlementContactObservation[] Contacts(WorldState w, Camp observer)
+        {
+            var s = observer?.People;
+            if (s?.Memory == null || s.Memory.Contacts.Count == 0)
+                return Array.Empty<SettlementContactObservation>();
+            if (!WarfareEconomy.Enabled(w) || w.Tiles == null || observer.Tile < 0 || observer.Tile >= w.Tiles.Length)
+                return Contacts(s);
+            var corridors = TradeCorridorIndex.For(w);
+            var ch = w.Config.Chalcolithic;
+            bool sailingEnabled = FishingEconomy.SailingEnabled(w, observer);
+            int riverMax = ch.BaseRaidRange + ch.RiverRaidRangeBonus;
+            int sailingMax = ch.BaseRaidRange + ch.SailingRaidRangeBonus;
+            var result = new SettlementContactObservation[s.Memory.Contacts.Count];
+            for (int i = 0; i < s.Memory.Contacts.Count; i++)
+            {
+                var c = s.Memory.Contacts[i];
+                bool river = false, sailing = false;
+                if (!c.Moved && c.Tile >= 0 && c.Tile < w.Tiles.Length)
+                {
+                    int hexDist = w.Map.Distance(observer.Tile, c.Tile);
+                    river = corridors.SameRiverBasin(observer.Tile, c.Tile) && hexDist <= riverMax;
+                    sailing = sailingEnabled && corridors.SharesSeaComponent(observer.Tile, c.Tile) && hexDist <= sailingMax;
+                }
+                result[i] = new SettlementContactObservation(c, river, sailing);
+            }
+            return result;
+        }
 
         public struct Footprint { public int Societies, Blocks, Tiles, Contacts; public long Bytes; }
         // Transient measurement only; never saved or read by the simulation.

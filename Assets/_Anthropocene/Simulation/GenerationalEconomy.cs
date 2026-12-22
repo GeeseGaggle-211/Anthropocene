@@ -314,7 +314,7 @@ namespace Anthropocene.Simulation
 
         private void ResolveEcology(WorldState w, List<Order> orders, HashSet<int> establishedHunters, TurnRecord record, Action<int> touch,
             Dictionary<int, TurnNeeds> needs, IReadOnlyCollection<int> abandoningVillages,
-            IReadOnlyDictionary<int, FishingPlan> fishingPlans)
+            IReadOnlyDictionary<int, FishingPlan> fishingPlans, IReadOnlyList<RaidPlan> raids = null)
         {
             var phaseClock = System.Diagnostics.Stopwatch.StartNew();
             var horizon = TurnHorizon.For(w, record);
@@ -324,10 +324,12 @@ namespace Anthropocene.Simulation
             var resources = new Dictionary<int, GenerationResource>();
             var foraged = new Dictionary<int, double>();
             var recovering = new HashSet<int>(w.Camps.Where(c => c.DeficitTurns > 0).Select(c => c.Id));
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
             var agriculturalLabor = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c =>
                 new AgriculturalLabor
                 {
-                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
+                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)
+                        - (warfareEnabled ? WarfareEconomy.TotalMilitaryMilitiaLaborDuty(w, c) : 0)),
                     Footprint = CultivationEconomy.Enabled(c) && !abandoningVillages.Contains(c.Id)
                         ? CultivationEconomy.Footprint(w, c) : Array.Empty<int>()
                 });
@@ -566,6 +568,25 @@ namespace Anthropocene.Simulation
             }
             LastMetrics.ProductionMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             LastMetrics.ProductionReceipts = record.Production.Count;
+            List<PendingCapture> pendingCaptures = null;
+            if (warfareEnabled)
+            {
+                var campsBeforeRaids = w.Camps.ToDictionary(c => c.Id);
+                var foodBeforeRaids = w.Camps.ToDictionary(c => c.Id, c => c.Food);
+                // WarfareEconomy books burned food into DiscardedInventory itself (contract §4.3.5); TradeFood
+                // carries only the loot transfers (and carcass meat), so the burn is excluded from the stock delta.
+                var discardedBeforeRaids = new Dictionary<DemographicReport, double>();
+                foreach (var d in record.Demographics) discardedBeforeRaids[d] = d.DiscardedInventory;
+                pendingCaptures = new List<PendingCapture>();
+                using (PhaseProfile.Scope("Warfare.Raids"))
+                    WarfareEconomy.ResolveRaids(w, raids, years, record, pendingCaptures);
+                foreach (var d in record.Demographics)
+                    if (foodBeforeRaids.TryGetValue(d.Camp, out double before))
+                    {
+                        double burned = discardedBeforeRaids.TryGetValue(d, out double discardedBefore) ? d.DiscardedInventory - discardedBefore : 0;
+                        d.TradeFood += campsBeforeRaids[d.Camp].Food - before + burned;
+                    }
+            }
             if (PhysicalDemography.Enabled(w.Config))
             {
                 ReconcilePhysicalDemography(w, record, years, physicalCampFood, physicalHunterFood,
@@ -601,6 +622,27 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
                 if (pendingBirths.TryGetValue(camp.Id, out var growth))
                     AddGrowth(w, camp, growth, record, record.Demographics.First(d => d.Camp == camp.Id));
+            if (!PhysicalDemography.Enabled(w.Config) && warfareEnabled)
+            {
+                foreach (var camp in w.Camps.OrderBy(c => c.Id))
+                {
+                    if (camp.Population <= 0 || !(camp.PendingWarfareMortalityRate > 0)) continue;
+                    double lossProb = -PhysicalDemography.Expm1(-camp.PendingWarfareMortalityRate * years);
+                    double prog = camp.DeathRemainder + camp.Population * lossProb;
+                    int losses = Math.Min(camp.Population, (int)Math.Floor(prog));
+                    camp.DeathRemainder = losses >= camp.Population ? 0 : Math.Max(0, prog - losses);
+                    if (losses <= 0) continue;
+                    int popBefore = camp.Population;
+                    camp.Workforce.ApplyCasualties(camp.Population, losses);
+                    camp.Population -= losses;
+                    camp.Workforce.Normalize(camp.Population);
+                    if (camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, losses);
+                    record.Deaths += losses;
+                    record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = camp.Id, Kind = "Combat", Count = -losses });
+                }
+            }
+            if (warfareEnabled)
+                WarfareEconomy.CommitPostDemography(w, pendingCaptures, years, record);
 
             w.Days += record.Duration;
             FinishDemographicReports(w, record, orders);
@@ -1284,7 +1326,8 @@ namespace Anthropocene.Simulation
                 double housing = NeolithicProduction.HousingCapacity(w, camp, w.Days).Total;
                 var residentCohorts = new[]
                 {
-                    new DemographicCohortInput(Math.Max(0, camp.Population + camp.GrowthRemainder - camp.DeathRemainder), camp.FoodDeficitYears)
+                    new DemographicCohortInput(Math.Max(0, camp.Population + camp.GrowthRemainder - camp.DeathRemainder), camp.FoodDeficitYears,
+                        additionalMortality: WarfareEconomy.Enabled(w) ? Math.Max(0, camp.PendingWarfareMortalityRate) : 0)
                 }.Concat(linked.Select(h => new DemographicCohortInput(EffectivePopulation(h), h.FoodDeficitYears))).ToArray();
                 var pools = new List<DemographicServicePoolInput>
                 {
@@ -1532,11 +1575,13 @@ namespace Anthropocene.Simulation
         private static void ApplyCampPhysicalEvents(Camp camp, int births, int deaths,
             DemographicResult result, TurnRecord record)
         {
+            int popBefore = camp.Population;
             int net = births - deaths;
             if (camp.Population + net < 0)
                 throw new DemographicNumericalException("Gross event rounding exceeded a camp cohort's population.");
             if (net < 0) camp.Workforce.ApplyCasualties(camp.Population, -net);
             camp.Population += net; camp.Workforce.Normalize(camp.Population);
+            if (net < 0 && camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, -net);
             if (net != 0)
                 record.PopulationChanges.Add(new PopulationChange
                 { Camp = camp.Id, Entity = camp.Id, Kind = "Physical demography (net)", Count = net });
@@ -1674,12 +1719,14 @@ namespace Anthropocene.Simulation
 
         private static void ApplySharedDeaths(Camp camp, Hunter[] linked, int losses, TurnRecord record)
         {
+            int popBefore = camp.Population;
             int total = camp.Population + linked.Sum(h => h.Population); int[] counts = new[] { camp.Population }.Concat(linked.Select(h => h.Population)).ToArray();
             int[] deaths = counts.Select(n => total == 0 ? 0 : (int)((long)n * losses / total)).ToArray(); int remainder = losses - deaths.Sum();
             foreach (int i in Enumerable.Range(0, counts.Length).OrderByDescending(i => total == 0 ? 0 : (long)counts[i] * losses % total).ThenBy(i => i)) if (remainder > 0 && deaths[i] < counts[i]) { deaths[i]++; remainder--; }
             camp.Workforce.ApplyCasualties(camp.Population, deaths[0]);
             camp.Population -= deaths[0]; record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = camp.Id, Kind = "Starvation", Count = -deaths[0] });
             camp.Workforce.Normalize(camp.Population);
+            if (deaths[0] > 0 && camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, deaths[0]);
             for (int i = 0; i < linked.Length; i++) { linked[i].Population -= deaths[i + 1]; record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = linked[i].Id, Kind = "Starvation", Count = -deaths[i + 1] }); }
             record.Deaths += losses;
         }

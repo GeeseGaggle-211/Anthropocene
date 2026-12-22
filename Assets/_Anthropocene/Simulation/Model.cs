@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }
@@ -461,6 +461,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double CopperTools;
         [System.Runtime.Serialization.OptionalField] public double CopperOre;
         [System.Runtime.Serialization.OptionalField] public double CopperIngots;
+        [System.Runtime.Serialization.OptionalField] public double CopperWeapons;
         public double Pots;
         public double Cloth;
         public double FarmTools;
@@ -617,6 +618,25 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double SanitationWaterDelivered;
         [NonSerialized] internal double ActiveSanitationCapital;
         [NonSerialized] internal bool UseActiveSanitationCapital;
+        // Chalcolithic Slice B warfare, captives & martial ethos (Docs/ChalcolithicSliceBContract.md §3.3-3.4).
+        // Stored directly on Camp (never CampInventory) so Fission.InventoryFields never splits captives or ethos.
+        [System.Runtime.Serialization.OptionalField] public double CivicMartialEthos;
+        [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalMartialEthos;
+        [System.Runtime.Serialization.OptionalField] public MartialFocus MartialFocus;
+        [System.Runtime.Serialization.OptionalField] public SecurityPosture SecurityPosture;
+        [System.Runtime.Serialization.OptionalField] public double RecentRaidExposure;
+        [System.Runtime.Serialization.OptionalField] public double RecentMilitaryOutcome;
+        [System.Runtime.Serialization.OptionalField] public int Captives;
+        [System.Runtime.Serialization.OptionalField] public double CaptiveAssimilationRemainder;
+        [System.Runtime.Serialization.OptionalField] public double CaptiveEscapeRemainder;
+        [System.Runtime.Serialization.OptionalField] public List<CaptiveOrigin> CaptiveOrigins;
+        [System.Runtime.Serialization.OptionalField] public double PredatorReputation;
+        [System.Runtime.Serialization.OptionalField] public double PatronReputation;
+        [NonSerialized] internal double PendingWarfareMortalityRate;
+        [NonSerialized] internal double ActiveFortificationCapital;
+        [NonSerialized] internal int ActiveFortificationTier;
+        [NonSerialized] internal bool UseActiveFortification;
+        [NonSerialized] internal int MobilizedMilitia;
         [NonSerialized] private Society people = new Society();
         public Society People => people ?? (people = new Society());
         internal void Bind(Society owner) { people = owner; SocietyId = owner.Id; Player = owner.Player; }
@@ -629,6 +649,7 @@ namespace Anthropocene.Simulation
             view.SubsistencePolicy = SubsistencePolicy?.Copy();
             view.PasturePolicy = PasturePolicy?.Copy();view.LivestockPolicy=LivestockPolicy?.Copy();view.ExpeditionPolicy=ExpeditionPolicy?.Copy();view.DraftRuntime=DraftRuntime;view.ExpeditionRuntime=ExpeditionRuntime;
             view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
+            view.CaptiveOrigins = CaptiveOrigins?.Select(o => o.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
             view.TradeOwed = null;
@@ -637,6 +658,11 @@ namespace Anthropocene.Simulation
             view.SanitationWaterDelivered = 0;
             view.ActiveSanitationCapital = 0;
             view.UseActiveSanitationCapital = false;
+            view.PendingWarfareMortalityRate = 0;
+            view.ActiveFortificationCapital = 0;
+            view.ActiveFortificationTier = 0;
+            view.UseActiveFortification = false;
+            view.MobilizedMilitia = 0;
             return view;
         }
         // Docs/Trade.md: the made-to-order part of goods this camp has agreed to deliver this turn after its
@@ -821,6 +847,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<TractionReceipt> Traction;
         [System.Runtime.Serialization.OptionalField] public List<LivestockSavingsReceipt> LivestockSavings;
         [System.Runtime.Serialization.OptionalField] public List<ExpeditionReport> ExpeditionReports;
+        [System.Runtime.Serialization.OptionalField] public List<RaidReport> Raids;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]
@@ -962,6 +989,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, KilnSite> Kilns;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, SmelterSite> Smelters;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, FortificationSite> Fortifications;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.

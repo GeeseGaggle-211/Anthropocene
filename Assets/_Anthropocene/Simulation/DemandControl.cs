@@ -63,6 +63,7 @@ namespace Anthropocene.Simulation
     {        // Protected holds the kernel-scored clothing and shelter split; it is arbitrated before Continuity.
         internal enum ServiceClass { Protected = 0, Survival = 1, Continuity = 2, Recovery = 3, Development = 4 }
         private const double Epsilon = 1e-9;
+        private const double MartialAusterityMaxDefenseShare = 0.45;
         // Scalar headless root-cause ablations only; ordinary planning leaves these false.
         [ThreadStatic] internal static bool ConsumptionFirstDiagnostic;
         [ThreadStatic] internal static bool ExcludeGrowthFromSurvivalDiagnostic;
@@ -233,7 +234,8 @@ namespace Anthropocene.Simulation
             public double HerdTarget;
             public List<Request> HerdDevelopment;
             public List<Request> ReserveFoodRequests;
-            public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep;
+            public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep, FortBuild, FortUpkeep;
+            public bool FortUpgradeToTier2;
             public double ExportCopperOreTarget;
             public WeirInvestment WeirInvestment;
             public IrrigationProject IrrigationProject;
@@ -762,6 +764,38 @@ namespace Anthropocene.Simulation
             }
 
             // Snapshot Phase-1 invariants so ExecutePhase can run once (disabled/Off/Target) or at most twice (Automatic).
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            int freeResidents = warfareEnabled ? Math.Max(0, residents - Math.Max(0, c.Captives)) : residents;
+            int maxRetinue = warfareEnabled
+                ? Math.Min(freeResidents, (int)Math.Floor(residents * WarfareEconomy.MaxRetinueFractionFor(cfg, c.SecurityPosture) + 1e-9))
+                : 0;
+            bool hasPredatorContact = false, hasNearbyForeign = false;
+            double threatSignal = 0;
+            double fortCapitalOpen = 0; int fortTierOpen = 0;
+            if (warfareEnabled)
+            {
+                var chWar = cfg.Chalcolithic;
+                fortCapitalOpen = WarfareEconomy.FortificationCapital(w, c, w.Days, out fortTierOpen);
+                int maxScanHex = chWar.BaseRaidRange + Math.Max(chWar.RiverRaidRangeBonus, chWar.SailingRaidRangeBonus);
+                var contacts = c.People?.Memory?.Contacts;
+                if (contacts != null)
+                {
+                    for (int ci = 0; ci < contacts.Count; ci++)
+                    {
+                        var k = contacts[ci];
+                        if (k == null || k.Moved || k.Tile < 0 || k.Tile >= w.Tiles.Length || k.Owner == c.Player || k.Camp == c.Id) continue;
+                        if (w.Map.Distance(c.Tile, k.Tile) <= maxScanHex)
+                        {
+                            hasNearbyForeign = true;
+                            if (k.PredatorBand >= 1) hasPredatorContact = true;
+                        }
+                    }
+                }
+                double exposureSignal = Numbers.Clamp(c.RecentRaidExposure / 0.15, 0, 1);
+                double postureSignal = c.SecurityPosture == SecurityPosture.MartialAusterity ? 1.0
+                    : c.SecurityPosture == SecurityPosture.Alert ? 0.65 : 0.0;
+                threatSignal = Numbers.Clamp(Math.Max(postureSignal, Math.Max(exposureSignal, hasPredatorContact ? 0.55 : 0.0)), 0, 1);
+            }
             double baseBudget = budget;
             double baseFreeFabric = freeFabric;
             double baseFreeMaterial = freeMaterial;
@@ -812,11 +846,44 @@ namespace Anthropocene.Simulation
                 bool pKernelRan = false, pKernelMixed = false, pKernelOtherClothing = false, pKernelOtherShelter = false;
                 int pKernelCalls = 0, pKernelBestCi = 0, pKernelBestHi = 0;
                 long pKernelTicks = 0, pKernelServiceIters = 0;
-                var ch = copperEnabled ? cfg.Chalcolithic : null;
+                var ch = (copperEnabled || warfareEnabled) ? cfg.Chalcolithic : null;
                 double openingFreeIngots = copperEnabled ? Math.Max(0, c.Inventory.CopperIngots - c.TradeExport(CraftGood.CopperSmelting)) : 0;
                 double phaseFreeIngots = openingFreeIngots;
                 double smelterService = copperEnabled ? CopperEconomy.SmelterService(w, c, years) : 0;
                 Request smelterBuild = null, exportSmeltReq = null, exportOreReq = null;
+                Request fortUpkeep = null, fortBuild = null, retinueBaseReq = null, retinueDevReq = null, wepRecastReq = null, wepBuildReq = null, exportWepReq = null;
+                bool fortUpgradeToTier2 = false;
+                bool survivalFoodSafe = string.IsNullOrEmpty(passAlloc.FoodUnmet) && survivalFoodGap <= Epsilon;
+                bool martialAusterity = warfareEnabled && c.SecurityPosture == SecurityPosture.MartialAusterity && survivalFoodSafe && baseBudget > Epsilon;
+                double austerityDefenseCap = martialAusterity ? MartialAusterityMaxDefenseShare * baseBudget : 0;
+                var austerityDefenseRequests = martialAusterity ? new HashSet<Request>() : null;
+                int targetRetinue = 0, baseRetinue = 0;
+                if (warfareEnabled && survivalFoodSafe && maxRetinue > 0)
+                {
+                    int guardReq = c.Captives > 0 ? (int)Math.Ceiling(WarfareEconomy.RequiredGuardRetinue(w, c) - Epsilon) : 0;
+                    if (c.SecurityPosture == SecurityPosture.MartialAusterity)
+                    {
+                        targetRetinue = Math.Min(maxRetinue, Math.Max(guardReq, Math.Max(1, (int)Math.Floor(Math.Min(maxRetinue, austerityDefenseCap * 0.55) + Epsilon))));
+                        baseRetinue = targetRetinue;
+                    }
+                    else if (c.SecurityPosture == SecurityPosture.Alert)
+                    {
+                        int desired = Math.Max(1, (int)Math.Round(maxRetinue * (0.60 + 0.40 * Math.Max(0, c.CivicMartialEthos))));
+                        targetRetinue = Math.Min(maxRetinue, Math.Max(guardReq, desired));
+                        baseRetinue = Math.Min(targetRetinue, Math.Max(guardReq, Math.Max(1, (int)Math.Ceiling(targetRetinue * 0.5))));
+                    }
+                    else
+                    {
+                        double exposureSig = Numbers.Clamp(c.RecentRaidExposure / 0.15, 0, 1);
+                        if (guardReq > 0 || c.RecentRaidExposure > 0.02 || c.CivicMartialEthos > 0.15 || (hasPredatorContact && residents >= 40))
+                        {
+                            double frac = Numbers.Clamp(0.20 + 0.55 * Math.Max(0, c.CivicMartialEthos) + 0.60 * exposureSig + (hasPredatorContact ? 0.25 : 0.0), 0, 1);
+                            targetRetinue = Math.Min(maxRetinue, Math.Max(guardReq, (int)Math.Floor(maxRetinue * frac + 0.5)));
+                            if (guardReq > 0 || c.RecentRaidExposure > 0.02 || c.CivicMartialEthos > 0.25)
+                                baseRetinue = Math.Min(targetRetinue, Math.Max(guardReq, (int)Math.Ceiling(targetRetinue * 0.5)));
+                        }
+                    }
+                }
 
                 passAlloc.ExpeditionPlan = passExp;
                 if (passExp != null && passExp.Crew > 0)
@@ -1436,6 +1503,152 @@ namespace Anthropocene.Simulation
                 double activeTarget = Math.Min(1.0, (c.CivicCapital + (civicBuild?.Granted ?? 0)) / civicReqCapNow) * civicReqStewardsNow;
                 return Math.Min(civicStewards.Units, Math.Max(0, activeTarget - coreStewards));
             }
+            double missingCopperWeapons = 0, weaponsFromStockIngots = 0;
+            void AddWarfareContinuity(bool asAusterityProtected)
+            {
+                if (!warfareEnabled || !survivalFoodSafe) return;
+                ServiceClass cls = asAusterityProtected ? ServiceClass.Protected : ServiceClass.Continuity;
+                if (fortTierOpen > 0 && fortCapitalOpen > Epsilon
+                    && byGood.TryGetValue(CraftGood.FortificationMaintenance, out var fmRec) && Usable(fmRec)
+                    && NeolithicProduction.Priority(candidate, CraftGood.FortificationMaintenance) > 0)
+                {
+                    double fortMaint = WarfareEconomy.FortificationMaintenanceTarget(w, c, years, residents);
+                    if (fortMaint > Epsilon)
+                    {
+                        fortUpkeep = Request("fortification maintenance", cls, CraftGood.FortificationMaintenance, fortMaint);
+                        if (asAusterityProtected && fortUpkeep != null && fortUpkeep.Bundle != null)
+                            austerityDefenseRequests.Add(fortUpkeep);
+                    }
+                }
+                if (survivalFoodSafe && baseRetinue > 0)
+                {
+                    retinueBaseReq = LabourRequest("retinue", cls, WorkforceRoles.Retinue, baseRetinue);
+                    if (asAusterityProtected && retinueBaseReq != null && retinueBaseReq.Bundle != null)
+                        austerityDefenseRequests.Add(retinueBaseReq);
+                }
+                if (survivalFoodSafe && copperEnabled && targetRetinue > 0
+                    && byGood.TryGetValue(CraftGood.CopperWeapons, out var cwRec) && Usable(cwRec)
+                    && NeolithicProduction.Priority(candidate, CraftGood.CopperWeapons) > 0)
+                {
+                    double targetWeapons = targetRetinue * ch.WeaponsPerRetinue;
+                    double netWeapons = Math.Max(0, c.Inventory.CopperWeapons) - c.TradeExport(CraftGood.CopperWeapons);
+                    missingCopperWeapons = Math.Max(0, targetWeapons - netWeapons);
+                    weaponsFromStockIngots = ch.IngotsPerCopperWeapon > Epsilon
+                        ? Math.Min(missingCopperWeapons, phaseFreeIngots / ch.IngotsPerCopperWeapon)
+                        : 0;
+                    if (weaponsFromStockIngots > Epsilon)
+                    {
+                        wepRecastReq = Request("copper weapon recasting", cls, CraftGood.CopperWeapons, weaponsFromStockIngots);
+                        if (wepRecastReq != null && wepRecastReq.Bundle != null)
+                        {
+                            phaseFreeIngots = Math.Max(0, phaseFreeIngots - weaponsFromStockIngots * ch.IngotsPerCopperWeapon);
+                            if (asAusterityProtected) austerityDefenseRequests.Add(wepRecastReq);
+                        }
+                    }
+                }
+            }
+            void AddWarfareDevelopment(bool asAusterityProtected)
+            {
+                if (!warfareEnabled || !survivalFoodSafe) return;
+                ServiceClass cls = asAusterityProtected ? ServiceClass.Protected : ServiceClass.Development;
+                double foodPerWorkerYear = cfg.GatherPerPerson * perYear;
+                // Fortification Construction / Tier-2 Upgrade
+                if (WarfareEconomy.FortificationTier1Unlocked(w, c)
+                    && byGood.TryGetValue(CraftGood.FortificationConstruction, out var fcRec) && Usable(fcRec)
+                    && NeolithicProduction.Priority(candidate, CraftGood.FortificationConstruction) > 0)
+                {
+                    bool wantsWalls = threatSignal > 0.15 || fortCapitalOpen > Epsilon || (c.IsVillage && residents >= 80 && hasNearbyForeign);
+                    if (wantsWalls)
+                    {
+                        double reqT1 = WarfareEconomy.RequiredFortificationCapital(cfg, 1, residents);
+                        bool tier1ReadyForUpgrade = fortTierOpen == 0 || fortCapitalOpen >= 0.85 * reqT1;
+                        bool allowTier2 = tier1ReadyForUpgrade && WarfareEconomy.FortificationTier2Unlocked(w, c)
+                            && (threatSignal >= 0.35 || (residents >= 150 && hasNearbyForeign && c.CivicMartialEthos >= -0.30));
+                        double deltaFort = WarfareEconomy.FortificationBuildDemand(w, c, years, out int targetTier, out bool isUpgrade, residents, allowTier2);
+                        if (deltaFort > Epsilon)
+                        {
+                            fortBuild = Request("fortification development", cls, CraftGood.FortificationConstruction, deltaFort);
+                            if (fortBuild != null && fortBuild.Bundle != null)
+                            {
+                                fortUpgradeToTier2 = isUpgrade && targetTier >= 2;
+                                fortBuild.PriorityScore = (1.2 + 3.5 * threatSignal + (c.IsVillage ? 0.5 : 0.0)) * foodPerWorkerYear;
+                                if (asAusterityProtected) austerityDefenseRequests.Add(fortBuild);
+                            }
+                        }
+                    }
+                }
+                // Standing Retinue Expansion (beyond Continuity baseline)
+                if (!asAusterityProtected && targetRetinue > baseRetinue)
+                {
+                    retinueDevReq = LabourRequest("retinue expansion", ServiceClass.Development, WorkforceRoles.Retinue, targetRetinue - baseRetinue);
+                    if (retinueDevReq != null)
+                        retinueDevReq.PriorityScore = (1.0 + 3.2 * threatSignal + 1.2 * Math.Max(0, c.CivicMartialEthos)) * foodPerWorkerYear;
+                }
+                // Smelt-and-Cast New Copper Weapons (capped strictly at Retinue * WeaponsPerRetinue)
+                double newWeaponsNeed = Math.Max(0, missingCopperWeapons - weaponsFromStockIngots);
+                if (copperEnabled && targetRetinue > 0 && newWeaponsNeed > Epsilon && smelterService > Epsilon
+                    && byGood.TryGetValue(CraftGood.CopperWeapons, out var cwRec2) && Usable(cwRec2) && NeolithicProduction.Priority(candidate, CraftGood.CopperWeapons) > 0
+                    && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRecW) && Usable(csRecW) && NeolithicProduction.Priority(candidate, CraftGood.CopperSmelting) > 0)
+                {
+                    double maxWepBySmelter = ch.IngotsPerCopperWeapon > Epsilon ? smelterService / ch.IngotsPerCopperWeapon : 0;
+                    double reqWepUnits = Math.Min(newWeaponsNeed, maxWepBySmelter);
+                    if (reqWepUnits > Epsilon)
+                    {
+                        var castB = Craft(CraftGood.CopperWeapons);
+                        var smeltB = Craft(CraftGood.CopperSmelting);
+                        if (castB != null && smeltB != null)
+                        {
+                            castB.Add(smeltB, ch.IngotsPerCopperWeapon);
+                            wepBuildReq = new Request
+                            {
+                                Service = "copper weapons",
+                                Class = cls,
+                                Good = CraftGood.CopperWeapons,
+                                Units = reqWepUnits,
+                                Bundle = castB,
+                                PriorityScore = (1.4 + 3.0 * threatSignal + 1.0 * Math.Max(0, c.CivicMartialEthos)) * foodPerWorkerYear
+                            };
+                            passAlloc.Requests.Add(wepBuildReq);
+                            if (asAusterityProtected) austerityDefenseRequests.Add(wepBuildReq);
+                        }
+                    }
+                }
+                // Bounded Export Surplus Copper Weapons (smelter hubs with active contacts, strictly lower priority than domestic tools/weapons).
+                if (!asAusterityProtected && copperEnabled && smelterService > Epsilon && CopperEconomy.HasActiveContact(c)
+                    && (Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood)) > ch.WoodFuelPerIngot
+                    && (Inventory(MaterialId.Copper) + Accessible(MaterialId.Copper)) > Epsilon
+                    && byGood.TryGetValue(CraftGood.CopperWeapons, out var cwRecE) && Usable(cwRecE) && NeolithicProduction.Priority(candidate, CraftGood.CopperWeapons) > 0
+                    && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRecE) && Usable(csRecE) && NeolithicProduction.Priority(candidate, CraftGood.CopperSmelting) > 0)
+                {
+                    const double MaxExportWeaponSurplus = 6.0;
+                    const double MaxExportWeaponPerTurn = 4.0;
+                    double domesticTargetWep = targetRetinue * ch.WeaponsPerRetinue;
+                    double netHeldWep = Math.Max(0, c.Inventory.CopperWeapons) - c.TradeExport(CraftGood.CopperWeapons);
+                    double plannedDomesticWep = Math.Max(0, weaponsFromStockIngots + (wepBuildReq?.Units ?? 0));
+                    double exportWepRoom = Math.Max(0, domesticTargetWep + MaxExportWeaponSurplus - (netHeldWep + plannedDomesticWep));
+                    double maxWepBySmelt = ch.IngotsPerCopperWeapon > Epsilon ? smelterService / ch.IngotsPerCopperWeapon : 0;
+                    double reqExportWep = Math.Min(MaxExportWeaponPerTurn, Math.Min(exportWepRoom, maxWepBySmelt));
+                    if (reqExportWep > Epsilon)
+                    {
+                        var castB = Craft(CraftGood.CopperWeapons);
+                        var smeltB = Craft(CraftGood.CopperSmelting);
+                        if (castB != null && smeltB != null)
+                        {
+                            castB.Add(smeltB, ch.IngotsPerCopperWeapon);
+                            exportWepReq = new Request
+                            {
+                                Service = "export copper weapons",
+                                Class = ServiceClass.Development,
+                                Good = CraftGood.CopperWeapons,
+                                Units = reqExportWep,
+                                Bundle = castB,
+                                PriorityScore = 0.65 * foodPerWorkerYear
+                            };
+                            passAlloc.Requests.Add(exportWepReq);
+                        }
+                    }
+                }
+            }
             // Field development is authorized by the same projected food gap,
             // plus only the typed plant-feedstock shortfall that current stock
             // and receipts cannot cover. Counting the whole textile input on
@@ -1591,6 +1804,52 @@ namespace Anthropocene.Simulation
                 }
                 foreach (var role in total.RoleYears)
                     persons += Math.Ceiling(role.Value / years - Epsilon);
+                if (warfareEnabled)
+                {
+                    int retinueStaff = total.RoleYears.TryGetValue(WorkforceRoles.Retinue, out double retY) && retY > Epsilon
+                        ? (int)Math.Ceiling(retY / years - Epsilon) : 0;
+                    if (retinueStaff > maxRetinue) return "retinue cap";
+                    if (c.Captives > 0)
+                    {
+                        int stewardStaff = total.RoleYears.TryGetValue(WorkforceRoles.Steward, out double stewY) && stewY > Epsilon
+                            ? (int)Math.Ceiling(stewY / years - Epsilon) : 0;
+                        if (retinueStaff + stewardStaff > freeResidents) return "retinue cap";
+                    }
+                }
+                bool anyAusterityDefGranted = false;
+                if (martialAusterity && austerityDefenseRequests != null && austerityDefenseRequests.Count > 0)
+                {
+                    var defBundle = new Bundle();
+                    foreach (var q in passAlloc.Requests)
+                        if (q.Bundle != null && austerityDefenseRequests.Contains(q))
+                        {
+                            double g = grant(q);
+                            if (g > Epsilon) { anyAusterityDefGranted = true; defBundle.Add(q.Bundle, g); }
+                        }
+                    if (anyAusterityDefGranted)
+                    {
+                        double defPersons = 0, defGatherYears = 0;
+                        foreach (var role in defBundle.RoleYears)
+                            defPersons += Math.Ceiling(role.Value / years - Epsilon);
+                        double defWood = defBundle.Wood, defClay = defBundle.Clay;
+                        double defConstWood = Math.Min(defBundle.Construction, Math.Max(0, woodRoom - defWood));
+                        defWood += defConstWood; defClay += defBundle.Construction - defConstWood;
+                        var defRaw = new Dictionary<MaterialId, double> { [MaterialId.Stone] = defBundle.Stone, [MaterialId.Clay] = defClay, [MaterialId.Wood] = defWood };
+                        if (chalcolithic) defRaw[MaterialId.Copper] = defBundle.CopperOre;
+                        foreach (var pair in defRaw)
+                        {
+                            double ex = Math.Max(0, pair.Value - Inventory(pair.Key));
+                            if (!(ex > Epsilon)) continue;
+                            double ey = ExtractionYears(pair.Key, ex);
+                            if (double.IsInfinity(ey)) return "material " + pair.Key;
+                            if (ExtractionRole(pair.Key) == WorkforceRoles.Gatherer) defGatherYears += ey;
+                            else defPersons += Math.Ceiling(ey / years - Epsilon);
+                        }
+                        defPersons += defGatherYears / years;
+                        double capLimit = Math.Min(austerityDefenseCap, Math.Max(0, baseBudget - expCrew));
+                        if (defPersons > capLimit + Epsilon) return "austerity defense cap";
+                    }
+                }
                 // All food uses one finite post-meal ledger. Typed recipe input,
                 // granted reserve refill and granted growth food cannot each
                 // spend the same accessible stock.
@@ -1644,6 +1903,7 @@ namespace Anthropocene.Simulation
                 double feedstockGatherers = gatherRate > 0
                     ? plantAfterFarmers / gatherRate : 0;
                 persons += gathererYears / years + feedstockGatherers;
+                if (anyAusterityDefGranted && persons > Math.Max(0, baseBudget - expCrew) + Epsilon) return "labor";
                 return persons > phaseBudget + Epsilon ? "labor" : null;
             }
 
@@ -1664,6 +1924,7 @@ namespace Anthropocene.Simulation
                 double additionalMortality = PhysicalDemography.AdditionalMortality(w, c);
                 bool civicEnabled = CivicGovernance.Enabled(cfg);
                 double civicCohesionMult = civicEnabled ? CivicGovernance.CohesionMultiplier(w, c) : 1;
+                if (warfareEnabled) civicCohesionMult *= WarfareEconomy.CohesionMultiplier(w, c);
                 double civicQoLMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(w, c) : 1;
                 double effective = Math.Max(0, c.Population + c.GrowthRemainder - c.DeathRemainder + (d.Consumers - c.Population));
                 double maximumYears = PhysicalDemography.BirthOnlyPersonYears(effective, cfg.BaseBirthRate * fertilityFactor, years);
@@ -1926,6 +2187,13 @@ namespace Anthropocene.Simulation
                     protectedClothing = Request("clothing", ServiceClass.Protected, chosenClothing, bestC);
                     Request("clothing reserve", ServiceClass.Recovery, chosenClothing, Math.Max(0, usefulOfChosen - bestC));
                 }
+                if (martialAusterity)
+                {
+                    // Under MartialAusterity, defense claims up to MartialAusterityMaxDefenseShare of post-survival labor
+                    // strictly after Survival Food and minimum/Protected clothing, ahead of discretionary shelter and Development.
+                    AddWarfareContinuity(asAusterityProtected: true);
+                    AddWarfareDevelopment(asAusterityProtected: true);
+                }
                 if (bestH > Epsilon) Request("shelter protected", ServiceClass.Protected, chosenShelter, bestH / PerUnit(chosenShelter));
                 // Protected shelter serves fixed replacement first, then portable replacement, then the deficit; the
                 // remainders keep their ordinary classes and routes.
@@ -1936,6 +2204,7 @@ namespace Anthropocene.Simulation
                 // Civic Continuity claims stock HousingMaterial strictly after Protected shelter and Continuity
                 // shelter replacement, and strictly before Recovery shelter deficit.
                 AddCivicContinuity();
+                if (warfareEnabled && !martialAusterity) AddWarfareContinuity(asAusterityProtected: false);
                 shelterDeficitPeople = Serve(shelterDeficitPeople);
                 ShelterRequest("shelter deficit", ServiceClass.Recovery, deficitPreferred, shelterDeficitPeople);
                 // The committed persons may come out of the gatherer reservation; lower classes keep only the original slack.
@@ -1945,9 +2214,17 @@ namespace Anthropocene.Simulation
                 passAlloc.ResidentGoodsBudget = phaseBudget;
                 protectedClothingUnits = protectedClothing != null ? 0 : -1;
             }
-            if (civicActive)
+            if (!kernelEnacted && (civicActive || warfareEnabled))
             {
-                if (!kernelEnacted)
+                if (martialAusterity)
+                {
+                    foreach (var q in passAlloc.Requests)
+                        if (q.Service == "clothing" && q.Bundle != null)
+                            q.Class = ServiceClass.Protected;
+                    AddWarfareContinuity(asAusterityProtected: true);
+                    AddWarfareDevelopment(asAusterityProtected: true);
+                }
+                if (civicActive || (warfareEnabled && !martialAusterity))
                 {
                     // Preserve strict Continuity -> Recovery freeMaterial priority when KernelSplit is disabled.
                     if (shelterDeficit != null)
@@ -1956,10 +2233,14 @@ namespace Anthropocene.Simulation
                         phaseFreeMaterial += shelterDeficit.ReservedMaterial;
                         passAlloc.Requests.Remove(shelterDeficit);
                     }
-                    AddCivicContinuity();
+                    if (civicActive) AddCivicContinuity();
+                    if (warfareEnabled && !martialAusterity) AddWarfareContinuity(asAusterityProtected: false);
                     if (shelterDeficit != null)
                         ShelterRequest("shelter deficit", ServiceClass.Recovery, deficitPreferred, shelterDeficitPeople);
                 }
+            }
+            if (civicActive)
+            {
                 // Civic Development claims stock HousingMaterial only after Protected, Continuity and Recovery.
                 AddCivicDevelopment();
             }
@@ -2067,6 +2348,8 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
+            if (warfareEnabled && !martialAusterity)
+                AddWarfareDevelopment(asAusterityProtected: false);
             double ExportSmeltWoodCap()
             {
                 if (exportSmeltReq == null || !copperEnabled || !(ch.WoodFuelPerIngot > Epsilon)) return 0;
@@ -2085,6 +2368,26 @@ namespace Anthropocene.Simulation
                 double spareInventoryWood = Math.Max(0, Inventory(MaterialId.Wood) - domWood);
                 double allowedWood = spareInventoryWood + spareAccessibleWood * ch.WoodFuelSafetyReserveFraction;
                 return Math.Min(exportSmeltReq.Units, Math.Max(0, allowedWood / ch.WoodFuelPerIngot));
+            }
+            double ExportWeaponWoodCap()
+            {
+                if (exportWepReq == null || !copperEnabled || !(ch.WoodFuelPerIngot > Epsilon) || !(ch.IngotsPerCopperWeapon > Epsilon)) return 0;
+                var dom = new Bundle();
+                foreach (var q in passAlloc.Requests)
+                    if (q != exportWepReq && q.Bundle != null && q.Granted > Epsilon)
+                        dom.Add(q.Bundle, q.Granted);
+                double domToolShort = Math.Max(0, dom.ToolOutputs - coverage);
+                if (domToolShort > Epsilon && toolmaking != null)
+                    dom.Add(toolmaking, domToolShort / outputsPerTool);
+                double woodRoom = Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood);
+                double constrWood = Math.Min(dom.Construction, Math.Max(0, woodRoom - dom.Wood));
+                double domWood = dom.Wood + constrWood;
+                double domWoodExtracted = Math.Max(0, domWood - Inventory(MaterialId.Wood));
+                double spareAccessibleWood = Math.Max(0, Accessible(MaterialId.Wood) - domWoodExtracted);
+                double spareInventoryWood = Math.Max(0, Inventory(MaterialId.Wood) - domWood);
+                double allowedWood = spareInventoryWood + spareAccessibleWood * ch.WoodFuelSafetyReserveFraction;
+                double woodPerWeapon = ch.WoodFuelPerIngot * ch.IngotsPerCopperWeapon;
+                return Math.Min(exportWepReq.Units, Math.Max(0, allowedWood / woodPerWeapon));
             }
 
             // ---- Elder arbitration ----
@@ -2116,7 +2419,7 @@ namespace Anthropocene.Simulation
                     if (low < wanted) break;
                 }
             }
-            foreach (ServiceClass cls in kernelEnacted
+            foreach (ServiceClass cls in (kernelEnacted || martialAusterity)
                 ? new[] { ServiceClass.Protected, ServiceClass.Continuity, ServiceClass.Recovery }
                 : new[] { ServiceClass.Continuity, ServiceClass.Recovery })
             {
@@ -2151,11 +2454,11 @@ namespace Anthropocene.Simulation
                     foreach (var q in users) { q.Unmet = binding.StartsWith("material") ? "material shortage" : binding; active.Remove(q); }
                 }
                 }
-                if (cls == ServiceClass.Protected)
+                if (cls == ServiceClass.Protected && kernelEnacted)
                 {
                     // An ungranted protected split must not leave its labour as slack for Development.
                     double requested = 0, granted = 0;
-                    foreach (var q in passAlloc.Requests.Where(q => q.Class == ServiceClass.Protected && q.Bundle != null))
+                    foreach (var q in passAlloc.Requests.Where(q => q.Class == ServiceClass.Protected && q.Bundle != null && (austerityDefenseRequests == null || !austerityDefenseRequests.Contains(q))))
                     { double perUnit = q.Bundle.RoleYears.Values.Sum(); requested += q.Units * perUnit; granted += q.Granted * perUnit; }
                     double fraction = requested > Epsilon ? Numbers.Clamp(granted / requested, 0, 1) : 0;
                     phaseBudget = Math.Max(kernelBudgetBase, Math.Min(kernelWorkers, kernelCommittedPersons * fraction));
@@ -2253,8 +2556,12 @@ namespace Anthropocene.Simulation
                     wanted = ActiveCivicStewardDevelopmentTarget();
                 if (request == exportSmeltReq)
                     wanted = ExportSmeltWoodCap();
+                if (request == exportWepReq)
+                    wanted = ExportWeaponWoodCap();
                 request.Granted = MaximumDevelopmentGrant(request, wanted,
                     out string binding);
+                if (request == retinueDevReq && request.Granted > Epsilon)
+                    request.Granted = Math.Floor(request.Granted + Epsilon);
                 if (textileHerdFloor.TryGetValue(request, out double textileFloor) && request.Granted < textileFloor)
                     request.Granted = textileFloor;
                 double food = request.Granted *
@@ -2529,6 +2836,9 @@ namespace Anthropocene.Simulation
                 CivicUpkeep = civicUpkeep,
                 SanitBuild = sanitBuild,
                 SanitUpkeep = sanitUpkeep,
+                FortBuild = fortBuild,
+                FortUpkeep = fortUpkeep,
+                FortUpgradeToTier2 = fortUpgradeToTier2,
                 ProtectedSplit = protectedSplit,
                 ProtectedClothingUnits = protectedClothingUnits,
                 KernelRan = pKernelRan,
@@ -2770,7 +3080,7 @@ namespace Anthropocene.Simulation
                                 else if (g == CraftGood.FarmTools) farmTools += q.Granted;
                                 else if (g == CraftGood.HerdingTools) herdingTools += q.Granted;
                                 else if (g == CraftGood.FishingTools) fishingTools += q.Granted;
-                                else if (g == CraftGood.CanalMaintenance || g == CraftGood.CivicMaintenance || g == CraftGood.SanitationMaintenance)
+                                else if (g == CraftGood.CanalMaintenance || g == CraftGood.CivicMaintenance || g == CraftGood.SanitationMaintenance || g == CraftGood.FortificationMaintenance)
                                     maintRoleYears += q.Granted * q.Bundle.RoleYears.Values.Sum();
                             }
                         }
@@ -3237,7 +3547,7 @@ namespace Anthropocene.Simulation
                                     marginalValue += unlocked * ClaimValuation.HerdingToolSavedYears(cfg) * 0.5 * wFull;
                                 else if (g == CraftGood.FishingTools)
                                     marginalValue += unlocked * ClaimValuation.FarmToolSavedYears(n) * 0.5 * wFull;
-                                else if (g == CraftGood.CanalMaintenance || g == CraftGood.CivicMaintenance || g == CraftGood.SanitationMaintenance)
+                                else if (g == CraftGood.CanalMaintenance || g == CraftGood.CivicMaintenance || g == CraftGood.SanitationMaintenance || g == CraftGood.FortificationMaintenance)
                                     marginalValue += unlocked * b.RoleYears.Values.Sum() * 1.5 * wFull;
                             }
                             return marginalValue;
@@ -3606,7 +3916,8 @@ namespace Anthropocene.Simulation
                                 bestUnlocksClothing = unblockable.Any(u => u.Service == "clothing");
                                 bestUnlocksMaintenance = unblockable.Any(u => u.Good == CraftGood.CanalMaintenance
                                     || u.Good == CraftGood.CivicMaintenance
-                                    || u.Good == CraftGood.SanitationMaintenance);
+                                    || u.Good == CraftGood.SanitationMaintenance
+                                    || u.Good == CraftGood.FortificationMaintenance);
                             }
                         }
 
@@ -3914,10 +4225,23 @@ namespace Anthropocene.Simulation
             var civicUpkeep = chosenPhase.CivicUpkeep;
             var sanitBuild = chosenPhase.SanitBuild;
             var sanitUpkeep = chosenPhase.SanitUpkeep;
+            var fortBuild = chosenPhase.FortBuild;
+            var fortUpkeep = chosenPhase.FortUpkeep;
+            bool fortUpgradeToTier2 = chosenPhase.FortUpgradeToTier2;
             bool protectedSplit = chosenPhase.ProtectedSplit;
             double protectedClothingUnits = chosenPhase.ProtectedClothingUnits;
 
             // ---- Compile the intent ----
+            if (warfareEnabled && alloc.Staff.TryGetValue(WorkforceRoles.Retinue, out int compiledRetinue))
+            {
+                int staffedStewards = alloc.Staff.TryGetValue(WorkforceRoles.Steward, out int st) ? st : 0;
+                int allowedRetinue = Math.Min(maxRetinue, c.Captives > 0 ? Math.Max(0, freeResidents - staffedStewards) : freeResidents);
+                if (compiledRetinue > allowedRetinue)
+                {
+                    if (allowedRetinue > 0) alloc.Staff[WorkforceRoles.Retinue] = allowedRetinue;
+                    else alloc.Staff.Remove(WorkforceRoles.Retinue);
+                }
+            }
             var intent = e;
             intent.Labor = new EconomicLaborPlan();
             if (herders > 0) intent.Assignments.Add(new PopulationAssignment { Role = WorkforceRoles.Herder, Population = herders });
@@ -3931,7 +4255,7 @@ namespace Anthropocene.Simulation
             intent.Assignments = intent.Assignments.Where(a => a.Population > 0).OrderBy(a => a.Role, StringComparer.Ordinal).ToList();
             int nonGatherers = intent.Assignments.Sum(a => a.Population);
             intent.Labor.MaterialGatherers = Math.Min(Math.Max(0, residents - nonGatherers), alloc.MaterialGatherers);
-            intent.Labor.EquipmentTarget = Math.Min(residents, alloc.Staff.Where(p => !WorkforceRoles.Extractors.Contains(p.Key) && p.Key != WorkforceRoles.Herder && p.Key != WorkforceRoles.Farmer && p.Key != WorkforceRoles.Steward).Sum(p => p.Value));
+            intent.Labor.EquipmentTarget = Math.Min(residents, alloc.Staff.Where(p => !WorkforceRoles.Extractors.Contains(p.Key) && p.Key != WorkforceRoles.Herder && p.Key != WorkforceRoles.Farmer && p.Key != WorkforceRoles.Steward && p.Key != WorkforceRoles.Retinue).Sum(p => p.Value));
             // Build farmers are the field-expansion staff, on top of the operating farmers.
             // Plough reserve/growth harvest Farmers remain operating Farmers, not expansion.
             int staffedFarmers = alloc.Staff.TryGetValue(WorkforceRoles.Farmer, out int builders) ? builders : 0;
@@ -3988,6 +4312,15 @@ namespace Anthropocene.Simulation
                 production.SmelterConstruction = smelterBuild?.Granted ?? 0;
                 production.ExportCopperOreTarget = exportCopperOreTarget;
             }
+            if (warfareEnabled)
+            {
+                double fortBuiltGranted = fortBuild?.Granted ?? 0;
+                production.FortificationConstruction = fortBuiltGranted;
+                production.FortificationMaintenance = fortUpkeep?.Granted ?? 0;
+                production.FortificationUpgradeToTier2 = fortUpgradeToTier2
+                    && fortBuiltGranted > Epsilon
+                    && (fortTierOpen == 0 || fortBuiltGranted >= 0.50 * fortCapitalOpen - Epsilon);
+            }
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
                 production.Irrigation = new IrrigationOrder { Project = irrigationProject,
                     Construction = canalBuild?.Granted ?? 0, Upkeep = canalUpkeep?.Granted ?? 0 };
@@ -4022,6 +4355,8 @@ namespace Anthropocene.Simulation
                 case "material Copper": return b.CopperOre > 0;
                 case "smelter capacity": return b.Outputs.TryGetValue(CraftGood.CopperSmelting, out double s) && s > 0;
                 case "copper ingots": return b.CopperIngots > 0;
+                case "retinue cap": return b.RoleYears.ContainsKey(WorkforceRoles.Retinue) || b.RoleYears.ContainsKey(WorkforceRoles.Steward);
+                case "austerity defense cap": return true;
                 default: return true;
             }
         }
