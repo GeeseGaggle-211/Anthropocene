@@ -212,10 +212,70 @@ namespace Anthropocene.Simulation
         [OptionalField] public double VassalRebellionThreshold = 0.25;
         [OptionalField] public int PolityProposalCooldownTurns = 2;
 
+        // ---- Slice D: Steward Political Bandwidth, Direct Directives, Civic-Gated Annexation, Forced Nucleation & Generational Cycling ----
+        [OptionalField] public bool GovernanceEnabled = false;
+
+        // Physical Steward Bandwidth
+        [OptionalField] public double GovernanceBaseBandwidth = 2.0;
+        [OptionalField] public double GovernanceBandwidthPerSteward = 0.45;
+        [OptionalField] public double GovernanceDomesticStewardShare = 0.65;
+        [OptionalField] public double GovernanceDomesticStewardSynergy = 0.35;
+        [OptionalField] public double GovernanceComplexityGain = 1.20;
+        [OptionalField] public double GovernanceAccountingMultiplier = 1.65;
+        [OptionalField] public double MaxPoliticalStewardFraction = 0.08;
+
+        // Bandwidth Cost Hierarchy
+        [OptionalField] public double BandwidthCostConfederacy = 0.60;
+        [OptionalField] public double BandwidthCostPatronClient = 0.85;
+        [OptionalField] public double BandwidthCostHegemonicClient = 1.05;
+        [OptionalField] public double BandwidthCostCoercedVassal = 1.25;
+        [OptionalField] public double BandwidthCostDirectAnnexed = 3.20;
+        [OptionalField] public double BandwidthIndirectDistanceSlope = 0.08;
+        [OptionalField] public double BandwidthDirectDistanceSlope = 0.30;
+        [OptionalField] public double BandwidthDirectDistanceQuad = 0.04;
+        [OptionalField] public double BandwidthDirectiveFortify = 1.40;
+        [OptionalField] public double BandwidthDirectiveExport = 1.80;
+        [OptionalField] public double BandwidthDirectiveLevy = 2.00;
+        [OptionalField] public double BandwidthDirectiveTribute = 1.60;
+        [OptionalField] public double IntegratedDirectiveDiscount = 0.65;
+
+        // Overextension Feedback
+        [OptionalField] public double OverextensionEnforcementExponent = 1.15;
+        [OptionalField] public double OverextensionLoyaltyPenaltyScale = 0.45;
+        [OptionalField] public double OverextensionDistanceSlope = 0.12;
+        [OptionalField] public double NonIntegratedDirectiveResentment = 0.08;
+
+        // Conquest, Forced Nucleation & Civic-Gated Annexation
+        [OptionalField] public double AnnexMinComplexity = 0.45;
+        [OptionalField] public int AnnexMinStewards = 4;
+        [OptionalField] public double AnnexMaxEffectiveDistance = 4.0;
+        [OptionalField] public double AnnexMaxProjectedOverextension = 1.15;
+        [OptionalField] public double PeacefulAnnexMinLoyalty = 0.72;
+        [OptionalField] public double IntegratedExtractionFrictionFactor = 0.55;
+        [OptionalField] public double IntegratedTradeMarginReduction = 0.60;
+        [OptionalField] public int IntegratedTradeRangeBonus = 3;
+        [OptionalField] public double IntegratedDefenseShare = 0.85;
+        [OptionalField] public double ForcedNucleationBreachThreshold = 0.65;
+        [OptionalField] public double NucleationMaxEffectiveDistance = 4.0;
+        [OptionalField] public double NucleationCaptiveShare = 0.45;
+        [OptionalField] public double NucleationCapitalFreeShare = 0.70;
+        [OptionalField] public double HarshSubjugationInitialLoyalty = 0.35;
+
+        // Generational Cycling & Cultural Shock Posture
+        [OptionalField] public double MeanReignYears = 22.0;
+        [OptionalField] public double SuccessionShockBase = 0.34;
+        [OptionalField] public double LegitimacyRelaxRate = 0.040;
+        [OptionalField] public double ShockMemoryRelaxRate = 0.045;
+        [OptionalField] public double LegitimacyDefeatShock = 0.30;
+        [OptionalField] public double LegitimacyFamineShock = 0.25;
+        [OptionalField] public double PolityFractureLegitimacyThreshold = 0.25;
+        [OptionalField] public double CoreDeintegrationLegitimacyThreshold = 0.15;
+        [OptionalField] public double MartialShockTradeFriction = 0.15;
+
         [OnDeserializing]
         private void InitializeSliceDefaults(StreamingContext context)
         {
-            // DataContractSerializer skips field initializers, so Slice-A / Slice-B saves missing
+            // DataContractSerializer skips field initializers, so Slice-A / Slice-B / Slice-C saves missing
             // newer OptionalFields deserialize cleanly with opt-in flags false and valid defaults.
             WarfareEnabled = false;
             IngotsPerCopperWeapon = 1.0;
@@ -329,6 +389,56 @@ namespace Anthropocene.Simulation
             VassalDubiousThreshold = 0.50;
             VassalRebellionThreshold = 0.25;
             PolityProposalCooldownTurns = 2;
+
+            // Slice D defaults
+            GovernanceEnabled = false;
+            GovernanceBaseBandwidth = 2.0;
+            GovernanceBandwidthPerSteward = 0.45;
+            GovernanceDomesticStewardShare = 0.65;
+            GovernanceDomesticStewardSynergy = 0.35;
+            GovernanceComplexityGain = 1.20;
+            GovernanceAccountingMultiplier = 1.65;
+            MaxPoliticalStewardFraction = 0.08;
+            BandwidthCostConfederacy = 0.60;
+            BandwidthCostPatronClient = 0.85;
+            BandwidthCostHegemonicClient = 1.05;
+            BandwidthCostCoercedVassal = 1.25;
+            BandwidthCostDirectAnnexed = 3.20;
+            BandwidthIndirectDistanceSlope = 0.08;
+            BandwidthDirectDistanceSlope = 0.30;
+            BandwidthDirectDistanceQuad = 0.04;
+            BandwidthDirectiveFortify = 1.40;
+            BandwidthDirectiveExport = 1.80;
+            BandwidthDirectiveLevy = 2.00;
+            BandwidthDirectiveTribute = 1.60;
+            IntegratedDirectiveDiscount = 0.65;
+            OverextensionEnforcementExponent = 1.15;
+            OverextensionLoyaltyPenaltyScale = 0.45;
+            OverextensionDistanceSlope = 0.12;
+            NonIntegratedDirectiveResentment = 0.08;
+            AnnexMinComplexity = 0.45;
+            AnnexMinStewards = 4;
+            AnnexMaxEffectiveDistance = 4.0;
+            AnnexMaxProjectedOverextension = 1.15;
+            PeacefulAnnexMinLoyalty = 0.72;
+            IntegratedExtractionFrictionFactor = 0.55;
+            IntegratedTradeMarginReduction = 0.60;
+            IntegratedTradeRangeBonus = 3;
+            IntegratedDefenseShare = 0.85;
+            ForcedNucleationBreachThreshold = 0.65;
+            NucleationMaxEffectiveDistance = 4.0;
+            NucleationCaptiveShare = 0.45;
+            NucleationCapitalFreeShare = 0.70;
+            HarshSubjugationInitialLoyalty = 0.35;
+            MeanReignYears = 22.0;
+            SuccessionShockBase = 0.34;
+            LegitimacyRelaxRate = 0.040;
+            ShockMemoryRelaxRate = 0.045;
+            LegitimacyDefeatShock = 0.30;
+            LegitimacyFamineShock = 0.25;
+            PolityFractureLegitimacyThreshold = 0.25;
+            CoreDeintegrationLegitimacyThreshold = 0.15;
+            MartialShockTradeFriction = 0.15;
         }
 
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -419,6 +529,8 @@ namespace Anthropocene.Simulation
                 ValidateWarfare();
             if (PolitiesEnabled)
                 ValidatePolities();
+            if (GovernanceEnabled)
+                ValidateGovernance();
         }
 
         private void ValidateWarfare()
@@ -633,6 +745,97 @@ namespace Anthropocene.Simulation
                 throw new ArgumentException("VassalRebellionThreshold must lie in (0, VassalDubiousThreshold).");
             if (PolityProposalCooldownTurns < 0 || PolityProposalCooldownTurns > 10)
                 throw new ArgumentException("PolityProposalCooldownTurns must lie in [0, 10].");
+        }
+
+        private void ValidateGovernance()
+        {
+            double[] positiveGovernance =
+            {
+                GovernanceBaseBandwidth, GovernanceBandwidthPerSteward,
+                BandwidthCostConfederacy, BandwidthCostPatronClient,
+                BandwidthCostHegemonicClient, BandwidthCostCoercedVassal,
+                BandwidthDirectiveFortify, BandwidthDirectiveExport,
+                BandwidthDirectiveLevy, BandwidthDirectiveTribute,
+                LegitimacyRelaxRate, ShockMemoryRelaxRate
+            };
+            for (int i = 0; i < positiveGovernance.Length; i++)
+                if (!Finite(positiveGovernance[i]) || !(positiveGovernance[i] > 0))
+                    throw new ArgumentException("Chalcolithic governance positive setting must be finite and greater than zero.");
+
+            if (!Finite(GovernanceDomesticStewardShare) || GovernanceDomesticStewardShare < 0 || GovernanceDomesticStewardShare > 1.0)
+                throw new ArgumentException("GovernanceDomesticStewardShare must lie in [0, 1.0].");
+            if (!Finite(GovernanceDomesticStewardSynergy) || GovernanceDomesticStewardSynergy < 0 || GovernanceDomesticStewardSynergy > 1.0)
+                throw new ArgumentException("GovernanceDomesticStewardSynergy must lie in [0, 1.0].");
+            if (!Finite(GovernanceComplexityGain) || GovernanceComplexityGain < 0 || GovernanceComplexityGain > 4.0)
+                throw new ArgumentException("GovernanceComplexityGain must lie in [0, 4.0].");
+            if (!Finite(GovernanceAccountingMultiplier) || GovernanceAccountingMultiplier < 1.0 || GovernanceAccountingMultiplier > 4.0)
+                throw new ArgumentException("GovernanceAccountingMultiplier must lie in [1.0, 4.0].");
+            if (!Finite(MaxPoliticalStewardFraction) || MaxPoliticalStewardFraction < 0 || MaxPoliticalStewardFraction > 0.25)
+                throw new ArgumentException("MaxPoliticalStewardFraction must lie in [0, 0.25].");
+
+            if (!Finite(BandwidthCostDirectAnnexed) || !(BandwidthCostDirectAnnexed > BandwidthCostCoercedVassal))
+                throw new ArgumentException("BandwidthCostDirectAnnexed must be finite and exceed BandwidthCostCoercedVassal.");
+            if (!Finite(BandwidthIndirectDistanceSlope) || BandwidthIndirectDistanceSlope < 0 || BandwidthIndirectDistanceSlope > 0.50)
+                throw new ArgumentException("BandwidthIndirectDistanceSlope must lie in [0, 0.50].");
+            if (!Finite(BandwidthDirectDistanceSlope) || BandwidthDirectDistanceSlope < BandwidthIndirectDistanceSlope || BandwidthDirectDistanceSlope > 1.0)
+                throw new ArgumentException("BandwidthDirectDistanceSlope must lie in [BandwidthIndirectDistanceSlope, 1.0].");
+            if (!Finite(BandwidthDirectDistanceQuad) || BandwidthDirectDistanceQuad < 0 || BandwidthDirectDistanceQuad > 0.25)
+                throw new ArgumentException("BandwidthDirectDistanceQuad must lie in [0, 0.25].");
+            if (!Finite(IntegratedDirectiveDiscount) || !(IntegratedDirectiveDiscount > 0.20) || IntegratedDirectiveDiscount > 1.0)
+                throw new ArgumentException("IntegratedDirectiveDiscount must lie in (0.20, 1.0].");
+
+            if (!Finite(OverextensionEnforcementExponent) || OverextensionEnforcementExponent < 0.5 || OverextensionEnforcementExponent > 3.0)
+                throw new ArgumentException("OverextensionEnforcementExponent must lie in [0.5, 3.0].");
+            if (!Finite(OverextensionLoyaltyPenaltyScale) || OverextensionLoyaltyPenaltyScale < 0 || OverextensionLoyaltyPenaltyScale > 2.0)
+                throw new ArgumentException("OverextensionLoyaltyPenaltyScale must lie in [0, 2.0].");
+            if (!Finite(OverextensionDistanceSlope) || OverextensionDistanceSlope < 0 || OverextensionDistanceSlope > 0.50)
+                throw new ArgumentException("OverextensionDistanceSlope must lie in [0, 0.50].");
+            if (!Finite(NonIntegratedDirectiveResentment) || NonIntegratedDirectiveResentment < 0 || NonIntegratedDirectiveResentment > 0.35)
+                throw new ArgumentException("NonIntegratedDirectiveResentment must lie in [0, 0.35].");
+
+            if (!Finite(AnnexMinComplexity) || AnnexMinComplexity < 0.10 || AnnexMinComplexity > 0.95)
+                throw new ArgumentException("AnnexMinComplexity must lie in [0.10, 0.95].");
+            if (AnnexMinStewards < 1 || AnnexMinStewards > 50)
+                throw new ArgumentException("AnnexMinStewards must lie in [1, 50].");
+            if (!Finite(AnnexMaxEffectiveDistance) || AnnexMaxEffectiveDistance < 1.5 || AnnexMaxEffectiveDistance > 10.0)
+                throw new ArgumentException("AnnexMaxEffectiveDistance must lie in [1.5, 10.0].");
+            if (!Finite(AnnexMaxProjectedOverextension) || AnnexMaxProjectedOverextension < 0.80 || AnnexMaxProjectedOverextension > 1.80)
+                throw new ArgumentException("AnnexMaxProjectedOverextension must lie in [0.80, 1.80].");
+            if (!Finite(PeacefulAnnexMinLoyalty) || PeacefulAnnexMinLoyalty < 0.50 || PeacefulAnnexMinLoyalty > 0.98)
+                throw new ArgumentException("PeacefulAnnexMinLoyalty must lie in [0.50, 0.98].");
+            if (!Finite(IntegratedExtractionFrictionFactor) || !(IntegratedExtractionFrictionFactor > 0.10) || IntegratedExtractionFrictionFactor > 1.0)
+                throw new ArgumentException("IntegratedExtractionFrictionFactor must lie in (0.10, 1.0].");
+            if (!Finite(IntegratedTradeMarginReduction) || IntegratedTradeMarginReduction < 0 || IntegratedTradeMarginReduction > 0.85)
+                throw new ArgumentException("IntegratedTradeMarginReduction must lie in [0, 0.85].");
+            if (IntegratedTradeRangeBonus < 0 || IntegratedTradeRangeBonus > 8)
+                throw new ArgumentException("IntegratedTradeRangeBonus must lie in [0, 8].");
+            if (!Finite(IntegratedDefenseShare) || IntegratedDefenseShare < PatronDefenseShare || IntegratedDefenseShare > 1.0)
+                throw new ArgumentException("IntegratedDefenseShare must lie in [PatronDefenseShare, 1.0].");
+            if (!Finite(ForcedNucleationBreachThreshold) || ForcedNucleationBreachThreshold < VassalSubjugationBreachThreshold || ForcedNucleationBreachThreshold > 1.0)
+                throw new ArgumentException("ForcedNucleationBreachThreshold must lie in [VassalSubjugationBreachThreshold, 1.0].");
+            if (!Finite(NucleationMaxEffectiveDistance) || NucleationMaxEffectiveDistance < 1.5 || NucleationMaxEffectiveDistance > 8.0)
+                throw new ArgumentException("NucleationMaxEffectiveDistance must lie in [1.5, 8.0].");
+            if (!Finite(NucleationCaptiveShare) || NucleationCaptiveShare < 0.10 || NucleationCaptiveShare > 0.85)
+                throw new ArgumentException("NucleationCaptiveShare must lie in [0.10, 0.85].");
+            if (!Finite(NucleationCapitalFreeShare) || NucleationCapitalFreeShare < 0.30 || NucleationCapitalFreeShare > 1.0)
+                throw new ArgumentException("NucleationCapitalFreeShare must lie in [0.30, 1.0].");
+            if (!Finite(HarshSubjugationInitialLoyalty) || HarshSubjugationInitialLoyalty < 0.15 || HarshSubjugationInitialLoyalty > 0.60)
+                throw new ArgumentException("HarshSubjugationInitialLoyalty must lie in [0.15, 0.60].");
+
+            if (!Finite(MeanReignYears) || MeanReignYears < 8.0 || MeanReignYears > 60.0)
+                throw new ArgumentException("MeanReignYears must lie in [8.0, 60.0].");
+            if (!Finite(SuccessionShockBase) || SuccessionShockBase < 0 || SuccessionShockBase > 0.80)
+                throw new ArgumentException("SuccessionShockBase must lie in [0, 0.80].");
+            if (!Finite(LegitimacyDefeatShock) || LegitimacyDefeatShock < 0 || LegitimacyDefeatShock > 0.80)
+                throw new ArgumentException("LegitimacyDefeatShock must lie in [0, 0.80].");
+            if (!Finite(LegitimacyFamineShock) || LegitimacyFamineShock < 0 || LegitimacyFamineShock > 0.80)
+                throw new ArgumentException("LegitimacyFamineShock must lie in [0, 0.80].");
+            if (!Finite(PolityFractureLegitimacyThreshold) || !(PolityFractureLegitimacyThreshold > 0.05) || PolityFractureLegitimacyThreshold > 0.60)
+                throw new ArgumentException("PolityFractureLegitimacyThreshold must lie in (0.05, 0.60].");
+            if (!Finite(CoreDeintegrationLegitimacyThreshold) || !(CoreDeintegrationLegitimacyThreshold > 0) || !(CoreDeintegrationLegitimacyThreshold < PolityFractureLegitimacyThreshold))
+                throw new ArgumentException("CoreDeintegrationLegitimacyThreshold must lie in (0, PolityFractureLegitimacyThreshold).");
+            if (!Finite(MartialShockTradeFriction) || MartialShockTradeFriction < 0 || MartialShockTradeFriction > 0.50)
+                throw new ArgumentException("MartialShockTradeFriction must lie in [0, 0.50].");
         }
     }
 

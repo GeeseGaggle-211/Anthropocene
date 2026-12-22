@@ -235,7 +235,7 @@ namespace Anthropocene.Simulation
             public double HerdTarget;
             public List<Request> HerdDevelopment;
             public List<Request> ReserveFoodRequests;
-            public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep, FortBuild, FortUpkeep;
+            public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep, FortBuild, FortDirectiveCont, FortUpkeep;
             public bool FortUpgradeToTier2;
             public int CorveeWorkers;
             public double ExportCopperOreTarget;
@@ -572,7 +572,9 @@ namespace Anthropocene.Simulation
             bool portableCapital = c.Inventory.LightHousingUnits > Epsilon ||
                 c.Inventory.AnimalFabric > Epsilon || portfolio.HCurrent > 0;
             bool politiesEnabled = PolityEconomy.Enabled(cfg);
+            bool governanceEnabled = GovernanceEconomy.Enabled(cfg);
             var polityObl = politiesEnabled ? c.PolityObligation : null;
+            var directiveSpec = governanceEnabled ? PolityEconomy.ActiveDirectiveFor(w, c) : GovernanceDirectiveSpec.None;
             double corveeCreditYears = politiesEnabled && c.CorveeBuilderYears > Epsilon ? c.CorveeBuilderYears : 0;
             string corveeCreditRole = corveeCreditYears > Epsilon
                 ? (c.People != null && c.People.HasTech(NeolithicTech.Construction) ? WorkforceRoles.Builder : WorkforceRoles.Craftsperson)
@@ -859,8 +861,9 @@ namespace Anthropocene.Simulation
                 double phaseFreeIngots = openingFreeIngots;
                 double smelterService = copperEnabled ? CopperEconomy.SmelterService(w, c, years) : 0;
                 Request smelterBuild = null, exportSmeltReq = null, exportOreReq = null;
-                Request fortUpkeep = null, fortBuild = null, retinueBaseReq = null, retinueDevReq = null, wepRecastReq = null, wepBuildReq = null, exportWepReq = null;
+                Request fortUpkeep = null, fortBuild = null, fortDirectiveCont = null, retinueBaseReq = null, retinueDevReq = null, wepRecastReq = null, wepBuildReq = null, exportWepReq = null;
                 Request tributeSmeltReq = null, corveeReq = null;
+                double fortDirectiveContUnits = 0;
                 bool fortUpgradeToTier2 = false;
                 bool survivalFoodSafe = string.IsNullOrEmpty(passAlloc.FoodUnmet) && survivalFoodGap <= Epsilon;
                 bool martialAusterity = warfareEnabled && c.SecurityPosture == SecurityPosture.MartialAusterity && survivalFoodSafe && baseBudget > Epsilon;
@@ -1394,6 +1397,22 @@ namespace Anthropocene.Simulation
                 civicReqStewardsNow = CivicGovernance.RequiredStewards(w, c, residents);
                 civicReqCapPlan = CivicGovernance.RequiredCivicCapital(cfg, residents, civicCPlan, c.CivicStratification);
             }
+            if (governanceEnabled && warfareEnabled && survivalFoodSafe && maxRetinue > 0
+                && directiveSpec.Directive == SubordinateDirective.LevyMobilization
+                && directiveSpec.LevyRetinueTargetFraction > Epsilon)
+            {
+                double estCoreStewards = civicActive && CivicGovernance.StewardAvailable(w, c)
+                    && c.CivicCapital > Epsilon && c.CivicComplexity > 1e-12
+                    && civicReqCapNow > 1e-12 && civicReqStewardsNow > 1e-12
+                    ? Math.Min(1.0, c.CivicCapital / civicReqCapNow) * civicReqStewardsNow
+                    : 0.0;
+                int freeAfterStewards = Math.Max(0, freeResidents - (int)Math.Ceiling(estCoreStewards - Epsilon));
+                int levyTarget = (int)Math.Floor(freeResidents * directiveSpec.LevyRetinueTargetFraction + 1e-9);
+                if (levyTarget <= 0 && freeAfterStewards > 0) levyTarget = 1;
+                levyTarget = Math.Min(maxRetinue, Math.Min(freeAfterStewards, levyTarget));
+                if (levyTarget > baseRetinue) baseRetinue = levyTarget;
+                if (levyTarget > targetRetinue) targetRetinue = levyTarget;
+            }
             double RecurringBundleRoleYears(CraftGood good)
             {
                 if (!byGood.TryGetValue(good, out var r) || !Usable(r)) return double.PositiveInfinity;
@@ -1640,6 +1659,38 @@ namespace Anthropocene.Simulation
                         passAlloc.Requests.Add(corveeReq);
                     }
                 }
+                if (governanceEnabled && polityObl != null && polityObl.DesiredPoliticalStewards > 0
+                    && CivicGovernance.StewardAvailable(w, c))
+                {
+                    int maxPolStewards = (int)Math.Floor(freeResidents * ch.MaxPoliticalStewardFraction + 1e-9);
+                    int freeRoomAfterCore = Math.Max(0, freeResidents - (int)Math.Ceiling(coreStewards - Epsilon));
+                    int wantPolStewards = Math.Min(polityObl.DesiredPoliticalStewards, Math.Min(maxPolStewards, freeRoomAfterCore));
+                    if (wantPolStewards > 0)
+                        LabourRequest("polity stewards", ServiceClass.Continuity, WorkforceRoles.Steward, wantPolStewards);
+                }
+                if (governanceEnabled && warfareEnabled && !martialAusterity
+                    && directiveSpec.Directive == SubordinateDirective.FortifyPriority
+                    && directiveSpec.FortifyContinuityGapShare > Epsilon
+                    && WarfareEconomy.FortificationTier1Unlocked(w, c)
+                    && byGood.TryGetValue(CraftGood.FortificationConstruction, out var fcRecDir) && Usable(fcRecDir)
+                    && NeolithicProduction.Priority(candidate, CraftGood.FortificationConstruction) > 0)
+                {
+                    double reqT1Dir = WarfareEconomy.RequiredFortificationCapital(cfg, 1, residents);
+                    bool tier1ReadyDir = fortTierOpen == 0 || fortCapitalOpen >= 0.85 * reqT1Dir;
+                    bool allowTier2Dir = tier1ReadyDir && WarfareEconomy.FortificationTier2Unlocked(w, c);
+                    double deltaFortDir = WarfareEconomy.FortificationBuildDemand(w, c, years, out int targetTierDir, out bool isUpgradeDir, residents, allowTier2Dir);
+                    double contUnits = deltaFortDir * Numbers.Clamp(directiveSpec.FortifyContinuityGapShare, 0.0, 0.50);
+                    if (contUnits > Epsilon)
+                    {
+                        fortDirectiveCont = Request("fortification directive", ServiceClass.Continuity, CraftGood.FortificationConstruction, contUnits);
+                        if (fortDirectiveCont != null && fortDirectiveCont.Bundle != null)
+                        {
+                            fortDirectiveContUnits = contUnits;
+                            if (isUpgradeDir && targetTierDir >= 2)
+                                fortUpgradeToTier2 = true;
+                        }
+                    }
+                }
             }
             void AddWarfareDevelopment(bool asAusterityProtected)
             {
@@ -1651,21 +1702,29 @@ namespace Anthropocene.Simulation
                     && byGood.TryGetValue(CraftGood.FortificationConstruction, out var fcRec) && Usable(fcRec)
                     && NeolithicProduction.Priority(candidate, CraftGood.FortificationConstruction) > 0)
                 {
-                    bool wantsWalls = threatSignal > 0.15 || fortCapitalOpen > Epsilon || (c.IsVillage && residents >= 80 && hasNearbyForeign);
+                    bool fortifyDirective = governanceEnabled
+                        && directiveSpec.Directive == SubordinateDirective.FortifyPriority
+                        && directiveSpec.FortifyPriorityMultiplier > 1.0 + Epsilon;
+                    bool wantsWalls = fortifyDirective || threatSignal > 0.15 || fortCapitalOpen > Epsilon || (c.IsVillage && residents >= 80 && hasNearbyForeign);
                     if (wantsWalls)
                     {
                         double reqT1 = WarfareEconomy.RequiredFortificationCapital(cfg, 1, residents);
                         bool tier1ReadyForUpgrade = fortTierOpen == 0 || fortCapitalOpen >= 0.85 * reqT1;
                         bool allowTier2 = tier1ReadyForUpgrade && WarfareEconomy.FortificationTier2Unlocked(w, c)
-                            && (threatSignal >= 0.35 || (residents >= 150 && hasNearbyForeign && c.CivicMartialEthos >= -0.30));
+                            && (fortifyDirective || threatSignal >= 0.35 || (residents >= 150 && hasNearbyForeign && c.CivicMartialEthos >= -0.30));
                         double deltaFort = WarfareEconomy.FortificationBuildDemand(w, c, years, out int targetTier, out bool isUpgrade, residents, allowTier2);
+                        if (!asAusterityProtected && fortDirectiveContUnits > Epsilon)
+                            deltaFort = Math.Max(0.0, deltaFort - fortDirectiveContUnits);
                         if (deltaFort > Epsilon)
                         {
                             fortBuild = Request("fortification development", cls, CraftGood.FortificationConstruction, deltaFort);
                             if (fortBuild != null && fortBuild.Bundle != null)
                             {
                                 fortUpgradeToTier2 = isUpgrade && targetTier >= 2;
-                                fortBuild.PriorityScore = (1.2 + 3.5 * threatSignal + (c.IsVillage ? 0.5 : 0.0)) * foodPerWorkerYear;
+                                double baseFortScore = (1.2 + 3.5 * threatSignal + (c.IsVillage ? 0.5 : 0.0)) * foodPerWorkerYear;
+                                fortBuild.PriorityScore = fortifyDirective
+                                    ? baseFortScore * directiveSpec.FortifyPriorityMultiplier
+                                    : baseFortScore;
                                 if (asAusterityProtected) austerityDefenseRequests.Add(fortBuild);
                             }
                         }
@@ -2348,6 +2407,10 @@ namespace Anthropocene.Simulation
                 // Civic Development claims stock HousingMaterial only after Protected, Continuity and Recovery.
                 AddCivicDevelopment();
             }
+            bool exportDirective = governanceEnabled
+                && directiveSpec.Directive == SubordinateDirective.ExportCopperOrCraft
+                && directiveSpec.ExportPriorityMultiplier > 1.0 + Epsilon;
+            double exportPriorityMult = exportDirective ? directiveSpec.ExportPriorityMultiplier : 1.0;
             if (copperEnabled)
             {
                 CopperToolEconomics(out double grossToolSaveYears, out double costPerIngot, out double netSavedPerIngot, out _);
@@ -2378,7 +2441,7 @@ namespace Anthropocene.Simulation
                     {
                         smelterBuild = Request("smelter capacity", ServiceClass.Development, CraftGood.SmelterConstruction, smelterDemand);
                         if (smelterBuild != null && smelterBuild.Bundle != null)
-                            smelterBuild.PriorityScore = saving / Math.Max(Epsilon, buildCost);
+                            smelterBuild.PriorityScore = (saving / Math.Max(Epsilon, buildCost)) * exportPriorityMult;
                     }
                 }
 
@@ -2404,7 +2467,7 @@ namespace Anthropocene.Simulation
                                 Good = CraftGood.CopperTools,
                                 Units = req3Units,
                                 Bundle = castB,
-                                PriorityScore = castScore
+                                PriorityScore = castScore * exportPriorityMult
                             });
                         }
                     }
@@ -2416,7 +2479,7 @@ namespace Anthropocene.Simulation
                 double ownIngotTarget = Math.Max(targetCopperTools, CopperEconomy.TargetCopperTools(w, c, years, residents));
                 double ownIngotNeed = Math.Max(missingCopperTools, ownIngotTarget) * ch.IngotsPerCopperTool * 1.5;
                 double exportIngotCeiling = ownIngotNeed + ch.MaxExportIngotStock;
-                if (smelterService > Epsilon && ch.ExportIngotCapPerTurn > Epsilon && CopperEconomy.HasActiveContact(c)
+                if (smelterService > Epsilon && ch.ExportIngotCapPerTurn > Epsilon && (CopperEconomy.HasActiveContact(c) || exportDirective)
                     && netIngots < exportIngotCeiling - Epsilon
                     && (Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood)) > ch.WoodFuelPerIngot
                     && (Inventory(MaterialId.Copper) + Accessible(MaterialId.Copper)) > Epsilon
@@ -2427,12 +2490,12 @@ namespace Anthropocene.Simulation
                     {
                         exportSmeltReq = Request("export copper ingots", ServiceClass.Development, CraftGood.CopperSmelting, exportIngotUnits);
                         if (exportSmeltReq != null && exportSmeltReq.Bundle != null)
-                            exportSmeltReq.PriorityScore = exportSmeltScore;
+                            exportSmeltReq.PriorityScore = exportSmeltScore * exportPriorityMult;
                     }
                 }
 
                 // Request 5 — Export Surplus Ore Mining (Development, for arid/smelter-less ore districts).
-                if (Accessible(MaterialId.Copper) > Epsilon && CopperEconomy.HasActiveContact(c)
+                if (Accessible(MaterialId.Copper) > Epsilon && (CopperEconomy.HasActiveContact(c) || exportDirective)
                     && c.Inventory.CopperOre < ch.MaxExportOreStock - Epsilon)
                 {
                     double oreExtYears = ExtractionYears(MaterialId.Copper, 1.0);
@@ -2446,10 +2509,24 @@ namespace Anthropocene.Simulation
                             Role = ExtractionRole(MaterialId.Copper),
                             Units = exportOreUnits,
                             Bundle = new Bundle { CopperOre = 1.0 },
-                            PriorityScore = exportSmeltScore * 0.72
+                            PriorityScore = exportSmeltScore * 0.72 * exportPriorityMult
                         };
                         passAlloc.Requests.Add(exportOreReq);
                     }
+                }
+            }
+            if (exportDirective && survivalFoodSafe
+                && byGood.TryGetValue(CraftGood.Cloth, out var exportClothRec) && Usable(exportClothRec)
+                && NeolithicProduction.Priority(candidate, CraftGood.Cloth) > 0)
+            {
+                double netCloth = Math.Max(0, c.Inventory.Cloth - c.TradeExport(CraftGood.Cloth) - c.TributeExport(CraftGood.Cloth));
+                double clothTarget = Math.Max(4.0, residents * 0.15 * years / Math.Max(1.0, n.ReferenceTurnYears));
+                double exportClothUnits = Math.Min(Math.Max(8.0, residents * 0.25), Math.Max(0, clothingUseful + clothTarget - netCloth));
+                if (exportClothUnits > Epsilon)
+                {
+                    var exportClothReq = Request("export cloth", ServiceClass.Development, CraftGood.Cloth, exportClothUnits);
+                    if (exportClothReq != null && exportClothReq.Bundle != null)
+                        exportClothReq.PriorityScore = 0.60 * (cfg.GatherPerPerson * perYear) * exportPriorityMult;
                 }
             }
             if (warfareEnabled && !martialAusterity)
@@ -2625,6 +2702,9 @@ namespace Anthropocene.Simulation
                 .Where(q => q.Class == ServiceClass.Development && q.Bundle != null)
                 .OrderByDescending(q => q.PriorityScore)
                 .ThenBy(q => passAlloc.Requests.IndexOf(q)).ToList();
+            bool tributeFocusThrottle = governanceEnabled
+                && directiveSpec.Directive == SubordinateDirective.TributeFocus
+                && directiveSpec.DevelopmentThrottleFactor < 1.0 - Epsilon;
             foreach (var request in development)
             {
                 double typedNeed = request.DevelopmentPlant
@@ -2662,6 +2742,15 @@ namespace Anthropocene.Simulation
                     wanted = ExportSmeltWoodCap();
                 if (request == exportWepReq)
                     wanted = ExportWeaponWoodCap();
+                bool isFoodDevelopment = currentFoodService
+                    || request.DevelopmentFood > Epsilon
+                    || request.HerdDevelopment
+                    || request.Good == CraftGood.CanalConstruction
+                    || request.Good == CraftGood.WeirConstruction
+                    || request.Service == "field expansion";
+                bool throttledByTributeFocus = tributeFocusThrottle && !isFoodDevelopment;
+                if (throttledByTributeFocus)
+                    wanted *= directiveSpec.DevelopmentThrottleFactor;
                 request.Granted = MaximumDevelopmentGrant(request, wanted,
                     out string binding);
                 if (request == retinueDevReq && request.Granted > Epsilon)
@@ -2706,7 +2795,9 @@ namespace Anthropocene.Simulation
                     remainingSubstitutionFood - substitution);
                 if (request.Granted < request.Units - Epsilon)
                     request.Unmet = binding == null
-                        ? (request == civicStewards ? "civic capital" : request == exportSmeltReq ? "wood fuel safety reserve" : "service filled") : UnmetCause(binding);
+                        ? (request == civicStewards ? "civic capital"
+                            : request == exportSmeltReq ? "wood fuel safety reserve"
+                            : throttledByTributeFocus ? "tribute focus" : "service filled") : UnmetCause(binding);
             }
             passAlloc.DevelopmentFoodGap = remainingCurrentDevelopmentFood;
 
@@ -2947,6 +3038,7 @@ namespace Anthropocene.Simulation
                 SanitBuild = sanitBuild,
                 SanitUpkeep = sanitUpkeep,
                 FortBuild = fortBuild,
+                FortDirectiveCont = fortDirectiveCont,
                 FortUpkeep = fortUpkeep,
                 FortUpgradeToTier2 = fortUpgradeToTier2,
                 CorveeWorkers = corveeReq != null && corveeReq.Granted > Epsilon ? (int)Math.Floor(corveeReq.Granted + Epsilon) : 0,
@@ -4337,6 +4429,7 @@ namespace Anthropocene.Simulation
             var sanitBuild = chosenPhase.SanitBuild;
             var sanitUpkeep = chosenPhase.SanitUpkeep;
             var fortBuild = chosenPhase.FortBuild;
+            var fortDirectiveCont = chosenPhase.FortDirectiveCont;
             var fortUpkeep = chosenPhase.FortUpkeep;
             bool fortUpgradeToTier2 = chosenPhase.FortUpgradeToTier2;
             bool protectedSplit = chosenPhase.ProtectedSplit;
@@ -4425,7 +4518,7 @@ namespace Anthropocene.Simulation
             }
             if (warfareEnabled)
             {
-                double fortBuiltGranted = fortBuild?.Granted ?? 0;
+                double fortBuiltGranted = (fortBuild?.Granted ?? 0) + (fortDirectiveCont?.Granted ?? 0);
                 production.FortificationConstruction = fortBuiltGranted;
                 production.FortificationMaintenance = fortUpkeep?.Granted ?? 0;
                 production.FortificationUpgradeToTier2 = fortUpgradeToTier2

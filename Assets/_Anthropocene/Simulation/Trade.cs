@@ -1121,6 +1121,35 @@ namespace Anthropocene.Simulation
             public TradeGood[] Wants, Gives;
             public double Affinity;
             public double PolityMarginMultiplier = 1.0;
+            public double ShockMarginMultiplier = 1.0;
+            public double ExportCopperAffinityBonus;
+            public int DirectedExportSubordinateCamp = -1;
+        }
+
+        private static bool IsDirectedExportGood(TradeGood g)
+            => g == TradeGood.CopperIngots || g == TradeGood.CopperTools || g == TradeGood.Cloth || g == TradeGood.CopperOre;
+
+        private static double ShockTradeMultiplier(WorldState w, Camp camp, PolityPlan polities,
+            Dictionary<int, PolityCapitalState> capitalStateByCamp)
+        {
+            if (camp == null) return 1.0;
+            if (polities != null && !ReferenceEquals(polities, PolityPlan.Empty))
+            {
+                if (!polities.CapitalShockPosture.TryGetValue(camp.Id, out int posture) || posture != 1)
+                    return 1.0;
+                double sev = polities.CapitalRecentShockSeverity.TryGetValue(camp.Id, out double s) ? s : 0.0;
+                if (!(sev > 1e-12)) return 1.0;
+                if (capitalStateByCamp != null && capitalStateByCamp.TryGetValue(camp.Id, out var capSt)
+                    && capSt != null && capSt.ShockPostureApplied == 1 && Math.Abs(capSt.RecentShockSeverity - sev) <= 1e-12)
+                    return GovernanceEconomy.MartialShockTradeMultiplier(w, camp, capSt);
+                double m = Math.Max(0.0, PolityWarfareSeam.MartialEthos(w, camp));
+                return m > 1e-12
+                    ? 1.0 + w.Config.Chalcolithic.MartialShockTradeFriction * Numbers.Clamp(sev, 0.0, 1.0) * m
+                    : 1.0;
+            }
+            if (capitalStateByCamp != null && capitalStateByCamp.TryGetValue(camp.Id, out var st) && st != null)
+                return GovernanceEconomy.MartialShockTradeMultiplier(w, camp, st);
+            return 1.0;
         }
 
         private static bool IngotFlowAllowed(Valuation giver, Valuation receiver, HashSet<int> relayBuyers, Dictionary<int, int> demandHop)
@@ -1148,10 +1177,14 @@ namespace Anthropocene.Simulation
                 margin *= WarfareEconomy.TradeMarginMultiplier(cfg, r.CampRef, p.CampRef);
             if (x.PolityMarginMultiplier < 1.0 - 1e-12)
                 margin *= x.PolityMarginMultiplier;
+            if (x.ShockMarginMultiplier > 1.0 + 1e-12)
+                margin *= x.ShockMarginMultiplier;
             double transport = Math.Min(1, x.RiverCorridor || x.SailingCorridor
                 ? cfg.TradeDistanceCostPerHex * x.Distance * CopperEconomy.TransportCostMultiplier(cfg, x.RiverCorridor, x.SailingCorridor)
                 : cfg.TradeDistanceCostPerHex * x.Distance);
             TradeAgreement best = null;
+            double bestScore = double.NegativeInfinity;
+            bool hasExportBonus = x.ExportCopperAffinityBonus > 1e-12 && x.DirectedExportSubordinateCamp >= 0;
             foreach (var want in x.Wants)
                 foreach (var give in x.Gives)
                 {
@@ -1165,14 +1198,18 @@ namespace Anthropocene.Simulation
                     double giveRoom = giveRelayCap ? Math.Max(0, p.Curve(TradeGood.CopperIngots).Target - p.Position(TradeGood.CopperIngots)) : double.PositiveInfinity;
                     if (wantRelayCap && !(wantRoom > 1e-9)) continue;
                     if (giveRelayCap && !(giveRoom > 1e-9)) continue;
+                    bool directedExportMatch = hasExportBonus
+                        && ((x.DirectedExportSubordinateCamp == p.Camp && IsDirectedExportGood(want))
+                            || (x.DirectedExportSubordinateCamp == r.Camp && IsDirectedExportGood(give)));
+                    double pairMargin = directedExportMatch ? margin * Math.Max(0.20, 1.0 - x.ExportCopperAffinityBonus) : margin;
                     Counters.Count(ref Counters.Pairs);
                     double q = Math.Min(BestQuantity(r, want, give), p.Stock(want));
                     if (wantRelayCap) q = Math.Min(q, wantRoom);
                     for (int attempt = 0; attempt < 4 && q > 1e-6; attempt++, q /= 2)
                     {
-                        double limit = MaximumRatio(r, want, give, q, margin, transport);
+                        double limit = MaximumRatio(r, want, give, q, pairMargin, transport);
                         if (double.IsNaN(limit)) continue;
-                        double floor = MinimumRatio(p, want, give, q, margin, transport, limit);
+                        double floor = MinimumRatio(p, want, give, q, pairMargin, transport, limit);
                         if (double.IsNaN(floor) || floor > limit + 1e-12) continue;
                         bool countered = floor > 1 + 1e-12;
                         double ratio = countered ? floor : Math.Min(1, limit), paid = ratio * q;
@@ -1181,10 +1218,14 @@ namespace Anthropocene.Simulation
                         // Storage room, on each side's net change in stored goods; a pair that does not fit tries half.
                         if (!r.Fits(want, q, give, paid) || !p.Fits(give, paid, want, q)) continue;
                         double responderGain = p.Gain(give, paid) * (1 - transport) - p.Loss(want, q);
-                        if (best == null || responderGain > best.ResponderGain + 1e-12)
+                        double pairScore = directedExportMatch ? responderGain * (1.0 + x.ExportCopperAffinityBonus) : responderGain;
+                        if (best == null || pairScore > bestScore + 1e-12)
+                        {
+                            bestScore = pairScore;
                             best = new TradeAgreement { Requester = r.Camp, Responder = p.Camp, Distance = x.Distance, Want = want, Give = give,
                                 WantQuantity = q, GiveQuantity = paid, Ratio = ratio, Affinity = x.Affinity, Countered = countered,
                                 RequesterGain = r.Gain(want, q) * (1 - transport) - r.Loss(give, paid), ResponderGain = responderGain };
+                        }
                         break;
                     }
                 }
@@ -1217,7 +1258,22 @@ namespace Anthropocene.Simulation
             // could never send or receive a requisition.
             bool chalcolithic = CopperEconomy.Enabled(cfg);
             bool politiesEnabled = PolityEconomy.Enabled(w);
+            bool governanceEnabled = GovernanceEconomy.Enabled(w);
             if (chalcolithic) TradeCorridorIndex.For(w);
+            Dictionary<int, Confederacy> confByCamp = null;
+            Dictionary<int, PolityCapitalState> capitalStateByCamp = null;
+            Dictionary<int, TributePact> pactBySub = null;
+            if (governanceEnabled && w.Polities != null)
+            {
+                confByCamp = GovernanceEconomy.BuildConfederacyMap(w.Polities);
+                capitalStateByCamp = GovernanceEconomy.BuildCapitalStateMap(w.Polities);
+                if (polities == null && w.Polities.Pacts != null && w.Polities.Pacts.Count > 0)
+                {
+                    pactBySub = new Dictionary<int, TributePact>(w.Polities.Pacts.Count);
+                    for (int pi = 0; pi < w.Polities.Pacts.Count; pi++)
+                        if (w.Polities.Pacts[pi] != null) pactBySub[w.Polities.Pacts[pi].SubordinateCamp] = w.Polities.Pacts[pi];
+                }
+            }
             var societyOf = eligible.ToDictionary(c => c.Id, c => c.SocietyId);
             var campById = chalcolithic ? eligible.ToDictionary(c => c.Id) : null;
             var partnersOf = workers.Map(eligible, c =>
@@ -1389,12 +1445,73 @@ namespace Anthropocene.Simulation
                         && BestQuantity(r, a, b) > 1e-6))) continue;
                     societies.TryGetValue(r.Society, out var mine); societies.TryGetValue(pv.Society, out var theirs);
                     double polityMarginMult = 1.0;
+                    double shockMarginMult = 1.0;
+                    double exportAffinityBonus = 0.0;
+                    int directedExportSub = -1;
                     if (politiesEnabled)
                     {
                         var pMod = polities != null ? polities.TradeModifierFor(c.Id, p.Camp) : PolityEconomy.TradeModifier(w, c.Id, p.Camp);
                         polityMarginMult = pMod.MarginMultiplier;
+                        if (governanceEnabled)
+                        {
+                            exportAffinityBonus = pMod.ExportCopperAffinityBonus;
+                            bool isSubPair = false;
+                            if (polities != null && !ReferenceEquals(polities, PolityPlan.Empty))
+                            {
+                                if (polities.Obligations.TryGetValue(c.Id, out var oblA) && oblA != null && oblA.OverlordCamp == p.Camp)
+                                {
+                                    isSubPair = true;
+                                    if (exportAffinityBonus > 1e-12) directedExportSub = c.Id;
+                                }
+                                else if (polities.Obligations.TryGetValue(p.Camp, out var oblB) && oblB != null && oblB.OverlordCamp == c.Id)
+                                {
+                                    isSubPair = true;
+                                    if (exportAffinityBonus > 1e-12) directedExportSub = p.Camp;
+                                }
+                            }
+                            else if (pactBySub != null)
+                            {
+                                if (pactBySub.TryGetValue(c.Id, out var pactA) && pactA.OverlordCamp == p.Camp)
+                                {
+                                    isSubPair = true;
+                                    if (exportAffinityBonus > 1e-12) directedExportSub = c.Id;
+                                }
+                                else if (pactBySub.TryGetValue(p.Camp, out var pactB) && pactB.OverlordCamp == c.Id)
+                                {
+                                    isSubPair = true;
+                                    if (exportAffinityBonus > 1e-12) directedExportSub = p.Camp;
+                                }
+                            }
+
+                            bool sameConfederacy = (confByCamp != null
+                                && confByCamp.TryGetValue(c.Id, out var lc)
+                                && confByCamp.TryGetValue(p.Camp, out var lp)
+                                && lc.Id == lp.Id)
+                                || (pMod.IsAllied && !pMod.DirectlyIntegrated && !isSubPair);
+
+                            if (!pMod.DirectlyIntegrated && !sameConfederacy)
+                            {
+                                double shockA = ShockTradeMultiplier(w, c, polities, capitalStateByCamp);
+                                double shockB = ShockTradeMultiplier(w, pv.CampRef, polities, capitalStateByCamp);
+                                shockMarginMult = shockA * shockB;
+                            }
+                        }
                     }
-                    list.Add(new Requisition { From = c.Id, To = p.Camp, Distance = p.Distance, RiverCorridor = p.RiverCorridor, SailingCorridor = p.SailingCorridor, Wants = wants, Gives = gives, Affinity = Kinship.Affinity(mine, theirs), PolityMarginMultiplier = polityMarginMult });
+                    list.Add(new Requisition
+                    {
+                        From = c.Id,
+                        To = p.Camp,
+                        Distance = p.Distance,
+                        RiverCorridor = p.RiverCorridor,
+                        SailingCorridor = p.SailingCorridor,
+                        Wants = wants,
+                        Gives = gives,
+                        Affinity = Kinship.Affinity(mine, theirs),
+                        PolityMarginMultiplier = polityMarginMult,
+                        ShockMarginMultiplier = shockMarginMult,
+                        ExportCopperAffinityBonus = exportAffinityBonus,
+                        DirectedExportSubordinateCamp = directedExportSub
+                    });
                 }
                 return list;
             });
@@ -1408,7 +1525,19 @@ namespace Anthropocene.Simulation
             {
                 var p = byCamp[group.Key];
                 // Value order: the responder's best gain from each request on its opening positions, then requester ID.
-                var ordered = group.Select(x => { var a = Respond(byCamp[x.From], p, x, cfg, flows, relayBuyers, demandHop); return (x, a, RV: byCamp[x.From].Version, PV: p.Version, Score: a?.ResponderGain ?? double.NegativeInfinity); })
+                var ordered = group.Select(x =>
+                {
+                    var a = Respond(byCamp[x.From], p, x, cfg, flows, relayBuyers, demandHop);
+                    double score = double.NegativeInfinity;
+                    if (a != null)
+                    {
+                        bool boost = x.ExportCopperAffinityBonus > 1e-12 && x.DirectedExportSubordinateCamp >= 0
+                            && ((x.DirectedExportSubordinateCamp == p.Camp && IsDirectedExportGood(a.Want))
+                                || (x.DirectedExportSubordinateCamp == x.From && IsDirectedExportGood(a.Give)));
+                        score = boost ? a.ResponderGain * (1.0 + x.ExportCopperAffinityBonus) : a.ResponderGain;
+                    }
+                    return (x, a, RV: byCamp[x.From].Version, PV: p.Version, Score: score);
+                })
                     .OrderByDescending(t => t.Score).ThenBy(t => t.x.From).ToList();
                 foreach (var (x, scored, rv, pv, _) in ordered)
                 {

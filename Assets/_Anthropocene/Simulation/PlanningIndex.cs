@@ -32,6 +32,7 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int, TributePact[]> subordinatesByCamp;
         private readonly Dictionary<int, PolityOffer[]> incomingPolityOffersByCamp;
         private readonly Dictionary<int, int[]> activeTrucesByCamp;
+        private readonly Dictionary<int, PolityCapitalState> capitalStateByCamp;
         internal readonly HashSet<long> ActiveTrucePairs;
         internal readonly HashSet<long> ProposalCooldownPairs;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
@@ -136,6 +137,15 @@ namespace Anthropocene.Simulation
                     pair.Value.Sort();
                     activeTrucesByCamp[pair.Key] = pair.Value.ToArray();
                 }
+                if (GovernanceEconomy.Enabled(w) && w.Polities?.CapitalStates != null && w.Polities.CapitalStates.Count > 0)
+                {
+                    capitalStateByCamp = new Dictionary<int, PolityCapitalState>(w.Polities.CapitalStates.Count);
+                    for (int i = 0; i < w.Polities.CapitalStates.Count; i++)
+                    {
+                        var st = w.Polities.CapitalStates[i];
+                        if (st != null) capitalStateByCamp[st.Camp] = st;
+                    }
+                }
             }
             else
             {
@@ -188,6 +198,7 @@ namespace Anthropocene.Simulation
         internal TributePact[] SubordinatesOf(int camp) => At(subordinatesByCamp, camp);
         internal PolityOffer[] IncomingPolityOffers(int camp) => At(incomingPolityOffersByCamp, camp);
         internal int[] ActiveTruceCamps(int camp) => At(activeTrucesByCamp, camp);
+        internal PolityCapitalState CapitalStateOf(int camp) => capitalStateByCamp != null && capitalStateByCamp.TryGetValue(camp, out var st) ? st : null;
         internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
         internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
         internal Camp[] OwnCamps(int player) => At(campsByPlayer, player);
@@ -274,6 +285,17 @@ namespace Anthropocene.Simulation
         public readonly PolityTributeTarget[] PolityTributeTargets;
         public readonly PolityOffer[] IncomingPolityOffers;
         public readonly PolityReport[] PolityReports;
+        // Owner-only Chalcolithic Slice D governance bandwidth, cycling & pre-validated targets (SchemaVersion = 32).
+        public readonly double BandwidthCapacity, BandwidthLoad, OverextensionRatio, EnforcementEfficacy;
+        public readonly double PolityLegitimacy, ReignYears, InstitutionalDurability, RecentShockSeverity;
+        public readonly int SuccessionCount;
+        public readonly bool CanDirectAnnexCivicGate;
+        public readonly SubordinateDirective ActiveOverlordDirective;
+        public readonly double ActiveOverlordDirectiveEfficacy;
+        public readonly ObservedIntegratedSubordinateDto[] IntegratedSubordinates;
+        public readonly GovernanceDirectiveTarget[] GovernanceDirectiveTargets;
+        public readonly int[] GovernancePeacefulAnnexTargets;
+        public readonly GovernanceConquestTarget[] GovernanceConquestTargets;
         public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
         public readonly string[] LivestockSpecies;
         public readonly LivestockPolicy LivestockPolicy;
@@ -431,12 +453,27 @@ namespace Anthropocene.Simulation
                     OverlordCamp = -1;
                 }
                 var subPacts = index.SubordinatesOf(c.Id);
+                bool govEnabled = GovernanceEconomy.Enabled(index.World);
                 if (subPacts.Length > 0)
                 {
                     var subDtos = new ObservedSubordinateDto[subPacts.Length];
                     for (int i = 0; i < subPacts.Length; i++)
                     {
                         var sp = subPacts[i];
+                        int dirKind = 0;
+                        double bwCost = 0.0;
+                        bool directlyIntegrated = false;
+                        if (govEnabled)
+                        {
+                            var dir = GovernanceEconomy.NormalizeDirective(sp.DirectiveKind);
+                            if (!GovernanceEconomy.IsDirectiveAllowed(sp, dir)) dir = SubordinateDirective.None;
+                            dirKind = (int)dir;
+                            directlyIntegrated = sp.DirectlyIntegrated || sp.Kind == PactKind.DirectAnnexed;
+                            bwCost = sp.BandwidthCost;
+                            if (!forValidation && index.Camps.TryGetValue(sp.SubordinateCamp, out var subCamp)
+                                && subCamp != null && subCamp.Population > 0)
+                                bwCost = GovernanceEconomy.PactBandwidthCost(index.World, c, subCamp, sp);
+                        }
                         subDtos[i] = new ObservedSubordinateDto
                         {
                             Camp = sp.SubordinateCamp,
@@ -445,7 +482,10 @@ namespace Anthropocene.Simulation
                             BurdenShare = sp.AnnualBurdenShare,
                             LoyaltyBand = PolityEconomy.ComputeLoyaltyBand(sp.Loyalty),
                             ConsecutiveDefaults = sp.ConsecutiveDefaults,
-                            WealthPatronageActive = sp.WealthPatronageActive
+                            WealthPatronageActive = sp.WealthPatronageActive,
+                            DirectiveKind = dirKind,
+                            BandwidthCost = bwCost,
+                            DirectlyIntegrated = directlyIntegrated
                         };
                     }
                     Subordinates = subDtos;
@@ -464,6 +504,70 @@ namespace Anthropocene.Simulation
                 ActiveTruceCamps = truces.Length == 0 ? Array.Empty<int>() : (int[])truces.Clone();
                 IncomingPolityOffers = forValidation ? Array.Empty<PolityOffer>() : index.IncomingPolityOffers(c.Id).Select(o => o.Copy()).ToArray();
                 PolityReports = forValidation ? Array.Empty<PolityReport>() : index.OwnPolityReports(c.Id).Select(r => r.Copy()).ToArray();
+                if (govEnabled)
+                {
+                    // Populated even when forValidation == true so BuildForValidation matches Build identically
+                    // while keeping BuildForValidation.KnownSettlements empty.
+                    GovernanceEconomy.ComputeGovernanceObservationTargets(index.World, c,
+                        index.Camps, index.ConfederacyByCamp, index.OverlordPactByCamp, subPacts,
+                        index.ActiveTrucePairs,
+                        out CanDirectAnnexCivicGate,
+                        out GovernanceDirectiveTargets,
+                        out GovernancePeacefulAnnexTargets,
+                        out GovernanceConquestTargets);
+                    if (!forValidation)
+                    {
+                        var metrics = GovernanceEconomy.ComputeCapitalMetrics(index.World, c, index.Camps, league, subPacts);
+                        BandwidthCapacity = metrics.BandwidthCapacity;
+                        BandwidthLoad = metrics.BandwidthLoad;
+                        OverextensionRatio = metrics.OverextensionRatio;
+                        EnforcementEfficacy = metrics.EnforcementEfficacy;
+                        InstitutionalDurability = metrics.InstitutionalDurability;
+                        var capState = index.CapitalStateOf(c.Id);
+                        if (capState != null)
+                        {
+                            PolityLegitimacy = capState.Legitimacy;
+                            ReignYears = capState.ReignYears;
+                            RecentShockSeverity = capState.RecentShockSeverity;
+                            SuccessionCount = capState.SuccessionCount;
+                        }
+                        else
+                        {
+                            PolityLegitimacy = 0.75;
+                        }
+                        if (overlordPact != null)
+                        {
+                            var ovDir = GovernanceEconomy.NormalizeDirective(overlordPact.DirectiveKind);
+                            if (!GovernanceEconomy.IsDirectiveAllowed(overlordPact, ovDir)) ovDir = SubordinateDirective.None;
+                            ActiveOverlordDirective = ovDir;
+                            if (ovDir != SubordinateDirective.None)
+                            {
+                                var ovState = index.CapitalStateOf(overlordPact.OverlordCamp);
+                                if (ovState != null)
+                                    ActiveOverlordDirectiveEfficacy = ovState.LastEnforcementEfficacy;
+                                else if (index.Camps.TryGetValue(overlordPact.OverlordCamp, out var ovCamp)
+                                    && ovCamp != null && ovCamp.Population > 0)
+                                    ActiveOverlordDirectiveEfficacy = GovernanceEconomy.ComputeCapitalMetrics(
+                                        index.World, ovCamp, index.Camps, index.ConfederacyOf(ovCamp.Id), index.SubordinatesOf(ovCamp.Id)).EnforcementEfficacy;
+                                else
+                                    ActiveOverlordDirectiveEfficacy = 1.0;
+                            }
+                        }
+                        IntegratedSubordinates = GovernanceEconomy.BuildIntegratedSubordinateDtos(
+                            index.World, c, index.Camps, subPacts, EnforcementEfficacy);
+                    }
+                    else
+                    {
+                        IntegratedSubordinates = Array.Empty<ObservedIntegratedSubordinateDto>();
+                    }
+                }
+                else
+                {
+                    IntegratedSubordinates = Array.Empty<ObservedIntegratedSubordinateDto>();
+                    GovernanceDirectiveTargets = Array.Empty<GovernanceDirectiveTarget>();
+                    GovernancePeacefulAnnexTargets = Array.Empty<int>();
+                    GovernanceConquestTargets = Array.Empty<GovernanceConquestTarget>();
+                }
             }
             else
             {
@@ -480,6 +584,10 @@ namespace Anthropocene.Simulation
                 PolityTributeTargets = Array.Empty<PolityTributeTarget>();
                 IncomingPolityOffers = Array.Empty<PolityOffer>();
                 PolityReports = Array.Empty<PolityReport>();
+                IntegratedSubordinates = Array.Empty<ObservedIntegratedSubordinateDto>();
+                GovernanceDirectiveTargets = Array.Empty<GovernanceDirectiveTarget>();
+                GovernancePeacefulAnnexTargets = Array.Empty<int>();
+                GovernanceConquestTargets = Array.Empty<GovernanceConquestTarget>();
             }
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);

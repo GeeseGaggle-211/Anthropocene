@@ -344,6 +344,7 @@ namespace Anthropocene.Simulation
                 PolityEconomy.ValidateLoadedCamp(camp);
             }
             PolityEconomy.ValidateLoaded(world);
+            GovernanceEconomy.ValidateLoaded(world);
             if (config.ActiveFishingPracticeMultiplier <= 0) config.ActiveFishingPracticeMultiplier = 4.25;
             if (config.GrasslandHerdDensityMultiplier <= 0) config.GrasslandHerdDensityMultiplier = 1.35;
             if (config.SteppeHerdDensityMultiplier <= 0) config.SteppeHerdDensityMultiplier = 1.15;

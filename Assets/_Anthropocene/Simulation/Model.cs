@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede, IssueDirective, AnnexOrSubjugate }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }

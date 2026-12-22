@@ -11,7 +11,26 @@ namespace Anthropocene.Simulation
         PatronClient = 0,     // Voluntary negotiated mutual bargain
         HegemonicClient = 1,  // Converted from peer Confederacy via Delian-League drift
         CoercedVassal = 2,    // Imposed via backed coercive threat or raid defeat
-        DirectAnnexed = 3     // Reserved for Slice D civic-gated integrated core town (inert in Slice C)
+        DirectAnnexed = 3     // Slice D civic-gated integrated core town
+    }
+
+    // Stored in TributePact.DirectiveKind (existing [OptionalField] int):
+    public enum SubordinateDirective
+    {
+        None = 0,                // Autonomous local Elder (zero directive bandwidth surcharge)
+        FortifyPriority = 1,     // Elevate FortificationConstruction/Maintenance priority
+        ExportCopperOrCraft = 2, // Elevate CopperOre/Ingots/Tools & Cloth output/export
+        LevyMobilization = 3,    // Raise Retinue/militia levy boost to Overlord defense/projection
+        TributeFocus = 4         // Prioritize full tribute delivery above local Development
+    }
+
+    // Encoded in Order.Population for OrderKind.AnnexOrSubjugate (Destination == -1):
+    public enum ConquestMode
+    {
+        PeacefulAnnex = 0,        // Integrate willing loyal nearby subordinate (no raid)
+        ConquerAnnex = 1,         // Backed conquest campaign -> DirectAnnexed if civic gate holds
+        ConquerNucleate = 2,      // Backed conquest campaign -> Raze / Forced Nucleation (synoecism)
+        ConquerHarshSubjugate = 3 // Backed conquest campaign -> Heavy CoercedVassal (early/low-civic)
     }
 
     public enum TributeForm
@@ -89,7 +108,7 @@ namespace Anthropocene.Simulation
         public bool DefensiveLevyOwed;
         public bool FamineReliefPromised;
         public bool WealthPatronageActive;
-        // --- Inert Slice D Forward Seam Slots (0 / false in Slice C) ---
+        // --- Slice D Governance Fields (0 / false when GovernanceEnabled == false) ---
         [OptionalField] public int DirectiveKind;
         [OptionalField] public double BandwidthCost;
         [OptionalField] public bool DirectlyIntegrated;
@@ -102,7 +121,7 @@ namespace Anthropocene.Simulation
     {
         public int CampA, CampB;                  // Canonical invariant: CampA < CampB
         public double EndDays;
-        public string Reason;                     // "Submission", "RepelledRaid", "Secession", "ProposalCooldown", "LeagueBreakup", "PatronFailure"
+        public string Reason;                     // "Submission", "RepelledRaid", "Secession", "ProposalCooldown", "LeagueBreakup", "PatronFailure", "Fracture"
 
         public DiplomaticTruce Copy() => (DiplomaticTruce)MemberwiseClone();
     }
@@ -119,7 +138,7 @@ namespace Anthropocene.Simulation
         public PolityOffer Copy() => (PolityOffer)MemberwiseClone();
     }
 
-    // Inert stub persisted only when Slice D activates (PolityGraph.CapitalStates stays null in Slice C).
+    // Sparse authoritative capital bandwidth & generational cycling state (null when GovernanceEnabled == false).
     [Serializable]
     public sealed class PolityCapitalState
     {
@@ -135,8 +154,12 @@ namespace Anthropocene.Simulation
         [OnDeserializing]
         private void InitializeGovernanceDefaults(StreamingContext context)
         {
+            ReignYears = 0.0;
             Legitimacy = 0.75;
+            SuccessionCount = 0;
+            RecentShockSeverity = 0.0;
             LastEnforcementEfficacy = 1.0;
+            ShockPostureApplied = 0;
         }
 
         public PolityCapitalState Copy() => (PolityCapitalState)MemberwiseClone();
@@ -150,7 +173,7 @@ namespace Anthropocene.Simulation
         [OptionalField] public List<TributePact> Pacts = new List<TributePact>();
         [OptionalField] public List<DiplomaticTruce> Truces = new List<DiplomaticTruce>();
         [OptionalField] public List<PolityOffer> Offers = new List<PolityOffer>();
-        // --- Inert Slice D Forward Seam Slot (null in Slice C) ---
+        // --- Slice D Sparse Capital States (null when GovernanceEnabled == false) ---
         [OptionalField] public List<PolityCapitalState> CapitalStates;
 
         [OnDeserializing]
@@ -215,6 +238,128 @@ namespace Anthropocene.Simulation
         };
     }
 
+    // Observation-safe pre-validated Slice D directive target with legal SubordinateDirective bitmask.
+    [Serializable]
+    public sealed class GovernanceDirectiveTarget
+    {
+        public int Camp;
+        public int AllowedDirectiveMask; // Bit (1 << (int)SubordinateDirective) set iff legal
+
+        public GovernanceDirectiveTarget Copy() => new GovernanceDirectiveTarget
+        {
+            Camp = Camp,
+            AllowedDirectiveMask = AllowedDirectiveMask
+        };
+    }
+
+    // Observation-safe pre-validated Slice D conquest target with legal ConquestMode (1..3) bitmask.
+    [Serializable]
+    public sealed class GovernanceConquestTarget
+    {
+        public int Camp;
+        public int AllowedModeMask; // Bit (1 << (int)ConquestMode) set iff legal for mode in 1..3
+        public double EffectiveDistance;
+        public bool RiverCorridor;
+        public bool SailingCorridor;
+
+        public GovernanceConquestTarget Copy() => new GovernanceConquestTarget
+        {
+            Camp = Camp,
+            AllowedModeMask = AllowedModeMask,
+            EffectiveDistance = EffectiveDistance,
+            RiverCorridor = RiverCorridor,
+            SailingCorridor = SailingCorridor
+        };
+    }
+
+    // Owner-only unified multi-settlement governance telemetry for DirectlyIntegrated core towns ONLY (SchemaVersion = 32).
+    [Serializable]
+    public sealed class ObservedIntegratedSubordinateDto
+    {
+        public int Camp;
+        public int Tile;
+        public int Population;
+        public int FoodCondition;
+        public int DeficitTurns;
+        public int FortificationTier;
+        public double FortificationCoverage;
+        public double CopperIngots;
+        public double CopperWeapons;
+        public double SmelterCapacity;
+        public int RetinuePopulation;
+        public SubordinateDirective ActiveDirective;
+        public double DirectiveCompliance;
+        public int LoyaltyBand;
+        public double BandwidthCost;
+        public double EffectiveDistance;
+        public bool RiverCorridor;
+        public bool SailingCorridor;
+
+        public ObservedIntegratedSubordinateDto Copy() => (ObservedIntegratedSubordinateDto)MemberwiseClone();
+    }
+
+    // Pure per-turn directive specification passed into DemandControl and Trade via Camp.PolityObligation.
+    // Transient: never saved or fingerprinted.
+    public readonly struct GovernanceDirectiveSpec : IEquatable<GovernanceDirectiveSpec>
+    {
+        public readonly SubordinateDirective Directive;
+        public readonly double EnforcementEfficacy;
+        public readonly bool DirectlyIntegrated;
+        public readonly double FortifyPriorityMultiplier;
+        public readonly double FortifyContinuityGapShare;
+        public readonly double ExportPriorityMultiplier;
+        public readonly double CapitalTradeAffinityBonus;
+        public readonly double LevyRetinueTargetFraction;
+        public readonly double DevelopmentThrottleFactor;
+        public readonly double ComplianceFloorBonus;
+
+        public GovernanceDirectiveSpec(
+            SubordinateDirective directive,
+            double enforcementEfficacy,
+            bool directlyIntegrated,
+            double fortifyPriorityMultiplier,
+            double fortifyContinuityGapShare,
+            double exportPriorityMultiplier,
+            double capitalTradeAffinityBonus,
+            double levyRetinueTargetFraction,
+            double developmentThrottleFactor,
+            double complianceFloorBonus)
+        {
+            Directive = directive;
+            EnforcementEfficacy = enforcementEfficacy;
+            DirectlyIntegrated = directlyIntegrated;
+            FortifyPriorityMultiplier = fortifyPriorityMultiplier;
+            FortifyContinuityGapShare = fortifyContinuityGapShare;
+            ExportPriorityMultiplier = exportPriorityMultiplier;
+            CapitalTradeAffinityBonus = capitalTradeAffinityBonus;
+            LevyRetinueTargetFraction = levyRetinueTargetFraction;
+            DevelopmentThrottleFactor = developmentThrottleFactor;
+            ComplianceFloorBonus = complianceFloorBonus;
+        }
+
+        public bool IsActive => Directive != SubordinateDirective.None;
+
+        public static readonly GovernanceDirectiveSpec None = new GovernanceDirectiveSpec(
+            SubordinateDirective.None, 1.0, false, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0);
+
+        public bool Equals(GovernanceDirectiveSpec other)
+            => Directive == other.Directive
+               && DirectlyIntegrated == other.DirectlyIntegrated
+               && Math.Abs(EnforcementEfficacy - other.EnforcementEfficacy) <= 1e-12
+               && Math.Abs(FortifyPriorityMultiplier - other.FortifyPriorityMultiplier) <= 1e-12
+               && Math.Abs(FortifyContinuityGapShare - other.FortifyContinuityGapShare) <= 1e-12
+               && Math.Abs(ExportPriorityMultiplier - other.ExportPriorityMultiplier) <= 1e-12
+               && Math.Abs(CapitalTradeAffinityBonus - other.CapitalTradeAffinityBonus) <= 1e-12
+               && Math.Abs(LevyRetinueTargetFraction - other.LevyRetinueTargetFraction) <= 1e-12
+               && Math.Abs(DevelopmentThrottleFactor - other.DevelopmentThrottleFactor) <= 1e-12
+               && Math.Abs(ComplianceFloorBonus - other.ComplianceFloorBonus) <= 1e-12;
+
+        public override bool Equals(object obj) => obj is GovernanceDirectiveSpec other && Equals(other);
+
+        public override int GetHashCode()
+            => ((int)Directive * 397) ^ (DirectlyIntegrated ? 1024 : 0) ^ BitConverter.DoubleToInt64Bits(EnforcementEfficacy).GetHashCode();
+    }
+
     // Transient per-turn bilateral trade modifier from Confederacy / Patron-Client / DirectAnnexed ties.
     public readonly struct PolityTradeModifier : IEquatable<PolityTradeModifier>
     {
@@ -222,27 +367,33 @@ namespace Anthropocene.Simulation
         public readonly double MarginMultiplier; // Multiplicative factor on bilateral trade margin (<= 1.0)
         public readonly bool IsAllied;
         public readonly bool DirectlyIntegrated;
+        public readonly double ExportCopperAffinityBonus; // Slice D ExportCopperOrCraft valuation tie-break affinity
 
-        public PolityTradeModifier(int rangeBonus, double marginMultiplier, bool isAllied, bool directlyIntegrated = false)
+        public PolityTradeModifier(int rangeBonus, double marginMultiplier, bool isAllied,
+            bool directlyIntegrated = false, double exportCopperAffinityBonus = 0.0)
         {
             RangeBonus = rangeBonus;
             MarginMultiplier = marginMultiplier;
             IsAllied = isAllied;
             DirectlyIntegrated = directlyIntegrated;
+            ExportCopperAffinityBonus = exportCopperAffinityBonus;
         }
 
-        public static readonly PolityTradeModifier None = new PolityTradeModifier(0, 1.0, false, false);
+        public static readonly PolityTradeModifier None = new PolityTradeModifier(0, 1.0, false, false, 0.0);
 
         public bool Equals(PolityTradeModifier other)
             => RangeBonus == other.RangeBonus
                && Math.Abs(MarginMultiplier - other.MarginMultiplier) <= 1e-12
                && IsAllied == other.IsAllied
-               && DirectlyIntegrated == other.DirectlyIntegrated;
+               && DirectlyIntegrated == other.DirectlyIntegrated
+               && Math.Abs(ExportCopperAffinityBonus - other.ExportCopperAffinityBonus) <= 1e-12;
 
         public override bool Equals(object obj) => obj is PolityTradeModifier other && Equals(other);
 
         public override int GetHashCode()
-            => RangeBonus ^ (IsAllied ? 1024 : 0) ^ (DirectlyIntegrated ? 2048 : 0) ^ BitConverter.DoubleToInt64Bits(MarginMultiplier).GetHashCode();
+            => RangeBonus ^ (IsAllied ? 1024 : 0) ^ (DirectlyIntegrated ? 2048 : 0)
+               ^ BitConverter.DoubleToInt64Bits(MarginMultiplier).GetHashCode()
+               ^ BitConverter.DoubleToInt64Bits(ExportCopperAffinityBonus).GetHashCode();
     }
 
     // Transient per-turn polity obligation attached to Camp.PolityObligation during planning and resolution.
@@ -269,10 +420,14 @@ namespace Anthropocene.Simulation
         public double SentPatronIngots;
         public bool FamineWaived;
         public bool FromNewSubmission;
-        // --- Slice D Forward Seam Slots (0 / 1.0 in Slice C) ---
+        // --- Slice D Governance Transient Fields (0 / 1.0 / None when GovernanceEnabled == false) ---
         public int ActiveDirectiveKind;
         public double EnforcementEfficacy = 1.0;
         public int DesiredPoliticalStewards;
+        public bool DirectlyIntegrated;
+        public GovernanceDirectiveSpec DirectiveSpec = GovernanceDirectiveSpec.None;
+        public double OverextensionRatio;
+        public int ShockPostureApplied;
 
         public PolityTurnObligation Copy() => (PolityTurnObligation)MemberwiseClone();
     }
@@ -309,7 +464,18 @@ namespace Anthropocene.Simulation
         public double AlliedDefensePower;
         public double PatronDefenseCommitted;
         public int PatronCamp = -1;
-        public int ConquestMode; // 0 = standard Vassal in Slice C; Slice D ConquestMode
+        public int ConquestMode; // 0 = standard Vassal in Slice C; Slice D ConquestMode (1..3)
+    }
+
+    // Transient per-turn Slice D conquest campaign intent attached to PolityPlan.
+    public sealed class PolityConquestPlan
+    {
+        public int AttackerCamp;
+        public int TargetCamp;
+        public ConquestMode Mode;
+        public double EffectiveDistance;
+        public bool RiverCorridor;
+        public bool SailingCorridor;
     }
 
     public sealed class PolityTributeSchedule
@@ -366,7 +532,9 @@ namespace Anthropocene.Simulation
         PactUpdate = 4,
         PactRemove = 5,
         TruceAdd = 6,
-        OfferAdd = 7
+        OfferAdd = 7,
+        DirectiveUpdate = 8,
+        DirectAnnexUpgrade = 9
     }
 
     public sealed class PolityGraphMutation
@@ -387,6 +555,10 @@ namespace Anthropocene.Simulation
         public double EndDays;
         public string Reason;
         public int ScheduleIndex = -1; // Links newly created submission pact to its schedule
+        // Slice D governance mutation payload
+        public int DirectiveKind;
+        public bool DirectlyIntegrated;
+        public double BandwidthCost;
     }
 
     // Pure per-turn political handshake output frozen in TurnPlanner.Prepare / Draft.
@@ -398,6 +570,7 @@ namespace Anthropocene.Simulation
         public readonly List<PolityPostureChange> PostureChanges = new List<PolityPostureChange>();
         public readonly List<PolityExitMove> ExitMoves = new List<PolityExitMove>();
         public readonly List<PolityBackedRaid> BackedRaids = new List<PolityBackedRaid>();
+        public readonly List<PolityConquestPlan> ConquestPlans = new List<PolityConquestPlan>();
         public readonly List<PolityTributeSchedule> TributeSchedules = new List<PolityTributeSchedule>();
         public readonly List<PolityAidTransfer> FamineAid = new List<PolityAidTransfer>();
         public readonly List<PolityPatronGift> PatronGifts = new List<PolityPatronGift>();
@@ -417,6 +590,12 @@ namespace Anthropocene.Simulation
         public readonly Dictionary<int, ulong> CampStamps = new Dictionary<int, ulong>();
         public readonly Dictionary<int, double> OpeningFoodDelta = new Dictionary<int, double>();
         public readonly Dictionary<int, double> OpeningIngotDelta = new Dictionary<int, double>();
+        // Slice D transient capital & directive planning maps
+        public readonly Dictionary<int, double> CapitalOverextension = new Dictionary<int, double>();
+        public readonly Dictionary<int, double> CapitalEnforcementEfficacy = new Dictionary<int, double>();
+        public readonly Dictionary<int, int> CapitalShockPosture = new Dictionary<int, int>();
+        public readonly Dictionary<int, double> CapitalRecentShockSeverity = new Dictionary<int, double>();
+        public readonly Dictionary<int, GovernanceDirectiveSpec> SubordinateDirectives = new Dictionary<int, GovernanceDirectiveSpec>();
 
         public bool HasAfterProductionSettlement => TributeSchedules.Count > 0;
 
@@ -437,6 +616,7 @@ namespace Anthropocene.Simulation
 
         public bool Changes(int campId)
             => Obligations.ContainsKey(campId)
+               || SubordinateDirectives.ContainsKey(campId)
                || TributeExports.ContainsKey(campId)
                || TributeStockEscrow.ContainsKey(campId)
                || OpeningFoodDelta.ContainsKey(campId)

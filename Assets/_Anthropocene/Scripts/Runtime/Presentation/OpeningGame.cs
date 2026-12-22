@@ -169,6 +169,14 @@ namespace Anthropocene.Presentation
                 config.Chalcolithic.WarfareEnabled = true;
                 config.Chalcolithic.PolitiesEnabled = true;
             }
+            if (Array.IndexOf(args, "--governance") >= 0 || Array.IndexOf(args, "--anthropocene-governance") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
+                config.Chalcolithic.PolitiesEnabled = true;
+                config.Chalcolithic.GovernanceEnabled = true;
+            }
             if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
             {
                 var fishingProfile = Resources.Load<TextAsset>("FishingValidationConfig");
@@ -801,6 +809,16 @@ namespace Anthropocene.Presentation
                 : order.Population == 1
                     ? "Renegotiate / ease pact with camp " + order.Target
                     : "Enforce tribute on subordinate camp " + order.Target;
+            if (order.Kind == OrderKind.IssueDirective) return order.Population == (int)SubordinateDirective.None
+                ? "Clear directive on subordinate camp " + order.Target
+                : "Issue " + (SubordinateDirective)order.Population + " directive to subordinate camp " + order.Target;
+            if (order.Kind == OrderKind.AnnexOrSubjugate) return order.Population == (int)ConquestMode.PeacefulAnnex
+                ? "Peacefully integrate subordinate camp " + order.Target
+                : order.Population == (int)ConquestMode.ConquerAnnex
+                    ? "Conquer and directly annex camp " + order.Target
+                    : order.Population == (int)ConquestMode.ConquerNucleate
+                        ? "Conquer and nucleate camp " + order.Target
+                        : "Conquer and harshly subjugate camp " + order.Target;
             return "Hold position";
         }
         private static string TechName(Technology tech) => tech == Technology.AnimalHusbandry ? "Animal Husbandry" : tech == Technology.Cultivation ? "Agriculture / Cultivation" : "Watercraft";

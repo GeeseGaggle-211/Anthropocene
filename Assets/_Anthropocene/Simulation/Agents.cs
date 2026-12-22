@@ -85,11 +85,29 @@ namespace Anthropocene.Simulation
             FoodMaximum = Knowledge.Band(foodCapacity, 70, config);
             PotentialFood = Knowledge.Band(view.PotentialFood, Math.Max(1, ecology.MaxPotentialFood), config); PotentialMaximum = Knowledge.Band(ecology.MaxPotentialFood, 700, config); GatherablePercent = (int)Math.Round(100 * accessibility);
             Oasis = tile.Oasis; Relief = tile.Relief; Elevation = tile.Elevation; WaterBody = tile.WaterBody; FreshwaterSource = tile.FreshwaterSource;
-            Rivers = Array.AsReadOnly(tile.RiverEdges == null ? new RiverObservation[0] : tile.RiverEdges.Select((id, side) => new { id, side }).Where(x => x.id >= 0).Select(x => new RiverObservation(x.side, rivers[x.id], tile.Id, new HexCorners(config.Width, config.Height))).ToArray());
+            Rivers = BuildRivers(tile, rivers, config);
             // Food bands describe absolute usable yield; a nearly full barren tile must not appear abundant.
             Food = Knowledge.Band(view.Food, 70, config); Freshwater = Knowledge.Band(view.Freshwater, 70, config);
             Condition = Knowledge.Band(condition, 1, config);
             Productivity = Knowledge.Band((foodCapacity * foodRate + managedFlow) * config.BaseDays, 30, config); Moisture = Knowledge.Band(ecology.Moisture, 1, config);
+        }
+        private static readonly IReadOnlyList<RiverObservation> EmptyRivers = Array.AsReadOnly(Array.Empty<RiverObservation>());
+        private static IReadOnlyList<RiverObservation> BuildRivers(Tile tile, IReadOnlyList<RiverEdge> rivers, SimulationConfig config)
+        {
+            var edges = tile.RiverEdges;
+            if (edges == null) return EmptyRivers;
+            int count = 0;
+            for (int i = 0; i < edges.Length; i++) if (edges[i] >= 0) count++;
+            if (count == 0) return EmptyRivers;
+            var corners = new HexCorners(config.Width, config.Height);
+            var arr = new RiverObservation[count];
+            int idx = 0;
+            for (int side = 0; side < edges.Length; side++)
+            {
+                int id = edges[side];
+                if (id >= 0) arr[idx++] = new RiverObservation(side, rivers[id], tile.Id, corners);
+            }
+            return Array.AsReadOnly(arr);
         }
         private static bool AnyPotentialFood(Tile tile)
         {
@@ -294,8 +312,9 @@ namespace Anthropocene.Simulation
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled;
-        public readonly int StapleOverlandRange, CorveeOverlandRange, WealthOverlandRange, ConfederacyBaseRange, MaxConfederacyMembers, MaxTributariesPerOverlord;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled, GovernanceEnabled;
+        public readonly int StapleOverlandRange, CorveeOverlandRange, WealthOverlandRange, ConfederacyBaseRange, MaxConfederacyMembers, MaxTributariesPerOverlord, AnnexMinStewards;
+        public readonly double AnnexMinComplexity, AnnexMaxEffectiveDistance, NucleationMaxEffectiveDistance;
         internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn, MinCoercionProjectionPower;
         internal readonly int ProspectRadius;
         public readonly DiscoveredMaterialObservation[] DiscoveredDistantSources;
@@ -324,6 +343,18 @@ namespace Anthropocene.Simulation
         public readonly HexMap Map;
         public readonly int MinimumCamp, MinimumCampSpacing, MobileCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
         public readonly double Inertia;
+        // Cached legal action masks for this immutable observation; populated lazily by LegalActions.Build
+        // and reused by ObservationContract.Serialize to avoid duplicate Build passes per RL step.
+        [NonSerialized] internal EntityActionMask[] CachedLegalActions;
+        private static readonly IReadOnlyDictionary<int, RememberedTileObservation> EmptyRemembered = new ReadOnlyDictionary<int, RememberedTileObservation>(new Dictionary<int, RememberedTileObservation>());
+        private static readonly IReadOnlyDictionary<int, double> EmptyExtraction = new ReadOnlyDictionary<int, double>(new Dictionary<int, double>());
+        private static readonly IReadOnlyDictionary<int, int> EmptyPredictions = new ReadOnlyDictionary<int, int>(new Dictionary<int, int>());
+        private static readonly IReadOnlyList<UnitObservation> EmptyUnits = Array.AsReadOnly(Array.Empty<UnitObservation>());
+        private static readonly IReadOnlyList<HerdObservation> EmptyHerds = Array.AsReadOnly(Array.Empty<HerdObservation>());
+        private static readonly IReadOnlyList<SiteCoverageObservation> EmptySiteCoverage = Array.AsReadOnly(Array.Empty<SiteCoverageObservation>());
+        private static readonly IReadOnlyList<AgriculturalSiteObservation> EmptyAgSites = Array.AsReadOnly(Array.Empty<AgriculturalSiteObservation>());
+        private static readonly IReadOnlyList<CampGrowthProspect> EmptyGrowthProspects = Array.AsReadOnly(Array.Empty<CampGrowthProspect>());
+        private static readonly IReadOnlyList<TechnologyStatus> EmptyTechStatuses = Array.AsReadOnly(Array.Empty<TechnologyStatus>());
         // forValidation builds the view TurnPlanner.Prepare validates orders against (OrderRules.Validate): the same visible tiles,
         // own settlements and hunters, rivals, herds and scalars, but without what order rules never read: remembered tiles,
         // known settlements and kin, candidate forecasts, likely herd destinations, recent extraction, technology statuses and the
@@ -333,9 +364,15 @@ namespace Anthropocene.Simulation
         {
             if (forValidation) { recommendEconomy = false; includeCandidateForecasts = false; }
             using var profile = PhaseProfile.Scope("Observation");
-            var visible = index.Visible(camp.Player);
+            var visible = index.VisibleCached(camp.Player);
             using (PhaseProfile.Scope("Settlements"))
-                Settlements = Array.AsReadOnly(index.OwnCamps(camp.Player).Select(c => new SettlementObservation(c, index, recommendEconomy, forValidation)).ToArray());
+            {
+                var ownCamps = index.OwnCamps(camp.Player);
+                var settlementArr = ownCamps.Length == 0 ? Array.Empty<SettlementObservation>() : new SettlementObservation[ownCamps.Length];
+                for (int i = 0; i < ownCamps.Length; i++)
+                    settlementArr[i] = new SettlementObservation(ownCamps[i], index, recommendEconomy, forValidation);
+                Settlements = Array.AsReadOnly(settlementArr);
+            }
             SmoothCalendar.RequireCurrentBoundary(w);
             Days = w.Days;
             var preferences = camp.People.Policy; HuntingInclination = preferences.HuntingInclination; GatheringInclination = preferences.GatheringInclination; FishingInclination = preferences.FishingInclination;
@@ -364,6 +401,15 @@ namespace Anthropocene.Simulation
             {
                 MinCoercionProjectionPower = 4.0;
             }
+            GovernanceEnabled = GovernanceEconomy.Enabled(w);
+            if (GovernanceEnabled)
+            {
+                var ch = w.Config.Chalcolithic;
+                AnnexMinComplexity = ch.AnnexMinComplexity;
+                AnnexMaxEffectiveDistance = ch.AnnexMaxEffectiveDistance;
+                NucleationMaxEffectiveDistance = ch.NucleationMaxEffectiveDistance;
+                AnnexMinStewards = ch.AnnexMinStewards;
+            }
             ScoutUrgencyThreshold = ExpeditionsEnabled ? w.Config.Expeditions.ScoutUrgencyThreshold : 0.25;
             ProspectRadius = ExpeditionsEnabled ? w.Config.Expeditions.ProspectRadius : 1;
             SurveyMemoryYears = ExpeditionsEnabled ? w.Config.Expeditions.SurveyMemoryYears : 100.0;
@@ -373,14 +419,39 @@ namespace Anthropocene.Simulation
             WaterMovementCost = Math.Max(1, w.Config.HunterMovement / w.Config.WaterMovement); MinimumCamp = w.Config.MinimumCamp; MinimumCampSpacing = w.Config.MinimumCampSpacing; MobileCampSpacing = Anthropocene.Simulation.SubsistenceClaims.MobileSpacing(w.Config); HunterMovement = w.Config.HunterMovement; CampMovement = w.Config.CampMovement; Inertia = w.Config.RelocationInertia;
             SupplyRange = w.Config.SupplyRange; SustainableHuntPopulation = w.Config.SustainableHuntPopulation;
             using (PhaseProfile.Scope("Tiles"))
-                Tiles = new ReadOnlyDictionary<int, TileObservation>(visible.OrderBy(n => n).ToDictionary(n => n, n => new TileObservation(w, w.Tiles[n], w.Rivers, index.Ecology(n))));
+            {
+                var visIds = new int[visible.Count];
+                visible.CopyTo(visIds);
+                if (visIds.Length > 1) Array.Sort(visIds);
+                var tileDict = new Dictionary<int, TileObservation>(visIds.Length);
+                for (int i = 0; i < visIds.Length; i++)
+                {
+                    int n = visIds[i];
+                    tileDict[n] = new TileObservation(w, w.Tiles[n], w.Rivers, index.Ecology(n));
+                }
+                Tiles = new ReadOnlyDictionary<int, TileObservation>(tileDict);
+            }
             FishingGrounds = FishingGroundObservation.Build(w, camp, index, visible, Tiles, forValidation);
             SubsistenceClaims = Anthropocene.Simulation.SubsistenceClaims.ObserveClaims(w, Player, visible, index);
             SubsistenceReceipts = forValidation ? Array.Empty<SubsistenceReceipt>() : Anthropocene.Simulation.SubsistenceClaims.ObserveReceipts(w, Player, index);
             using (PhaseProfile.Scope("Knowledge"))
             {
-                RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(forValidation ? new Dictionary<int, RememberedTileObservation>()
-                    : index.Remembered(camp.People, Player).ToDictionary(t => t.Id));
+                if (forValidation)
+                {
+                    RememberedTiles = EmptyRemembered;
+                }
+                else
+                {
+                    var remArr = index.Remembered(camp.People, Player);
+                    if (remArr.Length == 0)
+                        RememberedTiles = EmptyRemembered;
+                    else
+                    {
+                        var remDict = new Dictionary<int, RememberedTileObservation>(remArr.Length);
+                        for (int i = 0; i < remArr.Length; i++) remDict[remArr[i].Id] = remArr[i];
+                        RememberedTiles = new ReadOnlyDictionary<int, RememberedTileObservation>(remDict);
+                    }
+                }
                 KnownSettlements = Array.AsReadOnly(forValidation ? Array.Empty<SettlementContactObservation>() : ContactKnowledge.Contacts(w, camp));
                 DiscoveredDistantSources = forValidation || !ExpeditionsEnabled || w.MaterialKnowledge == null
                     ? Array.Empty<DiscoveredMaterialObservation>()
@@ -405,51 +476,131 @@ namespace Anthropocene.Simulation
             }
             ParentSociety = camp.People.ParentSociety; KinAffinity = camp.People.KinAffinity;
             KinRelations = Array.AsReadOnly(forValidation ? Array.Empty<KinObservation>() : Kinship.Relations(camp.People, index));
-            Hunters = Array.AsReadOnly(index.OwnHunters(Player).Select(h => new UnitObservation(h.Id,
-                h.Tile, h.Population, h.Player, Supply.Connected(w, h),
-                Knowledge.Band(h.CarriedFood, Supply.Capacity(w, h), w.Config),
-                h.DeficitTurns, h.SourceCamp, h.EconomicTransitionRecall,
-                EconomicTransitionWaypoint(w, h, index, visible),
-                h.ScoutObjective, h.ScoutTargetTile, h.ScoutHomeReturn,
-                h.Population > 0 ? Math.Max(0, h.CarriedFood) / Math.Max(1e-9, h.Population * ConsumptionPerTurn) : 0,
-                h.ScoutExcursionTurns)).ToArray());
-            Rivals = Array.AsReadOnly(index.VisibleCamps(visible).Where(c => c.Player != Player).Select(c => new UnitObservation(c.Id, c.Tile, 0, c.Player)).ToArray());
-            ForeignHunters = Array.AsReadOnly(index.VisibleHunters(visible).Where(h => h.Player != Player).Select(h => new UnitObservation(h.Id, h.Tile, 0, h.Player)).ToArray());
-            Herds = Array.AsReadOnly(index.VisibleHerds(visible).Select(h => new HerdObservation(h, w.Config, h.DomesticCamp < 0 ? -1 : index.Camps[h.DomesticCamp].Player, Player)).ToArray());
+            var ownHunters = index.OwnHunters(Player);
+            if (ownHunters.Length == 0)
+                Hunters = EmptyUnits;
+            else
+            {
+                var hunterArr = new UnitObservation[ownHunters.Length];
+                for (int i = 0; i < ownHunters.Length; i++)
+                {
+                    var h = ownHunters[i];
+                    hunterArr[i] = new UnitObservation(h.Id,
+                        h.Tile, h.Population, h.Player, Supply.Connected(w, h),
+                        Knowledge.Band(h.CarriedFood, Supply.Capacity(w, h), w.Config),
+                        h.DeficitTurns, h.SourceCamp, h.EconomicTransitionRecall,
+                        EconomicTransitionWaypoint(w, h, index, visible),
+                        h.ScoutObjective, h.ScoutTargetTile, h.ScoutHomeReturn,
+                        h.Population > 0 ? Math.Max(0, h.CarriedFood) / Math.Max(1e-9, h.Population * ConsumptionPerTurn) : 0,
+                        h.ScoutExcursionTurns);
+                }
+                Hunters = Array.AsReadOnly(hunterArr);
+            }
+            var rivalList = new List<UnitObservation>(4);
+            foreach (var c in index.VisibleCamps(visible))
+                if (c.Player != Player) rivalList.Add(new UnitObservation(c.Id, c.Tile, 0, c.Player));
+            Rivals = rivalList.Count == 0 ? EmptyUnits : Array.AsReadOnly(rivalList.ToArray());
+
+            var fhList = new List<UnitObservation>(4);
+            foreach (var h in index.VisibleHunters(visible))
+                if (h.Player != Player) fhList.Add(new UnitObservation(h.Id, h.Tile, 0, h.Player));
+            ForeignHunters = fhList.Count == 0 ? EmptyUnits : Array.AsReadOnly(fhList.ToArray());
+
+            var herdList = new List<HerdObservation>(4);
+            foreach (var h in index.VisibleHerds(visible))
+                herdList.Add(new HerdObservation(h, w.Config, h.DomesticCamp < 0 ? -1 : index.Camps[h.DomesticCamp].Player, Player));
+            Herds = herdList.Count == 0 ? EmptyHerds : Array.AsReadOnly(herdList.ToArray());
+
             var forecastScope = PhaseProfile.Scope("Forecasts");
             var herdProfile = HerdConsumptionProfile.Owned(w, camp);
-            SiteCoverage = Array.AsReadOnly(includeCandidateForecasts && CultivationEconomy.EconomyEnabled(camp)
-                ? w.Map.Radius(camp.Tile, CampMovement).Where(visible.Contains).OrderBy(id => id)
-                    .Select(id => Coverage(w, camp, index, visible, id, Hunters, herdProfile)).ToArray()
-                : Array.Empty<SiteCoverageObservation>());
-            bool retainedFields = CultivationEconomy.Enabled(camp) &&
-                w.Map.Radius(camp.Tile, 1).Any(id => visible.Contains(id) &&
-                    w.Tiles[id].CultivationOperator == camp.Id &&
-                    index.Ecology(id).CultivationCapital > 1e-9);
-            AgriculturalSites = Array.AsReadOnly(includeCandidateForecasts && retainedFields
-                ? AgriculturalCandidates(w, camp, index, visible)
-                : Array.Empty<AgriculturalSiteObservation>());
+            if (includeCandidateForecasts && CultivationEconomy.EconomyEnabled(camp))
+            {
+                var covIds = new List<int>(8);
+                foreach (int id in w.Map.Radius(camp.Tile, CampMovement))
+                    if (visible.Contains(id)) covIds.Add(id);
+                covIds.Sort();
+                var covArr = covIds.Count == 0 ? Array.Empty<SiteCoverageObservation>() : new SiteCoverageObservation[covIds.Count];
+                for (int i = 0; i < covArr.Length; i++)
+                    covArr[i] = Coverage(w, camp, index, visible, covIds[i], Hunters, herdProfile);
+                SiteCoverage = covArr.Length == 0 ? EmptySiteCoverage : Array.AsReadOnly(covArr);
+            }
+            else
+            {
+                SiteCoverage = EmptySiteCoverage;
+            }
+            bool retainedFields = false;
+            if (includeCandidateForecasts && CultivationEconomy.Enabled(camp))
+            {
+                foreach (int id in w.Map.Radius(camp.Tile, 1))
+                {
+                    if (visible.Contains(id) && w.Tiles[id].CultivationOperator == camp.Id && index.Ecology(id).CultivationCapital > 1e-9)
+                    {
+                        retainedFields = true;
+                        break;
+                    }
+                }
+            }
+            AgriculturalSites = retainedFields
+                ? Array.AsReadOnly(AgriculturalCandidates(w, camp, index, visible))
+                : EmptyAgSites;
             MobilityTurnFraction = Math.Min(1, w.Config.TurnDays / w.Config.DaysPerYear /
                 Math.Max(1e-9, w.Config.Neolithic.PlanningHorizonYears));
-            GrowthProspects = Array.AsReadOnly(includeCandidateForecasts && !camp.IsVillage &&
+            GrowthProspects = includeCandidateForecasts && !camp.IsVillage &&
                 w.Config.Subsistence?.GrowthAwareCampMobility == true && CultivationEconomy.EconomyEnabled(camp)
-                ? CampGrowthMobility.Build(w, camp, index, this, visible, herdProfile)
-                : Array.Empty<CampGrowthProspect>());
+                ? Array.AsReadOnly(CampGrowthMobility.Build(w, camp, index, this, visible, herdProfile))
+                : EmptyGrowthProspects;
             forecastScope.Dispose();
             HuntingFieldcraft = PracticeEffects.Ramp(w.Config, camp, Domain.Hunting);
-            var observedHunters = Hunters.Concat(ForeignHunters).ToArray();
-            LikelyHerdDestinations = new ReadOnlyDictionary<int, int>(HuntingFieldcraft <= 0 || forValidation ? new Dictionary<int, int>() : Herds.Where(h => !h.Domestic).ToDictionary(h => h.Id, h => PredictHerdDestination(h, Tiles, observedHunters, Map)));
+            if (HuntingFieldcraft <= 0 || forValidation || Herds.Count == 0)
+            {
+                LikelyHerdDestinations = EmptyPredictions;
+            }
+            else
+            {
+                UnitObservation[] observedHunters = null;
+                Dictionary<int, int> predDict = null;
+                for (int i = 0; i < Herds.Count; i++)
+                {
+                    var h = Herds[i];
+                    if (h.Domestic) continue;
+                    if (observedHunters == null)
+                    {
+                        observedHunters = new UnitObservation[Hunters.Count + ForeignHunters.Count];
+                        for (int j = 0; j < Hunters.Count; j++) observedHunters[j] = Hunters[j];
+                        for (int j = 0; j < ForeignHunters.Count; j++) observedHunters[Hunters.Count + j] = ForeignHunters[j];
+                        predDict = new Dictionary<int, int>(Herds.Count);
+                    }
+                    predDict[h.Id] = PredictHerdDestination(h, Tiles, observedHunters, Map);
+                }
+                LikelyHerdDestinations = predDict == null ? EmptyPredictions : new ReadOnlyDictionary<int, int>(predDict);
+            }
             Experience = Array.AsReadOnly((double[])camp.Experience.Clone());
             if (forValidation)
             {
-                RecentOwnExtraction = new ReadOnlyDictionary<int, double>(new Dictionary<int, double>());
-                TechnologyStatuses = Array.AsReadOnly(Array.Empty<TechnologyStatus>());
+                RecentOwnExtraction = EmptyExtraction;
+                TechnologyStatuses = EmptyTechStatuses;
                 return;
             }
-            var ownIds = new HashSet<int>(Hunters.Select(h => h.Id)) { CampId };
-            var recent = w.History.LastOrDefault();
-            if (recent != null) ownIds.UnionWith(recent.Logistics.Where(l => l.Camp == CampId).Select(l => l.Hunter));
-            RecentOwnExtraction = new ReadOnlyDictionary<int, double>(index.Extraction(ownIds).Where(t => visible.Contains(t.Tile)).GroupBy(t => t.Tile).ToDictionary(g => g.Key, g => g.Sum(t => t.Food)));
+            var ownIds = new HashSet<int> { CampId };
+            for (int i = 0; i < Hunters.Count; i++) ownIds.Add(Hunters[i].Id);
+            var recent = w.History.Count > 0 ? w.History[w.History.Count - 1] : null;
+            if (recent?.Logistics != null)
+            {
+                for (int i = 0; i < recent.Logistics.Count; i++)
+                {
+                    var l = recent.Logistics[i];
+                    if (l.Camp == CampId) ownIds.Add(l.Hunter);
+                }
+            }
+            Dictionary<int, double> extDict = null;
+            foreach (var t in index.Extraction(ownIds))
+            {
+                if (!visible.Contains(t.Tile)) continue;
+                if (extDict == null) extDict = new Dictionary<int, double>(8);
+                extDict.TryGetValue(t.Tile, out double cur);
+                extDict[t.Tile] = cur + t.Food;
+            }
+            RecentOwnExtraction = extDict == null ? EmptyExtraction : new ReadOnlyDictionary<int, double>(extDict);
             TechnologyStatuses = Array.AsReadOnly(TechnologyDiscovery.Statuses(w, camp.People));
         }
         private static int EconomicTransitionWaypoint(WorldState world, Hunter hunter,
@@ -913,7 +1064,8 @@ namespace Anthropocene.Simulation
                             if (diplomaticCamps == null) diplomaticCamps = new HashSet<int>();
                             diplomaticCamps.Add(settlement.Id);
                             if (item.Order.Kind == OrderKind.DemandTribute
-                                || (item.Order.Kind == OrderKind.RenegotiateOrSecede && item.Order.Population == 2))
+                                || (item.Order.Kind == OrderKind.RenegotiateOrSecede && item.Order.Population == 2)
+                                || (item.Order.Kind == OrderKind.AnnexOrSubjugate && item.Order.Population >= 1))
                             {
                                 if (coercingCamps == null) coercingCamps = new HashSet<int>();
                                 coercingCamps.Add(settlement.Id);
@@ -1052,7 +1204,7 @@ namespace Anthropocene.Simulation
                     double threatScore = ComputeThreatScore(o, settlement);
                     bool preparingRaid = (raidingCamps != null && raidingCamps.Contains(settlement.Id))
                         || (coercingCamps != null && coercingCamps.Contains(settlement.Id));
-                    var desiredPosture = DesiredSecurityPosture(settlement, threatScore, preparingRaid, settlement.Id == o.CampId && o.DeficitTurns > 0);
+                    var desiredPosture = DesiredSecurityPosture(o, settlement, threatScore, preparingRaid, settlement.Id == o.CampId && o.DeficitTurns > 0);
                     if (desiredPosture != settlement.SecurityPosture)
                     {
                         var postureOrder = new Order(OrderKind.SecurityPosture, settlement.Id, target: (int)desiredPosture);
@@ -1217,10 +1369,20 @@ namespace Anthropocene.Simulation
             }
             return Numbers.Clamp(0.95 * raidExp + 0.55 * Numbers.Clamp(neighborThreat, 0, 1.5), 0, 1.5);
         }
-        private static SecurityPosture DesiredSecurityPosture(SettlementObservation s, double threatScore, bool preparingRaid, bool observationDeficit)
+        private static SecurityPosture DesiredSecurityPosture(AgentObservation o, SettlementObservation s, double threatScore, bool preparingRaid, bool observationDeficit)
         {
             if (s.Nutrition < 0.85 - 1e-9 || s.CampDeficitTurns > 0 || observationDeficit)
                 return SecurityPosture.Normal;
+            if (o != null && o.GovernanceEnabled
+                && s.OverlordCamp < 0
+                && s.CivicMartialEthos >= 0.20
+                && (s.RecentShockSeverity >= 0.30 || s.PolityLegitimacy < 0.45)
+                && ((s.Subordinates != null && s.Subordinates.Length > 0) || s.ConfederacyId > 0))
+            {
+                if (s.RecentShockSeverity >= 0.50 || s.PolityLegitimacy < 0.30 || threatScore >= 0.55)
+                    return SecurityPosture.MartialAusterity;
+                return SecurityPosture.Alert;
+            }
             if (s.RecentRaidExposure >= 0.45 && s.FortificationCoverage < 0.50 && threatScore >= 0.80)
                 return SecurityPosture.MartialAusterity;
             if (threatScore >= 0.35 || preparingRaid)
@@ -1777,6 +1939,14 @@ namespace Anthropocene.Simulation
                 && subCount < Math.Min(4, o.MaxTributariesPerOverlord)
                 && !warlordProfile && s.PredatorReputation < 0.50;
 
+            if (o.GovernanceEnabled
+                && TryDecideGovernanceCoreOrder(o, s, m, M, threatLevel, maxPredatorBand, underAcuteThreat,
+                    suppressOffense, ownOffPower, minCoercionProj, contactsByCamp, out var govCore))
+            {
+                emitted.Add(govCore);
+                return emitted;
+            }
+
             // ---- Pathway 5a: Vassal Maintenance First ----
             if (subCount > 0)
             {
@@ -2028,6 +2198,14 @@ namespace Anthropocene.Simulation
             if (canOfferPatronage && underAcuteThreat && TryEmitPatronageOffer())
                 return emitted;
 
+            if (o.GovernanceEnabled
+                && TryDecideGovernanceConquestOrder(o, s, m, isVillage, p, M, suppressOffense, ownOffPower, minCoercionProj,
+                    contactsByCamp, tradePartners, kinAffinityByPlayer, subordinateSet, out var govConquest))
+            {
+                emitted.Add(govConquest);
+                return emitted;
+            }
+
             // ---- Pathway 5b: Coercive Tribute Demands (Dominant Warlord / Stratified-Martial Hubs) ----
             // Mobile and small egalitarian frontier camps raid via TryBuildRaidOrder rather than demanding formal vassalage.
             bool canDemandTribute = isVillage && (s.Population >= 120 || p >= -0.10);
@@ -2101,6 +2279,938 @@ namespace Anthropocene.Simulation
             }
 
             return emitted;
+        }
+
+        // ---- Chalcolithic Slice D Broad-Spectrum Observation-Safe Governance Heuristic (Contract §7) ----
+        internal static List<Order> DecideGovernanceOrders(AgentObservation o, SettlementObservation s, Mandate m)
+        {
+            var orders = new List<Order>(1);
+            if (o == null || !o.GovernanceEnabled || s == null || s.Population <= 0 || s.OverlordCamp >= 0
+                || !(s.Agriculture || s.Husbandry || s.FishingEnabled))
+                return orders;
+
+            double p = Numbers.Clamp(s.CivicStratification, -1.0, 1.0);
+            double M = Numbers.Clamp(s.CivicMartialEthos, -1.0, 1.0);
+            int ownMilBand = EstimatePolityOwnMilitaryBand(s);
+            int subCount = s.Subordinates != null ? s.Subordinates.Length : 0;
+
+            var contactsByCamp = new Dictionary<int, SettlementContactObservation>(o.KnownSettlements != null ? o.KnownSettlements.Count : 0);
+            if (o.KnownSettlements != null)
+            {
+                for (int i = 0; i < o.KnownSettlements.Count; i++)
+                {
+                    var kc = o.KnownSettlements[i];
+                    if (kc != null && !contactsByCamp.ContainsKey(kc.Camp))
+                        contactsByCamp[kc.Camp] = kc;
+                }
+            }
+
+            HashSet<int> tradePartners = null;
+            if (s.OwnTrades != null && s.OwnTrades.Length > 0)
+            {
+                tradePartners = new HashSet<int>();
+                for (int i = 0; i < s.OwnTrades.Length; i++)
+                {
+                    var tr = s.OwnTrades[i];
+                    if (tr == null) continue;
+                    int other = tr.Requester == s.Id ? tr.Responder : tr.Requester;
+                    if (other != s.Id) tradePartners.Add(other);
+                }
+            }
+
+            Dictionary<int, double> kinAffinityByPlayer = null;
+            if (o.KinRelations != null && o.KinRelations.Count > 0)
+            {
+                kinAffinityByPlayer = new Dictionary<int, double>();
+                for (int i = 0; i < o.KinRelations.Count; i++)
+                {
+                    var kr = o.KinRelations[i];
+                    if (kr == null) continue;
+                    kinAffinityByPlayer.TryGetValue(kr.Player, out double prior);
+                    if (kr.Affinity > prior) kinAffinityByPlayer[kr.Player] = kr.Affinity;
+                }
+            }
+
+            HashSet<int> confederateSet = s.ConfederacyMembers != null && s.ConfederacyMembers.Length > 0
+                ? new HashSet<int>(s.ConfederacyMembers) : null;
+            HashSet<int> truceSet = s.ActiveTruceCamps != null && s.ActiveTruceCamps.Length > 0
+                ? new HashSet<int>(s.ActiveTruceCamps) : null;
+            HashSet<int> subordinateSet = null;
+            if (subCount > 0)
+            {
+                subordinateSet = new HashSet<int>();
+                for (int i = 0; i < subCount; i++)
+                    if (s.Subordinates[i] != null) subordinateSet.Add(s.Subordinates[i].Camp);
+            }
+
+            int maxThreatMilBand = 0;
+            int maxPredatorBand = 0;
+            if (o.KnownSettlements != null)
+            {
+                for (int i = 0; i < o.KnownSettlements.Count; i++)
+                {
+                    var k = o.KnownSettlements[i];
+                    if (k == null || k.Moved || k.Tile < 0 || k.Owner == o.Player || k.Camp == s.Id) continue;
+                    if (k.Camp == s.OverlordCamp) continue;
+                    if (confederateSet != null && confederateSet.Contains(k.Camp)) continue;
+                    if (subordinateSet != null && subordinateSet.Contains(k.Camp)) continue;
+                    if (truceSet != null && truceSet.Contains(k.Camp)) continue;
+                    int d = o.Map.Distance(s.Tile, k.Tile);
+                    int maxReach = k.SailingCorridor ? o.WealthOverlandRange + 6
+                        : k.RiverCorridor ? o.WealthOverlandRange + 4
+                        : o.WealthOverlandRange;
+                    if (d > maxReach) continue;
+                    int kMil = EffectiveContactMilBand(k);
+                    if (kMil > maxThreatMilBand) maxThreatMilBand = kMil;
+                    if (k.PredatorBand > maxPredatorBand) maxPredatorBand = k.PredatorBand;
+                }
+            }
+
+            double threatLevel = Math.Max(0.0, (maxThreatMilBand - ownMilBand) * 0.35 + maxPredatorBand * 0.20);
+            bool underAcuteThreat = threatLevel >= 0.45 || s.RecentRaidExposure >= 0.35;
+            double ownOffPower = EstimateOwnOffensePower(s);
+            double minCoercionProj = Math.Max(4.0, o.MinCoercionProjectionPower);
+
+            if (TryDecideGovernanceCoreOrder(o, s, m, M, threatLevel, maxPredatorBand, underAcuteThreat,
+                false, ownOffPower, minCoercionProj, contactsByCamp, out var core))
+            {
+                orders.Add(core.Order);
+                return orders;
+            }
+            if (TryDecideGovernanceConquestOrder(o, s, m, s.IsVillage, p, M, false, ownOffPower, minCoercionProj,
+                contactsByCamp, tradePartners, kinAffinityByPlayer, subordinateSet, out var conquest))
+            {
+                orders.Add(conquest.Order);
+            }
+            return orders;
+        }
+
+        private static int OwnSizeBand(int population)
+            => population >= 500 ? 4 : population >= 150 ? 3 : population >= 40 ? 2 : 1;
+
+        private static double EstimateDirectiveBandwidth(SubordinateDirective directive, double effectiveDistance, bool directlyIntegrated)
+        {
+            double bDir = directive == SubordinateDirective.FortifyPriority ? 1.40
+                : directive == SubordinateDirective.TributeFocus ? 1.60
+                : directive == SubordinateDirective.ExportCopperOrCraft ? 1.80
+                : directive == SubordinateDirective.LevyMobilization ? 2.00 : 0.0;
+            if (bDir <= 0.0) return 0.0;
+            return bDir * (1.0 + 0.30 * Math.Max(0.0, effectiveDistance)) * (directlyIntegrated ? 0.65 : 1.0);
+        }
+
+        private static bool TryDecideGovernanceCoreOrder(
+            AgentObservation o, SettlementObservation s, Mandate m,
+            double M, double threatLevel, int maxPredatorBand, bool underAcuteThreat,
+            bool suppressOffense, double ownOffPower, double minCoercionProj,
+            Dictionary<int, SettlementContactObservation> contactsByCamp,
+            out (Order Order, double Score, string Components) chosen)
+        {
+            chosen = default;
+            if (o == null || !o.GovernanceEnabled || s == null || s.Population <= 0 || s.OverlordCamp >= 0)
+                return false;
+
+            int subCount = s.Subordinates != null ? s.Subordinates.Length : 0;
+            int integratedCount = s.IntegratedSubordinates != null ? s.IntegratedSubordinates.Length : 0;
+            double bwCap = Math.Max(0.25, s.BandwidthCapacity);
+
+            Dictionary<int, int> directiveMaskByCamp = null;
+            if (s.GovernanceDirectiveTargets != null && s.GovernanceDirectiveTargets.Length > 0)
+            {
+                directiveMaskByCamp = new Dictionary<int, int>(s.GovernanceDirectiveTargets.Length);
+                for (int i = 0; i < s.GovernanceDirectiveTargets.Length; i++)
+                {
+                    var dt = s.GovernanceDirectiveTargets[i];
+                    if (dt != null) directiveMaskByCamp[dt.Camp] = dt.AllowedDirectiveMask;
+                }
+            }
+
+            bool DirectiveAllowed(int campId, SubordinateDirective dir)
+                => directiveMaskByCamp != null
+                   && directiveMaskByCamp.TryGetValue(campId, out int mask)
+                   && (mask & (1 << (int)dir)) != 0;
+
+            double EstimateSubEffectiveDistance(int campId, out bool corridor)
+            {
+                corridor = false;
+                if (s.IntegratedSubordinates != null)
+                {
+                    for (int i = 0; i < s.IntegratedSubordinates.Length; i++)
+                    {
+                        var isub = s.IntegratedSubordinates[i];
+                        if (isub != null && isub.Camp == campId)
+                        {
+                            corridor = isub.RiverCorridor || isub.SailingCorridor;
+                            return isub.EffectiveDistance;
+                        }
+                    }
+                }
+                if (contactsByCamp != null && contactsByCamp.TryGetValue(campId, out var k) && k != null && !k.Moved && k.Tile >= 0)
+                {
+                    corridor = k.RiverCorridor || k.SailingCorridor;
+                    int hexDist = o.Map.Distance(s.Tile, k.Tile);
+                    return k.SailingCorridor ? hexDist * 0.45 : k.RiverCorridor ? hexDist * 0.50 : (double)hexDist;
+                }
+                if (o.Rivals != null)
+                {
+                    for (int i = 0; i < o.Rivals.Count; i++)
+                    {
+                        var r = o.Rivals[i];
+                        if (r != null && r.Id == campId && r.Tile >= 0)
+                            return o.Map.Distance(s.Tile, r.Tile);
+                    }
+                }
+                return Math.Min(o.AnnexMaxEffectiveDistance > 0.0 ? o.AnnexMaxEffectiveDistance : 4.0, 2.0);
+            }
+
+            double ProjectedOmegaWithDirective(int campId, SubordinateDirective nextDir, bool integrated, int priorDir)
+            {
+                double dEff = EstimateSubEffectiveDistance(campId, out _);
+                double priorAdd = priorDir != (int)SubordinateDirective.None
+                    ? EstimateDirectiveBandwidth((SubordinateDirective)priorDir, dEff, integrated) : 0.0;
+                double nextAdd = EstimateDirectiveBandwidth(nextDir, dEff, integrated);
+                return (Math.Max(0.0, s.BandwidthLoad - priorAdd) + nextAdd) / bwCap;
+            }
+
+            // ---- 1. Bandwidth Hygiene First (Contract §7.1) ----
+            if (s.OverextensionRatio > 1.05 && subCount > 0)
+            {
+                ObservedSubordinateDto shed = null;
+                uint shedHash = uint.MaxValue;
+                for (int i = 0; i < subCount; i++)
+                {
+                    var sub = s.Subordinates[i];
+                    if (sub == null || sub.DirectiveKind == (int)SubordinateDirective.None) continue;
+                    if (!DirectiveAllowed(sub.Camp, SubordinateDirective.None)) continue;
+                    uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                    bool candNonInt = !sub.DirectlyIntegrated;
+                    bool shedNonInt = shed != null && !shed.DirectlyIntegrated;
+                    if (shed == null
+                        || (candNonInt && !shedNonInt)
+                        || (candNonInt == shedNonInt && (sub.BandwidthCost > shed.BandwidthCost + 1e-9
+                            || (Math.Abs(sub.BandwidthCost - shed.BandwidthCost) <= 1e-9
+                                && (h < shedHash || (h == shedHash && sub.Camp < shed.Camp))))))
+                    {
+                        shed = sub;
+                        shedHash = h;
+                    }
+                }
+                if (shed != null)
+                {
+                    var clearOrder = new Order(OrderKind.IssueDirective, s.Id, target: shed.Camp, destination: -1, population: (int)SubordinateDirective.None);
+                    if (OrderRules.Validate(o, clearOrder) == null)
+                    {
+                        chosen = (clearOrder, s.OverextensionRatio, "GovernanceEconomy: bandwidth hygiene sheds directive to curb overextension");
+                        return true;
+                    }
+                }
+            }
+
+            // ---- 2. Cultural Shock Posture (Contract §7.2 & §5.3) ----
+            bool inShock = s.RecentShockSeverity >= 0.30 || s.PolityLegitimacy < 0.45;
+            if (inShock && subCount > 0)
+            {
+                if (M <= -0.15)
+                {
+                    // Mercantile / Corporate: clear heavy directives on non-integrated subordinates first.
+                    ObservedSubordinateDto heavySub = null;
+                    uint heavyHash = uint.MaxValue;
+                    for (int i = 0; i < subCount; i++)
+                    {
+                        var sub = s.Subordinates[i];
+                        if (sub == null || sub.DirectlyIntegrated) continue;
+                        if (sub.DirectiveKind != (int)SubordinateDirective.TributeFocus
+                            && sub.DirectiveKind != (int)SubordinateDirective.LevyMobilization) continue;
+                        if (!DirectiveAllowed(sub.Camp, SubordinateDirective.None)) continue;
+                        uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                        if (heavySub == null
+                            || sub.BandwidthCost > heavySub.BandwidthCost + 1e-9
+                            || (Math.Abs(sub.BandwidthCost - heavySub.BandwidthCost) <= 1e-9
+                                && (h < heavyHash || (h == heavyHash && sub.Camp < heavySub.Camp))))
+                        {
+                            heavySub = sub;
+                            heavyHash = h;
+                        }
+                    }
+                    if (heavySub != null)
+                    {
+                        var clearOrder = new Order(OrderKind.IssueDirective, s.Id, target: heavySub.Camp, destination: -1, population: (int)SubordinateDirective.None);
+                        if (OrderRules.Validate(o, clearOrder) == null)
+                        {
+                            chosen = (clearOrder, 1.0 + s.RecentShockSeverity, "GovernanceEconomy: mercantile shock posture clears heavy directive");
+                            return true;
+                        }
+                    }
+
+                    // Else ease harsh vassal terms or activate copper patronage.
+                    ObservedSubordinateDto easeSub = null;
+                    uint easeHash = uint.MaxValue;
+                    for (int i = 0; i < subCount; i++)
+                    {
+                        var sub = s.Subordinates[i];
+                        if (sub == null) continue;
+                        bool harshOrUneasy = sub.BurdenShare > 0.10 || sub.LoyaltyBand <= 2
+                            || (!sub.WealthPatronageActive && s.CopperIngots >= 4.0);
+                        if (!harshOrUneasy) continue;
+                        uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                        if (easeSub == null
+                            || sub.LoyaltyBand < easeSub.LoyaltyBand
+                            || (sub.LoyaltyBand == easeSub.LoyaltyBand && sub.BurdenShare > easeSub.BurdenShare + 1e-9)
+                            || (sub.LoyaltyBand == easeSub.LoyaltyBand && Math.Abs(sub.BurdenShare - easeSub.BurdenShare) <= 1e-9
+                                && (h < easeHash || (h == easeHash && sub.Camp < easeSub.Camp))))
+                        {
+                            easeSub = sub;
+                            easeHash = h;
+                        }
+                    }
+                    if (easeSub != null)
+                    {
+                        var easeOrder = new Order(OrderKind.RenegotiateOrSecede, s.Id, target: easeSub.Camp, destination: -1, population: 1);
+                        if (OrderRules.Validate(o, easeOrder) == null)
+                        {
+                            chosen = (easeOrder, 0.9 + s.RecentShockSeverity, "GovernanceEconomy: mercantile shock posture eases subordinate terms");
+                            return true;
+                        }
+                    }
+
+                    // Else apply FortifyPriority under threat if bandwidth < 0.85.
+                    if (s.OverextensionRatio < 0.85 && (underAcuteThreat || s.RecentRaidExposure >= 0.20))
+                    {
+                        int fortTarget = -1;
+                        bool fortIntegrated = false;
+                        double fortCost = double.PositiveInfinity;
+                        uint fortHash = uint.MaxValue;
+                        for (int i = 0; i < subCount; i++)
+                        {
+                            var sub = s.Subordinates[i];
+                            if (sub == null || sub.DirectiveKind != (int)SubordinateDirective.None) continue;
+                            if (!DirectiveAllowed(sub.Camp, SubordinateDirective.FortifyPriority)) continue;
+                            if (ProjectedOmegaWithDirective(sub.Camp, SubordinateDirective.FortifyPriority, sub.DirectlyIntegrated, sub.DirectiveKind) >= 0.95)
+                                continue;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                            if (fortTarget < 0
+                                || (sub.DirectlyIntegrated && !fortIntegrated)
+                                || (sub.DirectlyIntegrated == fortIntegrated && (sub.BandwidthCost < fortCost - 1e-9
+                                    || (Math.Abs(sub.BandwidthCost - fortCost) <= 1e-9
+                                        && (h < fortHash || (h == fortHash && sub.Camp < fortTarget))))))
+                            {
+                                fortTarget = sub.Camp;
+                                fortIntegrated = sub.DirectlyIntegrated;
+                                fortCost = sub.BandwidthCost;
+                                fortHash = h;
+                            }
+                        }
+                        if (fortTarget >= 0)
+                        {
+                            var fortOrder = new Order(OrderKind.IssueDirective, s.Id, target: fortTarget, destination: -1, population: (int)SubordinateDirective.FortifyPriority);
+                            if (OrderRules.Validate(o, fortOrder) == null)
+                            {
+                                chosen = (fortOrder, 0.85 + threatLevel, "GovernanceEconomy: mercantile shock posture prioritizes border fortification");
+                                return true;
+                            }
+                        }
+                    }
+                }
+                else if (M >= 0.20)
+                {
+                    // Martial Warlord: mobilize levies or tighten tribute extraction under crisis.
+                    if (s.OverextensionRatio < 1.0)
+                    {
+                        if (underAcuteThreat || threatLevel >= 0.25 || s.RecentRaidExposure >= 0.20)
+                        {
+                            ObservedSubordinateDto levySub = null;
+                            uint levyHash = uint.MaxValue;
+                            for (int i = 0; i < subCount; i++)
+                            {
+                                var sub = s.Subordinates[i];
+                                if (sub == null || sub.LoyaltyBand < 2) continue;
+                                if (sub.DirectiveKind == (int)SubordinateDirective.LevyMobilization) continue;
+                                if (!DirectiveAllowed(sub.Camp, SubordinateDirective.LevyMobilization)) continue;
+                                if (ProjectedOmegaWithDirective(sub.Camp, SubordinateDirective.LevyMobilization, sub.DirectlyIntegrated, sub.DirectiveKind) > 1.10)
+                                    continue;
+                                uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                                bool candNone = sub.DirectiveKind == (int)SubordinateDirective.None;
+                                bool curNone = levySub != null && levySub.DirectiveKind == (int)SubordinateDirective.None;
+                                if (levySub == null
+                                    || (sub.DirectlyIntegrated && !levySub.DirectlyIntegrated)
+                                    || (sub.DirectlyIntegrated == levySub.DirectlyIntegrated && ((candNone && !curNone)
+                                        || (candNone == curNone && (sub.LoyaltyBand > levySub.LoyaltyBand
+                                            || (sub.LoyaltyBand == levySub.LoyaltyBand && (h < levyHash || (h == levyHash && sub.Camp < levySub.Camp))))))))
+                                {
+                                    levySub = sub;
+                                    levyHash = h;
+                                }
+                            }
+                            if (levySub != null)
+                            {
+                                var levyOrder = new Order(OrderKind.IssueDirective, s.Id, target: levySub.Camp, destination: -1, population: (int)SubordinateDirective.LevyMobilization);
+                                if (OrderRules.Validate(o, levyOrder) == null)
+                                {
+                                    chosen = (levyOrder, 1.05 + threatLevel, "GovernanceEconomy: martial shock posture mobilizes subordinate levies");
+                                    return true;
+                                }
+                            }
+                        }
+
+                        // Otherwise issue TributeFocus on a secure subordinate (FoodCondition >= 2 on integrated towns first).
+                        int tribTarget = -1;
+                        bool tribIntegrated = false;
+                        bool tribUndirected = false;
+                        uint tribHash = uint.MaxValue;
+                        if (s.IntegratedSubordinates != null)
+                        {
+                            for (int i = 0; i < s.IntegratedSubordinates.Length; i++)
+                            {
+                                var isub = s.IntegratedSubordinates[i];
+                                if (isub == null || isub.FoodCondition < 2 || isub.DeficitTurns > 0) continue;
+                                if (isub.ActiveDirective == SubordinateDirective.TributeFocus) continue;
+                                if (!DirectiveAllowed(isub.Camp, SubordinateDirective.TributeFocus)) continue;
+                                if (ProjectedOmegaWithDirective(isub.Camp, SubordinateDirective.TributeFocus, true, (int)isub.ActiveDirective) > 1.10)
+                                    continue;
+                                bool undir = isub.ActiveDirective == SubordinateDirective.None;
+                                uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, isub.Camp, o.Turn);
+                                if (tribTarget < 0
+                                    || (undir && !tribUndirected)
+                                    || (undir == tribUndirected && (h < tribHash || (h == tribHash && isub.Camp < tribTarget))))
+                                {
+                                    tribTarget = isub.Camp;
+                                    tribIntegrated = true;
+                                    tribUndirected = undir;
+                                    tribHash = h;
+                                }
+                            }
+                        }
+                        if (tribTarget < 0 && o.FoodCondition >= 2)
+                        {
+                            for (int i = 0; i < subCount; i++)
+                            {
+                                var sub = s.Subordinates[i];
+                                if (sub == null || sub.DirectlyIntegrated || sub.ConsecutiveDefaults > 0) continue;
+                                if (sub.DirectiveKind == (int)SubordinateDirective.TributeFocus) continue;
+                                if (!DirectiveAllowed(sub.Camp, SubordinateDirective.TributeFocus)) continue;
+                                if (ProjectedOmegaWithDirective(sub.Camp, SubordinateDirective.TributeFocus, false, sub.DirectiveKind) > 1.10)
+                                    continue;
+                                bool undir = sub.DirectiveKind == (int)SubordinateDirective.None;
+                                uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                                if (tribTarget < 0
+                                    || (undir && !tribUndirected)
+                                    || (undir == tribUndirected && (h < tribHash || (h == tribHash && sub.Camp < tribTarget))))
+                                {
+                                    tribTarget = sub.Camp;
+                                    tribIntegrated = false;
+                                    tribUndirected = undir;
+                                    tribHash = h;
+                                }
+                            }
+                        }
+                        if (tribTarget >= 0)
+                        {
+                            var tribOrder = new Order(OrderKind.IssueDirective, s.Id, target: tribTarget, destination: -1, population: (int)SubordinateDirective.TributeFocus);
+                            if (OrderRules.Validate(o, tribOrder) == null)
+                            {
+                                chosen = (tribOrder, 0.95 + s.RecentShockSeverity + (tribIntegrated ? 0.10 : 0.0),
+                                    "GovernanceEconomy: martial shock posture enforces TributeFocus");
+                                return true;
+                            }
+                        }
+                    }
+
+                    // Fallback punitive Enforce on dubious/defaulting vassal to reclaim prestige.
+                    if (!suppressOffense && s.CanProjectCoercion && s.Nutrition >= 0.85 - 1e-9 && ownOffPower > 1e-6)
+                    {
+                        ObservedSubordinateDto enfSub = null;
+                        uint enfHash = uint.MaxValue;
+                        for (int i = 0; i < subCount; i++)
+                        {
+                            var sub = s.Subordinates[i];
+                            if (sub == null || (sub.LoyaltyBand > 2 && sub.ConsecutiveDefaults <= 0)) continue;
+                            if (contactsByCamp == null || !contactsByCamp.TryGetValue(sub.Camp, out var vk) || vk == null || vk.Moved || vk.Tile < 0)
+                                continue;
+                            int vd = o.Map.Distance(s.Tile, vk.Tile);
+                            double dEst = vk.SailingCorridor ? vd * 0.50 : vk.RiverCorridor ? vd * 0.55 : vd * 1.15;
+                            double pOff = ownOffPower * Math.Exp(-dEst / 5.5);
+                            double vDef = EstimatePolityTargetDefense(vk, contactsByCamp);
+                            if (pOff < Math.Max(vDef * 1.05, minCoercionProj * 1.10)) continue;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                            if (enfSub == null
+                                || sub.LoyaltyBand < enfSub.LoyaltyBand
+                                || (sub.LoyaltyBand == enfSub.LoyaltyBand && (h < enfHash || (h == enfHash && sub.Camp < enfSub.Camp))))
+                            {
+                                enfSub = sub;
+                                enfHash = h;
+                            }
+                        }
+                        if (enfSub != null)
+                        {
+                            var enfOrder = new Order(OrderKind.RenegotiateOrSecede, s.Id, target: enfSub.Camp, destination: -1, population: 2);
+                            if (OrderRules.Validate(o, enfOrder) == null)
+                            {
+                                chosen = (enfOrder, 0.90 + s.RecentShockSeverity, "GovernanceEconomy: martial shock posture punishes wavering vassal");
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- 3. Civic-Gated Peaceful Direct Annexation (mode = 0, Compact Core < 4; Contract §7.3) ----
+            if (s.CanDirectAnnexCivicGate
+                && s.OverextensionRatio < 0.85
+                && integratedCount < 4
+                && s.GovernancePeacefulAnnexTargets != null
+                && s.GovernancePeacefulAnnexTargets.Length > 0)
+            {
+                int bestTarget = -1;
+                bool bestCorridor = false;
+                double bestDist = double.PositiveInfinity;
+                int bestLoyalty = -1;
+                uint bestHash = uint.MaxValue;
+
+                for (int i = 0; i < s.GovernancePeacefulAnnexTargets.Length; i++)
+                {
+                    int targetId = s.GovernancePeacefulAnnexTargets[i];
+                    ObservedSubordinateDto sub = null;
+                    for (int j = 0; j < subCount; j++)
+                    {
+                        if (s.Subordinates[j] != null && s.Subordinates[j].Camp == targetId)
+                        {
+                            sub = s.Subordinates[j];
+                            break;
+                        }
+                    }
+                    double dEff = EstimateSubEffectiveDistance(targetId, out bool corridor);
+                    double priorCost = sub != null ? sub.BandwidthCost : 0.0;
+                    double baseAnnex = 3.20 * (1.0 + 0.30 * dEff + 0.04 * dEff * dEff);
+                    double dirAdd = sub != null && sub.DirectiveKind != (int)SubordinateDirective.None
+                        ? EstimateDirectiveBandwidth((SubordinateDirective)sub.DirectiveKind, dEff, true) : 0.0;
+                    double projOmega = (Math.Max(0.0, s.BandwidthLoad - priorCost) + baseAnnex + dirAdd) / bwCap;
+                    if (projOmega >= 0.95) continue;
+
+                    int loyBand = sub != null ? sub.LoyaltyBand : 3;
+                    uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, targetId, o.Turn);
+                    bool better = bestTarget < 0
+                        || (corridor && !bestCorridor)
+                        || (corridor == bestCorridor && (dEff < bestDist - 1e-9
+                            || (Math.Abs(dEff - bestDist) <= 1e-9 && (loyBand > bestLoyalty
+                                || (loyBand == bestLoyalty && (h < bestHash || (h == bestHash && targetId < bestTarget)))))));
+                    if (better)
+                    {
+                        bestTarget = targetId;
+                        bestCorridor = corridor;
+                        bestDist = dEff;
+                        bestLoyalty = loyBand;
+                        bestHash = h;
+                    }
+                }
+                if (bestTarget >= 0)
+                {
+                    var annexOrder = new Order(OrderKind.AnnexOrSubjugate, s.Id, target: bestTarget, destination: -1, population: (int)ConquestMode.PeacefulAnnex);
+                    if (OrderRules.Validate(o, annexOrder) == null)
+                    {
+                        chosen = (annexOrder, 1.20 - 0.08 * bestDist + (bestCorridor ? 0.25 : 0.0),
+                            "GovernanceEconomy: civic-gated peaceful direct annexation into compact core");
+                        return true;
+                    }
+                }
+            }
+
+            // ---- 4. Targeted Direct Directives (Only When Spare Bandwidth < 0.85; Contract §7.4) ----
+            if (s.OverextensionRatio < 0.85 && subCount > 0)
+            {
+                bool predatorThreat = maxPredatorBand >= 1 || underAcuteThreat || s.RecentRaidExposure >= 0.20;
+                if (integratedCount > 0)
+                {
+                    // 4a: Fortify unfortified integrated border town under threat.
+                    if (predatorThreat || threatLevel >= 0.20)
+                    {
+                        ObservedIntegratedSubordinateDto bestFort = null;
+                        uint bestFortHash = uint.MaxValue;
+                        for (int i = 0; i < integratedCount; i++)
+                        {
+                            var isub = s.IntegratedSubordinates[i];
+                            if (isub == null || isub.FortificationTier != 0 || isub.ActiveDirective != SubordinateDirective.None) continue;
+                            if (!DirectiveAllowed(isub.Camp, SubordinateDirective.FortifyPriority)) continue;
+                            if (ProjectedOmegaWithDirective(isub.Camp, SubordinateDirective.FortifyPriority, true, 0) >= 0.94) continue;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, isub.Camp, o.Turn);
+                            if (bestFort == null
+                                || isub.EffectiveDistance < bestFort.EffectiveDistance - 1e-9
+                                || (Math.Abs(isub.EffectiveDistance - bestFort.EffectiveDistance) <= 1e-9
+                                    && (h < bestFortHash || (h == bestFortHash && isub.Camp < bestFort.Camp))))
+                            {
+                                bestFort = isub;
+                                bestFortHash = h;
+                            }
+                        }
+                        if (bestFort != null)
+                        {
+                            var ord = new Order(OrderKind.IssueDirective, s.Id, target: bestFort.Camp, destination: -1, population: (int)SubordinateDirective.FortifyPriority);
+                            if (OrderRules.Validate(o, ord) == null)
+                            {
+                                chosen = (ord, 0.90, "GovernanceEconomy: FortifyPriority on unfortified integrated border town");
+                                return true;
+                            }
+                        }
+                    }
+
+                    // 4b: ExportCopperOrCraft when capital needs ingots/crafts and integrated town has copper/smelters.
+                    if (s.CopperIngots < 8.0)
+                    {
+                        ObservedIntegratedSubordinateDto bestExp = null;
+                        double bestCopper = -1.0;
+                        uint bestExpHash = uint.MaxValue;
+                        for (int i = 0; i < integratedCount; i++)
+                        {
+                            var isub = s.IntegratedSubordinates[i];
+                            if (isub == null || isub.ActiveDirective != SubordinateDirective.None) continue;
+                            if (isub.CopperIngots < 1.0 && isub.SmelterCapacity <= 1e-6) continue;
+                            if (!DirectiveAllowed(isub.Camp, SubordinateDirective.ExportCopperOrCraft)) continue;
+                            if (ProjectedOmegaWithDirective(isub.Camp, SubordinateDirective.ExportCopperOrCraft, true, 0) >= 0.94) continue;
+                            double capScore = isub.CopperIngots + isub.SmelterCapacity * 2.0;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, isub.Camp, o.Turn);
+                            if (bestExp == null
+                                || capScore > bestCopper + 1e-9
+                                || (Math.Abs(capScore - bestCopper) <= 1e-9
+                                    && (h < bestExpHash || (h == bestExpHash && isub.Camp < bestExp.Camp))))
+                            {
+                                bestExp = isub;
+                                bestCopper = capScore;
+                                bestExpHash = h;
+                            }
+                        }
+                        if (bestExp != null)
+                        {
+                            var ord = new Order(OrderKind.IssueDirective, s.Id, target: bestExp.Camp, destination: -1, population: (int)SubordinateDirective.ExportCopperOrCraft);
+                            if (OrderRules.Validate(o, ord) == null)
+                            {
+                                chosen = (ord, 0.85, "GovernanceEconomy: ExportCopperOrCraft from copper-producing integrated town");
+                                return true;
+                            }
+                        }
+                    }
+
+                    // 4c: LevyMobilization on undirected integrated town under threat or martial preparation.
+                    if (underAcuteThreat || (M >= 0.20 && threatLevel >= 0.15))
+                    {
+                        ObservedIntegratedSubordinateDto bestLevy = null;
+                        uint bestLevyHash = uint.MaxValue;
+                        for (int i = 0; i < integratedCount; i++)
+                        {
+                            var isub = s.IntegratedSubordinates[i];
+                            if (isub == null || isub.ActiveDirective != SubordinateDirective.None) continue;
+                            if (!DirectiveAllowed(isub.Camp, SubordinateDirective.LevyMobilization)) continue;
+                            if (ProjectedOmegaWithDirective(isub.Camp, SubordinateDirective.LevyMobilization, true, 0) >= 0.94) continue;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, isub.Camp, o.Turn);
+                            if (bestLevy == null
+                                || isub.Population > bestLevy.Population
+                                || (isub.Population == bestLevy.Population
+                                    && (h < bestLevyHash || (h == bestLevyHash && isub.Camp < bestLevy.Camp))))
+                            {
+                                bestLevy = isub;
+                                bestLevyHash = h;
+                            }
+                        }
+                        if (bestLevy != null)
+                        {
+                            var ord = new Order(OrderKind.IssueDirective, s.Id, target: bestLevy.Camp, destination: -1, population: (int)SubordinateDirective.LevyMobilization);
+                            if (OrderRules.Validate(o, ord) == null)
+                            {
+                                chosen = (ord, 0.80 + threatLevel, "GovernanceEconomy: LevyMobilization on integrated town under threat");
+                                return true;
+                            }
+                        }
+                    }
+
+                    // 4d: TributeFocus on well-fed integrated town for martial/extractive capitals with spare bandwidth.
+                    if (M >= 0.15)
+                    {
+                        ObservedIntegratedSubordinateDto bestTrib = null;
+                        uint bestTribHash = uint.MaxValue;
+                        for (int i = 0; i < integratedCount; i++)
+                        {
+                            var isub = s.IntegratedSubordinates[i];
+                            if (isub == null || isub.ActiveDirective != SubordinateDirective.None) continue;
+                            if (isub.FoodCondition < 2 || isub.DeficitTurns > 0) continue;
+                            if (!DirectiveAllowed(isub.Camp, SubordinateDirective.TributeFocus)) continue;
+                            if (ProjectedOmegaWithDirective(isub.Camp, SubordinateDirective.TributeFocus, true, 0) >= 0.92) continue;
+                            uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, isub.Camp, o.Turn);
+                            if (bestTrib == null
+                                || isub.Population > bestTrib.Population
+                                || (isub.Population == bestTrib.Population
+                                    && (h < bestTribHash || (h == bestTribHash && isub.Camp < bestTrib.Camp))))
+                            {
+                                bestTrib = isub;
+                                bestTribHash = h;
+                            }
+                        }
+                        if (bestTrib != null)
+                        {
+                            var ord = new Order(OrderKind.IssueDirective, s.Id, target: bestTrib.Camp, destination: -1, population: (int)SubordinateDirective.TributeFocus);
+                            if (OrderRules.Validate(o, ord) == null)
+                            {
+                                chosen = (ord, 0.76, "GovernanceEconomy: TributeFocus on secure integrated town");
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                // 4e: Targeted directives on outer loyal indirect vassals when spare bandwidth < 0.85.
+                {
+                    int bestVassal = -1;
+                    SubordinateDirective bestDir = SubordinateDirective.None;
+                    double bestVassalScore = double.NegativeInfinity;
+                    uint bestVassalHash = uint.MaxValue;
+                    for (int i = 0; i < subCount; i++)
+                    {
+                        var sub = s.Subordinates[i];
+                        if (sub == null || sub.DirectlyIntegrated || sub.LoyaltyBand < 2 || sub.DirectiveKind != (int)SubordinateDirective.None)
+                            continue;
+                        // Peaceful capitals avoid micromanaging lukewarm indirect vassals.
+                        if (M < 0.15 && sub.LoyaltyBand < 3) continue;
+                        SubordinateDirective desired = SubordinateDirective.None;
+                        double sc = 0.0;
+                        if (underAcuteThreat || threatLevel >= 0.25)
+                        {
+                            if (M >= 0.15 && DirectiveAllowed(sub.Camp, SubordinateDirective.LevyMobilization))
+                            {
+                                desired = SubordinateDirective.LevyMobilization;
+                                sc = 0.75 + 0.1 * sub.LoyaltyBand;
+                            }
+                            else if (DirectiveAllowed(sub.Camp, SubordinateDirective.FortifyPriority))
+                            {
+                                desired = SubordinateDirective.FortifyPriority;
+                                sc = 0.70 + 0.1 * sub.LoyaltyBand;
+                            }
+                        }
+                        else if (s.CopperIngots < 8.0 && DirectiveAllowed(sub.Camp, SubordinateDirective.ExportCopperOrCraft)
+                            && contactsByCamp != null && contactsByCamp.TryGetValue(sub.Camp, out var vk) && vk != null && vk.CopperArmingBand >= 1)
+                        {
+                            desired = SubordinateDirective.ExportCopperOrCraft;
+                            sc = 0.65 + 0.1 * vk.CopperArmingBand;
+                        }
+                        else if (M >= 0.25 && sub.LoyaltyBand >= 3 && sub.ConsecutiveDefaults == 0
+                            && DirectiveAllowed(sub.Camp, SubordinateDirective.TributeFocus))
+                        {
+                            desired = SubordinateDirective.TributeFocus;
+                            sc = 0.62 + 0.08 * sub.LoyaltyBand;
+                        }
+                        if (desired == SubordinateDirective.None) continue;
+                        if (ProjectedOmegaWithDirective(sub.Camp, desired, false, 0) >= 0.90) continue;
+
+                        uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, sub.Camp, o.Turn);
+                        if (bestVassal < 0
+                            || sc > bestVassalScore + 1e-9
+                            || (Math.Abs(sc - bestVassalScore) <= 1e-9
+                                && (h < bestVassalHash || (h == bestVassalHash && sub.Camp < bestVassal))))
+                        {
+                            bestVassal = sub.Camp;
+                            bestDir = desired;
+                            bestVassalScore = sc;
+                            bestVassalHash = h;
+                        }
+                    }
+                    if (bestVassal >= 0 && bestDir != SubordinateDirective.None)
+                    {
+                        var ord = new Order(OrderKind.IssueDirective, s.Id, target: bestVassal, destination: -1, population: (int)bestDir);
+                        if (OrderRules.Validate(o, ord) == null)
+                        {
+                            chosen = (ord, bestVassalScore, "GovernanceEconomy: targeted directive " + bestDir + " on loyal subordinate");
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryDecideGovernanceConquestOrder(
+            AgentObservation o, SettlementObservation s, Mandate m,
+            bool isVillage, double p, double M, bool suppressOffense,
+            double ownOffPower, double minCoercionProj,
+            Dictionary<int, SettlementContactObservation> contactsByCamp,
+            HashSet<int> tradePartners,
+            Dictionary<int, double> kinAffinityByPlayer,
+            HashSet<int> subordinateSet,
+            out (Order Order, double Score, string Components) chosen)
+        {
+            chosen = default;
+            if (o == null || !o.GovernanceEnabled || s == null || s.Population <= 0 || s.OverlordCamp >= 0)
+                return false;
+            // Strict peaceful trade-hub restraint (Contract §7.5): M < 0.10 NEVER emits conquest modes.
+            if (M < 0.10) return false;
+            if (suppressOffense || !isVillage || !s.CanProjectCoercion
+                || s.FreePopulation < o.MinimumCamp
+                || s.Nutrition < 0.85 - 1e-9
+                || s.CampDeficitTurns > 0
+                || (s.Id == o.CampId && o.DeficitTurns > 0)
+                || s.GovernanceConquestTargets == null
+                || s.GovernanceConquestTargets.Length == 0
+                || !(ownOffPower > 1e-6))
+                return false;
+
+            int subCount = s.Subordinates != null ? s.Subordinates.Length : 0;
+            int integratedCount = s.IntegratedSubordinates != null ? s.IntegratedSubordinates.Length : 0;
+            double bwCap = Math.Max(0.25, s.BandwidthCapacity);
+            double annexMaxDist = o.AnnexMaxEffectiveDistance > 0.0 ? o.AnnexMaxEffectiveDistance : 4.0;
+
+            // 5A: Mature Stratified-Martial Proto-State (mode = 1, ConquerAnnex into compact inner core).
+            // Falls through cleanly to 5B outer-ring ConquerHarshSubjugate when no inner-core ConquerAnnex target matches!
+            if (s.CanDirectAnnexCivicGate && M >= 0.15 && s.OverextensionRatio < 0.80 && integratedCount < 4)
+            {
+                int bestTarget = -1;
+                double bestScore = double.NegativeInfinity;
+                uint bestHash = uint.MaxValue;
+                for (int i = 0; i < s.GovernanceConquestTargets.Length; i++)
+                {
+                    var ct = s.GovernanceConquestTargets[i];
+                    if (ct == null || (ct.AllowedModeMask & (1 << (int)ConquestMode.ConquerAnnex)) == 0) continue;
+                    if (contactsByCamp == null || !contactsByCamp.TryGetValue(ct.Camp, out var t)) continue;
+                    if (t == null || t.Moved || t.Tile < 0 || t.Owner == o.Player) continue;
+                    if (tradePartners != null && tradePartners.Contains(ct.Camp) && M < 0.35 && t.PredatorBand < 3) continue;
+
+                    double perceivedOff = ownOffPower * Math.Exp(-ct.EffectiveDistance / 5.5);
+                    if (perceivedOff < minCoercionProj * 1.15) continue;
+                    double dEst = EstimatePolityTargetDefense(t, contactsByCamp);
+                    if (perceivedOff < 1.55 * dEst) continue;
+
+                    double annexCost = 3.20 * (1.0 + 0.30 * ct.EffectiveDistance + 0.04 * ct.EffectiveDistance * ct.EffectiveDistance);
+                    double projOmega = (s.BandwidthLoad + annexCost) / bwCap;
+                    if (projOmega >= 0.98) continue;
+
+                    double kinPen = (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(t.Owner, out double ka)) ? 0.50 * ka : 0.0;
+                    double score = Math.Min(3.0, perceivedOff / Math.Max(1.0, dEst)) * 0.55
+                        + (ct.RiverCorridor || ct.SailingCorridor ? 0.35 : 0.0)
+                        + 0.20 * Math.Max(1, t.WealthBand)
+                        - 0.10 * ct.EffectiveDistance - kinPen;
+                    uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, ct.Camp, o.Turn);
+                    if (bestTarget < 0
+                        || score > bestScore + 1e-9
+                        || (Math.Abs(score - bestScore) <= 1e-9 && (h < bestHash || (h == bestHash && ct.Camp < bestTarget))))
+                    {
+                        bestTarget = ct.Camp;
+                        bestScore = score;
+                        bestHash = h;
+                    }
+                }
+                if (bestTarget >= 0)
+                {
+                    var ord = new Order(OrderKind.AnnexOrSubjugate, s.Id, target: bestTarget, destination: -1, population: (int)ConquestMode.ConquerAnnex);
+                    if (OrderRules.Validate(o, ord) == null)
+                    {
+                        chosen = (ord, bestScore, "GovernanceEconomy: proto-state ConquerAnnex campaign into compact core");
+                        return true;
+                    }
+                }
+            }
+
+            // 5B-Mode 2: Early / Low-Civic Aggressive Warlord ConquerNucleate (synoecism).
+            if (!s.CanDirectAnnexCivicGate && M >= 0.35 && s.CrowdingMortalityRate < 0.04)
+            {
+                int ownSizeBand = OwnSizeBand(s.Population);
+                int bestNuc = -1;
+                double bestNucScore = double.NegativeInfinity;
+                uint bestNucHash = uint.MaxValue;
+                for (int i = 0; i < s.GovernanceConquestTargets.Length; i++)
+                {
+                    var ct = s.GovernanceConquestTargets[i];
+                    if (ct == null || (ct.AllowedModeMask & (1 << (int)ConquestMode.ConquerNucleate)) == 0) continue;
+                    if (contactsByCamp == null || !contactsByCamp.TryGetValue(ct.Camp, out var t)) continue;
+                    if (t == null || t.Moved || t.Tile < 0 || t.Owner == o.Player) continue;
+                    if (t.SizeBand <= 0 || t.SizeBand > ownSizeBand || t.FortificationBand > 1) continue;
+                    if (tradePartners != null && tradePartners.Contains(ct.Camp) && M < 0.50 && t.PredatorBand < 3) continue;
+
+                    double perceivedOff = ownOffPower * Math.Exp(-ct.EffectiveDistance / 5.5);
+                    if (perceivedOff < minCoercionProj * 1.15) continue;
+                    double dEst = EstimatePolityTargetDefense(t, contactsByCamp);
+                    if (perceivedOff < 1.50 * dEst) continue;
+
+                    double kinPen = (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(t.Owner, out double ka)) ? 0.55 * ka : 0.0;
+                    double softBonus = (t.FortificationBand == 0 ? 0.30 : 0.0) + (t.SizeBand < ownSizeBand ? 0.25 : 0.0);
+                    double score = Math.Min(3.5, perceivedOff / Math.Max(1.0, dEst)) * 0.55
+                        + softBonus
+                        + (ct.RiverCorridor || ct.SailingCorridor ? 0.25 : 0.0)
+                        - 0.08 * ct.EffectiveDistance - kinPen;
+                    uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, ct.Camp, o.Turn);
+                    if (bestNuc < 0
+                        || score > bestNucScore + 1e-9
+                        || (Math.Abs(score - bestNucScore) <= 1e-9 && (h < bestNucHash || (h == bestNucHash && ct.Camp < bestNuc))))
+                    {
+                        bestNuc = ct.Camp;
+                        bestNucScore = score;
+                        bestNucHash = h;
+                    }
+                }
+                if (bestNuc >= 0)
+                {
+                    var ord = new Order(OrderKind.AnnexOrSubjugate, s.Id, target: bestNuc, destination: -1, population: (int)ConquestMode.ConquerNucleate);
+                    if (OrderRules.Validate(o, ord) == null)
+                    {
+                        chosen = (ord, bestNucScore, "GovernanceEconomy: early warlord ConquerNucleate (synoecism)");
+                        return true;
+                    }
+                }
+            }
+
+            // 5B-Mode 3: ConquerHarshSubjugate (early martial/copper warlords AND mature martial capitals building outer vassal rings).
+            bool harshWarlordEligible = M >= 0.25 && (p >= -0.25 || s.RetinuePopulation >= 10 || s.CopperWeapons >= 3.0);
+            if (harshWarlordEligible && s.OverextensionRatio < 1.10 && subCount < o.MaxTributariesPerOverlord)
+            {
+                int bestHarsh = -1;
+                double bestHarshScore = double.NegativeInfinity;
+                uint bestHarshHash = uint.MaxValue;
+                double reqMult = 1.40 - 0.15 * M;
+                for (int i = 0; i < s.GovernanceConquestTargets.Length; i++)
+                {
+                    var ct = s.GovernanceConquestTargets[i];
+                    if (ct == null || (ct.AllowedModeMask & (1 << (int)ConquestMode.ConquerHarshSubjugate)) == 0) continue;
+                    if (subordinateSet != null && subordinateSet.Contains(ct.Camp)) continue;
+                    // Mature civic proto-states reserve mode 3 for outer-ring targets or tight bandwidth / full core.
+                    if (s.CanDirectAnnexCivicGate
+                        && ct.EffectiveDistance <= annexMaxDist + 1e-9
+                        && s.OverextensionRatio < 0.70
+                        && integratedCount < 4
+                        && (ct.AllowedModeMask & (1 << (int)ConquestMode.ConquerAnnex)) != 0)
+                        continue;
+                    if (contactsByCamp == null || !contactsByCamp.TryGetValue(ct.Camp, out var t)) continue;
+                    if (t == null || t.Moved || t.Tile < 0 || t.Owner == o.Player) continue;
+                    if (tradePartners != null && tradePartners.Contains(ct.Camp) && M < 0.40 && t.PredatorBand < 2) continue;
+
+                    double perceivedOff = ownOffPower * Math.Exp(-ct.EffectiveDistance / 5.5);
+                    if (perceivedOff < minCoercionProj * 1.15) continue;
+                    double dEst = EstimatePolityTargetDefense(t, contactsByCamp);
+                    if (perceivedOff < reqMult * dEst) continue;
+
+                    double kinPen = (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(t.Owner, out double ka)) ? 0.50 * ka : 0.0;
+                    double ringBonus = s.CanDirectAnnexCivicGate && integratedCount > 0 ? 0.20 : 0.0;
+                    double score = Math.Min(3.0, perceivedOff / Math.Max(1.0, dEst)) * 0.50
+                        + 0.25 * Math.Max(1, t.WealthBand)
+                        + 0.15 * Math.Max(1, t.SizeBand)
+                        + ringBonus
+                        - 0.06 * ct.EffectiveDistance - kinPen;
+                    uint h = Numbers.Hash(o.PolicySeed, GovernanceEconomy.GovernancePolicyStream, ct.Camp, o.Turn);
+                    if (bestHarsh < 0
+                        || score > bestHarshScore + 1e-9
+                        || (Math.Abs(score - bestHarshScore) <= 1e-9 && (h < bestHarshHash || (h == bestHarshHash && ct.Camp < bestHarsh))))
+                    {
+                        bestHarsh = ct.Camp;
+                        bestHarshScore = score;
+                        bestHarshHash = h;
+                    }
+                }
+                if (bestHarsh >= 0)
+                {
+                    var ord = new Order(OrderKind.AnnexOrSubjugate, s.Id, target: bestHarsh, destination: -1, population: (int)ConquestMode.ConquerHarshSubjugate);
+                    if (OrderRules.Validate(o, ord) == null)
+                    {
+                        chosen = (ord, bestHarshScore, s.CanDirectAnnexCivicGate
+                            ? "GovernanceEconomy: proto-state outer-ring ConquerHarshSubjugate campaign"
+                            : "GovernanceEconomy: early warlord ConquerHarshSubjugate campaign");
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
         private static Order Select(AgentObservation o, List<Candidate> candidates, DecisionTrace trace)
         {

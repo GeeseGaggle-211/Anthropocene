@@ -231,18 +231,45 @@ namespace Anthropocene.Simulation
                 return new PolityTradeModifier(ch.ConfederacyTradeRangeBonus, mult, true, false);
             }
             var pA = OverlordPactOf(w, campA);
-            if (pA != null && pA.OverlordCamp == campB && (pA.Kind != PactKind.CoercedVassal || pA.DirectlyIntegrated))
-            {
-                double mult = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
-                return new PolityTradeModifier(ch.PatronTradeRangeBonus, mult, true, pA.DirectlyIntegrated);
-            }
+            if (pA != null && pA.OverlordCamp == campB)
+                return TradeModifierForPact(w, pA);
             var pB = OverlordPactOf(w, campB);
-            if (pB != null && pB.OverlordCamp == campA && (pB.Kind != PactKind.CoercedVassal || pB.DirectlyIntegrated))
-            {
-                double mult = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
-                return new PolityTradeModifier(ch.PatronTradeRangeBonus, mult, true, pB.DirectlyIntegrated);
-            }
+            if (pB != null && pB.OverlordCamp == campA)
+                return TradeModifierForPact(w, pB);
             return PolityTradeModifier.None;
+        }
+
+        private static PolityTradeModifier TradeModifierForPact(WorldState w, TributePact pact)
+        {
+            var ch = w.Config.Chalcolithic;
+            if (GovernanceEconomy.Enabled(w))
+            {
+                Camp ov = null;
+                if (w.Camps != null)
+                {
+                    for (int i = 0; i < w.Camps.Count; i++)
+                        if (w.Camps[i] != null && w.Camps[i].Id == pact.OverlordCamp) { ov = w.Camps[i]; break; }
+                }
+                double eta = ov != null ? GovernanceEconomy.EnforcementEfficacy(w, ov) : 1.0;
+                var dirSpec = GovernanceEconomy.DirectiveSpecFor(w, pact, eta);
+                double exportAffinity = dirSpec.Directive == SubordinateDirective.ExportCopperOrCraft
+                    ? dirSpec.CapitalTradeAffinityBonus : 0.0;
+                bool integrated = pact.DirectlyIntegrated || pact.Kind == PactKind.DirectAnnexed;
+                if (integrated)
+                    return GovernanceEconomy.IntegratedTradeModifier(w, eta, exportAffinity);
+                if (pact.Kind != PactKind.CoercedVassal)
+                {
+                    double mult = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
+                    return new PolityTradeModifier(ch.PatronTradeRangeBonus, mult, true, false, exportAffinity);
+                }
+                if (exportAffinity > Epsilon)
+                    return new PolityTradeModifier(0, 1.0, false, false, exportAffinity);
+                return PolityTradeModifier.None;
+            }
+            if (pact.Kind == PactKind.CoercedVassal && !pact.DirectlyIntegrated)
+                return PolityTradeModifier.None;
+            double multC = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
+            return new PolityTradeModifier(ch.PatronTradeRangeBonus, multC, true, pact.DirectlyIntegrated);
         }
 
         // ---- Corridor-Aware Polity Ranges (O(1) via TradeCorridorIndex, zero per-pair allocations) ----
@@ -874,12 +901,15 @@ namespace Anthropocene.Simulation
         {
             if (!Enabled(w) || overlord == null || w.Polities?.Pacts == null || w.Polities.Pacts.Count == 0)
                 return 1.0;
+            bool govEnabled = GovernanceEconomy.Enabled(w);
+            double eta = govEnabled ? GovernanceEconomy.EnforcementEfficacy(w, overlord) : 1.0;
             var pacts = w.Polities.Pacts;
             double bonus = 0.0;
             for (int i = 0; i < pacts.Count; i++)
             {
                 var p = pacts[i];
-                if (p == null || p.OverlordCamp != overlord.Id || !p.DefensiveLevyOwed || !(p.Loyalty > 0)) continue;
+                if (p == null || p.OverlordCamp != overlord.Id) continue;
+                if (!govEnabled && (!p.DefensiveLevyOwed || !(p.Loyalty > 0))) continue;
                 Camp sub = null;
                 if (campsById != null) campsById.TryGetValue(p.SubordinateCamp, out sub);
                 else
@@ -888,9 +918,13 @@ namespace Anthropocene.Simulation
                         if (w.Camps[j] != null && w.Camps[j].Id == p.SubordinateCamp) { sub = w.Camps[j]; break; }
                 }
                 if (sub == null || sub.Population <= 0) continue;
+                double contrib = govEnabled
+                    ? GovernanceEconomy.SubordinateLevyContribution(w, p, eta)
+                    : 0.15 * ClampFinite(p.Loyalty, 0, 1);
+                if (!(contrib > Epsilon)) continue;
                 CorridorFlags(w, overlord, sub, out int hexDist, out bool sameRiver, out bool sameSea);
                 if (hexDist <= ConfederacyRange(w.Config, sameRiver, sameSea))
-                    bonus += 0.15 * ClampFinite(p.Loyalty, 0, 1);
+                    bonus += contrib;
             }
             return 1.0 + Math.Min(0.50, bonus);
         }
@@ -1107,19 +1141,64 @@ namespace Anthropocene.Simulation
                 }
             }
 
-            // Compute opening levy bonuses per overlord
-            foreach (var p in workPacts.Values)
+            // Compute opening enforcement efficacy & levy bonuses per overlord
+            bool govEnabled = GovernanceEconomy.Enabled(w);
+            var capitalStateByCamp = govEnabled && w.Polities != null
+                ? GovernanceEconomy.BuildCapitalStateMap(w.Polities) : null;
+            var openingEtaByOverlord = govEnabled ? new Dictionary<int, double>() : null;
+
+            void RefreshOpeningGovernanceAndLevy()
             {
-                if (!p.DefensiveLevyOwed || !(p.Loyalty > 0)) continue;
-                if (!campsById.TryGetValue(p.OverlordCamp, out var ov) || ov.Population <= 0) continue;
-                if (!campsById.TryGetValue(p.SubordinateCamp, out var sb) || sb.Population <= 0) continue;
-                CorridorFlags(w, ov, sb, out int hexDist, out bool sameRiver, out bool sameSea);
-                if (hexDist <= ConfederacyRange(cfg, sameRiver, sameSea))
+                plan.LevyBonusByOverlord.Clear();
+                if (govEnabled)
                 {
-                    plan.LevyBonusByOverlord.TryGetValue(ov.Id, out double cur);
-                    plan.LevyBonusByOverlord[ov.Id] = Math.Min(0.50, cur + 0.15 * ClampFinite(p.Loyalty, 0, 1));
+                    openingEtaByOverlord.Clear();
+                    var openSubsByOv = new Dictionary<int, List<TributePact>>();
+                    foreach (var p in workPacts.Values)
+                    {
+                        if (!campsById.TryGetValue(p.OverlordCamp, out var ovC) || ovC.Population <= 0) continue;
+                        if (!campsById.TryGetValue(p.SubordinateCamp, out var sbC) || sbC.Population <= 0) continue;
+                        if (!openSubsByOv.TryGetValue(p.OverlordCamp, out var sl))
+                            openSubsByOv[p.OverlordCamp] = sl = new List<TributePact>(4);
+                        sl.Add(p);
+                    }
+                    foreach (var kv in openSubsByOv)
+                    {
+                        campLeague.TryGetValue(kv.Key, out var ovLeague);
+                        var m = GovernanceEconomy.ComputeCapitalMetrics(w, campsById[kv.Key], campsById, ovLeague, kv.Value);
+                        openingEtaByOverlord[kv.Key] = m.EnforcementEfficacy;
+                    }
+                    foreach (var p in workPacts.Values)
+                    {
+                        if (!campsById.TryGetValue(p.OverlordCamp, out var ov) || ov.Population <= 0) continue;
+                        if (!campsById.TryGetValue(p.SubordinateCamp, out var sb) || sb.Population <= 0) continue;
+                        double eta = openingEtaByOverlord.TryGetValue(ov.Id, out double e) ? e : 1.0;
+                        double contrib = GovernanceEconomy.SubordinateLevyContribution(w, p, eta);
+                        if (!(contrib > Epsilon)) continue;
+                        CorridorFlags(w, ov, sb, out int hexDist, out bool sameRiver, out bool sameSea);
+                        if (hexDist <= ConfederacyRange(cfg, sameRiver, sameSea))
+                        {
+                            plan.LevyBonusByOverlord.TryGetValue(ov.Id, out double cur);
+                            plan.LevyBonusByOverlord[ov.Id] = Math.Min(0.50, cur + contrib);
+                        }
+                    }
+                    return;
+                }
+
+                foreach (var p in workPacts.Values)
+                {
+                    if (!p.DefensiveLevyOwed || !(p.Loyalty > 0)) continue;
+                    if (!campsById.TryGetValue(p.OverlordCamp, out var ov) || ov.Population <= 0) continue;
+                    if (!campsById.TryGetValue(p.SubordinateCamp, out var sb) || sb.Population <= 0) continue;
+                    CorridorFlags(w, ov, sb, out int hexDist, out bool sameRiver, out bool sameSea);
+                    if (hexDist <= ConfederacyRange(cfg, sameRiver, sameSea))
+                    {
+                        plan.LevyBonusByOverlord.TryGetValue(ov.Id, out double cur);
+                        plan.LevyBonusByOverlord[ov.Id] = Math.Min(0.50, cur + 0.15 * ClampFinite(p.Loyalty, 0, 1));
+                    }
                 }
             }
+            RefreshOpeningGovernanceAndLevy();
 
             // Extract relevant orders in canonical deterministic order
             var voluntaryMoves = new Dictionary<int, int>();
@@ -1128,6 +1207,8 @@ namespace Anthropocene.Simulation
             var confOrders = new List<Order>();
             var patOrders = new List<Order>();
             var demandOrders = new List<Order>();
+            var directiveOrders = new List<Order>();
+            var annexOrders = new List<Order>();
             var underAttack = new HashSet<int>();
 
             if (acceptedOrders != null)
@@ -1174,6 +1255,17 @@ namespace Anthropocene.Simulation
                             demandOrders.Add(o);
                             underAttack.Add(o.Target);
                             break;
+                        case OrderKind.IssueDirective:
+                            if (govEnabled) directiveOrders.Add(o);
+                            break;
+                        case OrderKind.AnnexOrSubjugate:
+                            if (govEnabled)
+                            {
+                                annexOrders.Add(o);
+                                if (o.Population >= (int)ConquestMode.ConquerAnnex && o.Population <= (int)ConquestMode.ConquerHarshSubjugate)
+                                    underAttack.Add(o.Target);
+                            }
+                            break;
                     }
                 }
             }
@@ -1183,6 +1275,8 @@ namespace Anthropocene.Simulation
             confOrders.Sort((a, b) => a.Entity.CompareTo(b.Entity));
             patOrders.Sort((a, b) => a.Entity.CompareTo(b.Entity));
             demandOrders.Sort((a, b) => a.Entity.CompareTo(b.Entity));
+            directiveOrders.Sort((a, b) => a.Entity.CompareTo(b.Entity));
+            annexOrders.Sort((a, b) => a.Entity.CompareTo(b.Entity));
 
             var recipes = new Dictionary<CraftGood, CraftRecipe>();
             var recipeList = NeolithicProduction.Recipes(cfg);
@@ -1408,6 +1502,128 @@ namespace Anthropocene.Simulation
                 }
             }
 
+            // ---- Step (a2): Slice D IssueDirective & PeacefulAnnex Orders ----
+            if (govEnabled && (directiveOrders.Count > 0 || annexOrders.Count > 0))
+            {
+                bool anyGovChange = false;
+                for (int i = 0; i < directiveOrders.Count; i++)
+                {
+                    var o = directiveOrders[i];
+                    if (!campsById.TryGetValue(o.Entity, out var actor) || actor.Population <= 0) continue;
+                    if (subPact.ContainsKey(actor.Id)) continue;
+                    if (!subPact.TryGetValue(o.Target, out var targetPact) || targetPact.OverlordCamp != actor.Id) continue;
+                    if (!campsById.TryGetValue(o.Target, out var sub) || sub.Population <= 0) continue;
+                    if (!Enum.IsDefined(typeof(SubordinateDirective), o.Population)) continue;
+                    var dir = (SubordinateDirective)o.Population;
+                    if (!GovernanceEconomy.IsDirectiveAllowed(targetPact, dir)) continue;
+
+                    targetPact.DirectiveKind = (int)dir;
+                    targetPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, actor, sub, targetPact);
+                    plan.GraphMutations.Add(new PolityGraphMutation
+                    {
+                        Kind = PolityMutationKind.DirectiveUpdate,
+                        PolityId = targetPact.Id,
+                        CampA = actor.Id,
+                        CampB = sub.Id,
+                        DirectiveKind = (int)dir,
+                        BandwidthCost = targetPact.BandwidthCost
+                    });
+                    plan.PlannedReports.Add(new PolityReport
+                    {
+                        Turn = w.Turn,
+                        Kind = "DirectiveIssued",
+                        ActorCamp = actor.Id,
+                        TargetCamp = sub.Id,
+                        PolityId = targetPact.Id,
+                        PactKind = targetPact.Kind,
+                        Quantity = (int)dir,
+                        Detail = dir.ToString()
+                    });
+                    anyGovChange = true;
+                }
+
+                Dictionary<int, List<TributePact>> peacefulSubsByOverlord = null;
+                for (int i = 0; i < annexOrders.Count; i++)
+                {
+                    var o = annexOrders[i];
+                    if (o.Population != (int)ConquestMode.PeacefulAnnex) continue;
+                    if (!campsById.TryGetValue(o.Entity, out var actor) || actor.Population <= 0) continue;
+                    if (!campsById.TryGetValue(o.Target, out var target) || target.Population <= 0 || actor.Id == target.Id) continue;
+                    if (subPact.ContainsKey(actor.Id)) continue;
+                    if (!subPact.TryGetValue(o.Target, out var targetPact) || targetPact.OverlordCamp != actor.Id) continue;
+                    if (targetPact.DirectlyIntegrated || targetPact.Kind == PactKind.DirectAnnexed) continue;
+
+                    if (peacefulSubsByOverlord == null)
+                    {
+                        peacefulSubsByOverlord = new Dictionary<int, List<TributePact>>();
+                        foreach (var wp in workPacts.Values)
+                        {
+                            if (removedPacts.Contains(wp.Id)) continue;
+                            if (!peacefulSubsByOverlord.TryGetValue(wp.OverlordCamp, out var sl))
+                                peacefulSubsByOverlord[wp.OverlordCamp] = sl = new List<TributePact>(4);
+                            sl.Add(wp);
+                        }
+                    }
+
+                    if (!GovernanceEconomy.CanDirectAnnex(w, actor, target, peaceful: true, campsById, campLeague, subPact, peacefulSubsByOverlord, out _))
+                        continue;
+
+                    double truceEnd = turnEndDays + ch.TributeTruceYears * cfg.DaysPerYear;
+                    targetPact.Kind = PactKind.DirectAnnexed;
+                    targetPact.DirectlyIntegrated = true;
+                    targetPact.AnnualBurdenShare = Numbers.Clamp(targetPact.AnnualBurdenShare > 0 ? targetPact.AnnualBurdenShare : ch.TributeTierStandard, 0.12, 0.22);
+                    targetPact.Loyalty = Math.Max(ClampFinite(targetPact.Loyalty, 0.0, 1.0), 0.78);
+                    targetPact.PatronCredibility = Math.Max(ClampFinite(targetPact.PatronCredibility, 0.0, 1.0), 0.70);
+                    targetPact.DefensiveLevyOwed = true;
+                    targetPact.FamineReliefPromised = true;
+                    targetPact.ConsecutiveDefaults = 0;
+                    targetPact.NonAggressionUntilDays = Math.Max(targetPact.NonAggressionUntilDays, truceEnd);
+                    targetPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, actor, target, targetPact);
+
+                    plan.GraphMutations.Add(new PolityGraphMutation
+                    {
+                        Kind = PolityMutationKind.DirectAnnexUpgrade,
+                        PolityId = targetPact.Id,
+                        CampA = actor.Id,
+                        CampB = target.Id,
+                        PactKind = PactKind.DirectAnnexed,
+                        TributeForm = targetPact.Form,
+                        BurdenShare = targetPact.AnnualBurdenShare,
+                        Loyalty = targetPact.Loyalty,
+                        Credibility = targetPact.PatronCredibility,
+                        DirectlyIntegrated = true,
+                        DirectiveKind = targetPact.DirectiveKind,
+                        BandwidthCost = targetPact.BandwidthCost,
+                        EndDays = truceEnd
+                    });
+                    trucePairs.Add(PolityPlan.PairKey(actor.Id, target.Id));
+                    plan.GraphMutations.Add(new PolityGraphMutation
+                    {
+                        Kind = PolityMutationKind.TruceAdd,
+                        CampA = Math.Min(actor.Id, target.Id),
+                        CampB = Math.Max(actor.Id, target.Id),
+                        EndDays = truceEnd,
+                        Reason = "Submission"
+                    });
+                    plan.PlannedReports.Add(new PolityReport
+                    {
+                        Turn = w.Turn,
+                        Kind = "DirectAnnexed",
+                        ActorCamp = actor.Id,
+                        TargetCamp = target.Id,
+                        PolityId = targetPact.Id,
+                        PactKind = PactKind.DirectAnnexed,
+                        TributeForm = targetPact.Form,
+                        Quantity = targetPact.AnnualBurdenShare,
+                        Detail = "Peaceful"
+                    });
+                    anyGovChange = true;
+                }
+
+                if (anyGovChange)
+                    RefreshOpeningGovernanceAndLevy();
+            }
+
             // ---- Step (b): Voluntary ProposeConfederacy & ProposePatronage ----
             var confPairsProposed = new HashSet<long>();
             for (int i = 0; i < confOrders.Count; i++)
@@ -1613,6 +1829,8 @@ namespace Anthropocene.Simulation
                         FamineReliefPromised = true,
                         WealthPatronageActive = wealthPatronage
                     };
+                    if (govEnabled)
+                        created.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, patron, client, created);
                     workPacts[pactId] = created;
                     subPact[client.Id] = created;
                     subCount[patron.Id] = patronSubs + 1;
@@ -1628,6 +1846,7 @@ namespace Anthropocene.Simulation
                         Loyalty = created.Loyalty,
                         Credibility = created.PatronCredibility,
                         Flag = wealthPatronage,
+                        BandwidthCost = created.BandwidthCost,
                         EndDays = created.NonAggressionUntilDays
                     });
                     plan.PlannedReports.Add(new PolityReport
@@ -1675,13 +1894,13 @@ namespace Anthropocene.Simulation
                 }
             }
 
-            // ---- Step (c): Coercive Tribute Handshake ("Pay or Be Raided" -> Submit / Resist / Exit) ----
+            // ---- Step (c): Coercive Tribute Handshake ("Pay or Be Raided" -> Submit / Resist / Exit) & Slice D Conquests ----
             var allDemands = new List<Order>(demandOrders.Count + enforceDemands.Count);
             allDemands.AddRange(demandOrders);
             allDemands.AddRange(enforceDemands);
 
             // Order by strongest projected offense first (tie-break lowest attacker Id, then target Id)
-            var scoredDemands = new List<(Order Order, double ProjOff, double DEff, bool River, bool Sea, TributeForm Form, double Share, bool IsEnforce)>(allDemands.Count);
+            var scoredDemands = new List<(Order Order, double ProjOff, double DEff, bool River, bool Sea, TributeForm Form, double Share, bool IsEnforce, int ConquestMode, double GovDist)>(allDemands.Count + annexOrders.Count);
             for (int i = 0; i < allDemands.Count; i++)
             {
                 var o = allDemands[i];
@@ -1720,8 +1939,86 @@ namespace Anthropocene.Simulation
                 double projOff = baseOff * WarfareEconomy.ProjectionFactor(cfg, dEff) * (1.0 + levy);
                 if (projOff < ch.MinCoercionProjectionPower) continue;
 
-                scoredDemands.Add((o, projOff, dEff, river, sea, form, share, isEnforce));
+                scoredDemands.Add((o, projOff, dEff, river, sea, form, share, isEnforce, 0, dEff));
             }
+
+            if (govEnabled && annexOrders.Count > 0)
+            {
+                Dictionary<int, List<TributePact>> conquestSubsByOverlord = null;
+                for (int i = 0; i < annexOrders.Count; i++)
+                {
+                    var o = annexOrders[i];
+                    int modeVal = o.Population;
+                    if (modeVal < (int)ConquestMode.ConquerAnnex || modeVal > (int)ConquestMode.ConquerHarshSubjugate)
+                        continue;
+                    if (!campsById.TryGetValue(o.Entity, out var att) || att.Population <= 0) continue;
+                    if (!campsById.TryGetValue(o.Target, out var def) || def.Population <= 0 || att.Id == def.Id) continue;
+                    if (subPact.ContainsKey(att.Id)) continue;
+                    if (campLeague.TryGetValue(att.Id, out var la) && campLeague.TryGetValue(def.Id, out var lb) && la.Id == lb.Id) continue;
+                    if (trucePairs.Contains(PolityPlan.PairKey(att.Id, def.Id))) continue;
+                    bool alreadySub = subPact.TryGetValue(def.Id, out var existingP) && existingP.OverlordCamp == att.Id;
+                    if (alreadySub && (existingP.DirectlyIntegrated || existingP.Kind == PactKind.DirectAnnexed)) continue;
+
+                    double govDist = GovernanceEconomy.EffectiveDistance(w, att, def, out bool govReach, out bool govRiv, out bool govSea);
+                    if (!govReach) continue;
+                    if (w.Map.Distance(att.Tile, def.Tile) > WealthTributeRange(cfg, govRiv, govSea)) continue;
+
+                    if (modeVal == (int)ConquestMode.ConquerAnnex)
+                    {
+                        if (conquestSubsByOverlord == null)
+                        {
+                            conquestSubsByOverlord = new Dictionary<int, List<TributePact>>();
+                            foreach (var wp in workPacts.Values)
+                            {
+                                if (removedPacts.Contains(wp.Id)) continue;
+                                if (!conquestSubsByOverlord.TryGetValue(wp.OverlordCamp, out var sl))
+                                    conquestSubsByOverlord[wp.OverlordCamp] = sl = new List<TributePact>(4);
+                                sl.Add(wp);
+                            }
+                        }
+                        if (!GovernanceEconomy.CanDirectAnnex(w, att, def, peaceful: false, campsById, campLeague, subPact, conquestSubsByOverlord, out _))
+                            continue;
+                    }
+                    else if (modeVal == (int)ConquestMode.ConquerNucleate)
+                    {
+                        if (govDist > ch.NucleationMaxEffectiveDistance + 1e-9)
+                            continue;
+                    }
+                    else
+                    {
+                        int attSubs = subCount.TryGetValue(att.Id, out int sc) ? sc : 0;
+                        if (!alreadySub && !CanAcceptAdditionalSubordinate(w, att, PactKind.CoercedVassal, attSubs, knownIndependent: true))
+                            continue;
+                    }
+
+                    double raidDist = PolityWarfareSeam.EffectiveDistance(w, att, def, out bool raidReach, out bool raidRiv, out bool raidSea);
+                    if (!raidReach)
+                    {
+                        double rugged = WarfareEconomy.OverlandDistance(w, att.Tile, def.Tile, Math.Max(ch.WealthTributeOverlandRange * 2, 16));
+                        if (!double.IsInfinity(rugged))
+                        {
+                            raidDist = rugged;
+                        }
+                        else
+                        {
+                            raidDist = govDist;
+                            raidRiv = govRiv;
+                            raidSea = govSea;
+                        }
+                    }
+
+                    double baseOff = WarfareEconomy.ProjectedOffensivePower(w, att, att.Tile);
+                    double levy = plan.LevyBonusByOverlord.TryGetValue(att.Id, out double lv) ? lv : 0.0;
+                    double projOff = baseOff * WarfareEconomy.ProjectionFactor(cfg, raidDist) * (1.0 + levy);
+                    if (projOff < ch.MinCoercionProjectionPower) continue;
+
+                    var form = BestDefaultForm(w, att, def, ownedAnimals);
+                    double share = modeVal == (int)ConquestMode.ConquerHarshSubjugate
+                        ? ch.TributeTierHeavy : ch.TributeTierStandard;
+                    scoredDemands.Add((o, projOff, raidDist, raidRiv, raidSea, form, share, false, modeVal, govDist));
+                }
+            }
+
             scoredDemands.Sort((x, y) =>
             {
                 int cmp = y.ProjOff.CompareTo(x.ProjOff);
@@ -1754,13 +2051,53 @@ namespace Anthropocene.Simulation
 
                 double dOwn = PolityWarfareSeam.LocalDefense(w, def);
                 double dAllies = ComputeAlliedDefense(w, def, att, campLeague, subPact, underAttack, campsById,
-                    out int patronCamp, out double patronDef);
+                    out int patronCamp, out double patronDef, openingEtaByOverlord);
                 if (dAllies > 0)
                     plan.AlliedDefensePowerByTarget[def.Id] = dAllies;
                 if (patronCamp >= 0)
                 {
                     plan.DefendingPatronByTarget[def.Id] = patronCamp;
                     plan.PatronDefenseCommittedByTarget[def.Id] = patronDef;
+                }
+
+                if (d.ConquestMode != 0)
+                {
+                    plan.ConquestPlans.Add(new PolityConquestPlan
+                    {
+                        AttackerCamp = att.Id,
+                        TargetCamp = def.Id,
+                        Mode = (ConquestMode)d.ConquestMode,
+                        EffectiveDistance = d.GovDist,
+                        RiverCorridor = d.River,
+                        SailingCorridor = d.Sea
+                    });
+                    plan.BackedRaids.Add(new PolityBackedRaid
+                    {
+                        AttackerCamp = att.Id,
+                        TargetCamp = def.Id,
+                        PlannedTargetTile = def.Tile,
+                        DemandedForm = d.Form,
+                        DemandedShare = d.Share,
+                        EffectiveDistance = d.DEff,
+                        RiverCorridor = d.River,
+                        SailingCorridor = d.Sea,
+                        AlliedDefensePower = dAllies,
+                        PatronDefenseCommitted = patronDef,
+                        PatronCamp = patronCamp,
+                        ConquestMode = d.ConquestMode
+                    });
+                    plan.PlannedReports.Add(new PolityReport
+                    {
+                        Turn = w.Turn,
+                        Kind = "ConquestLaunched",
+                        ActorCamp = att.Id,
+                        TargetCamp = def.Id,
+                        TributeForm = d.Form,
+                        Outcome = CoercionOutcome.Resisted,
+                        Quantity = d.Share,
+                        Detail = ((ConquestMode)d.ConquestMode).ToString()
+                    });
+                    continue;
                 }
 
                 var decision = DecideCoercionResponse(w, att, def, d.Form, d.Share, d.DEff, dOwn, dAllies,
@@ -1824,6 +2161,8 @@ namespace Anthropocene.Simulation
                         existingOwn.Loyalty = Math.Max(existingOwn.Loyalty, 0.55);
                         existingOwn.ConsecutiveDefaults = 0;
                         existingOwn.NonAggressionUntilDays = truceEnd;
+                        if (govEnabled)
+                            existingOwn.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, att, def, existingOwn);
                         activePact = existingOwn;
                         plan.GraphMutations.Add(new PolityGraphMutation
                         {
@@ -1856,6 +2195,8 @@ namespace Anthropocene.Simulation
                             FamineReliefPromised = false,
                             WealthPatronageActive = false
                         };
+                        if (govEnabled)
+                            activePact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, att, def, activePact);
                         workPacts[pactId] = activePact;
                         subPact[def.Id] = activePact;
                         subCount[att.Id] = (subCount.TryGetValue(att.Id, out int sc) ? sc : 0) + 1;
@@ -1870,6 +2211,7 @@ namespace Anthropocene.Simulation
                             BurdenShare = d.Share,
                             Loyalty = activePact.Loyalty,
                             Credibility = activePact.PatronCredibility,
+                            BandwidthCost = activePact.BandwidthCost,
                             EndDays = truceEnd,
                             ScheduleIndex = scheduleIdx
                         });
@@ -1886,7 +2228,11 @@ namespace Anthropocene.Simulation
                     });
 
                     newSubmissionTargets.Add(def.Id);
-                    var sched = BuildTributeSchedule(w, att, def, activePact, 1.0, false, true, years, recipes,
+                    double submitCompliance = govEnabled && openingEtaByOverlord != null
+                        && openingEtaByOverlord.TryGetValue(att.Id, out double attEta)
+                        ? Math.Min(1.0, 0.50 + 0.50 * attEta)
+                        : 1.0;
+                    var sched = BuildTributeSchedule(w, att, def, activePact, submitCompliance, false, true, years, recipes,
                         ownedAnimals, transferableAnimals);
                     plan.TributeSchedules.Add(sched);
                     ApplyScheduleToPlan(plan, sched, years);
@@ -1941,7 +2287,7 @@ namespace Anthropocene.Simulation
                 if (!campsById.TryGetValue(o.Target, out var def) || def.Population <= 0) continue;
                 if (plan.AlliedDefensePowerByTarget.ContainsKey(def.Id)) continue;
                 double dAllies = ComputeAlliedDefense(w, def, att, campLeague, subPact, underAttack, campsById,
-                    out int patronCamp, out double patronDef);
+                    out int patronCamp, out double patronDef, openingEtaByOverlord);
                 if (dAllies > 0) plan.AlliedDefensePowerByTarget[def.Id] = dAllies;
                 if (patronCamp >= 0)
                 {
@@ -2105,16 +2451,85 @@ namespace Anthropocene.Simulation
                 }
             }
 
-            // ---- Step (e): Auto-Renewing Existing TributePact Turn Schedules ----
+            // ---- Step (e): Slice D Capital Metrics / Directives & Auto-Renewing TributePact Turn Schedules ----
+            Dictionary<int, CapitalGovernanceMetrics> finalMetricsByOverlord = null;
+            if (govEnabled)
+            {
+                var finalSubsByOverlord = new Dictionary<int, List<TributePact>>();
+                foreach (var p in workPacts.Values)
+                {
+                    if (removedPacts.Contains(p.Id)) continue;
+                    if (!campsById.TryGetValue(p.OverlordCamp, out var ovC) || ovC.Population <= 0) continue;
+                    if (!campsById.TryGetValue(p.SubordinateCamp, out var sbC) || sbC.Population <= 0) continue;
+                    if (!finalSubsByOverlord.TryGetValue(p.OverlordCamp, out var list))
+                        finalSubsByOverlord[p.OverlordCamp] = list = new List<TributePact>(4);
+                    list.Add(p);
+                }
+
+                finalMetricsByOverlord = new Dictionary<int, CapitalGovernanceMetrics>(finalSubsByOverlord.Count);
+                var ovIds = new List<int>(finalSubsByOverlord.Keys);
+                ovIds.Sort();
+                for (int i = 0; i < ovIds.Count; i++)
+                {
+                    int ovId = ovIds[i];
+                    var ov = campsById[ovId];
+                    campLeague.TryGetValue(ovId, out var ovLeague);
+                    var metrics = GovernanceEconomy.ComputeCapitalMetrics(w, ov, campsById, ovLeague, finalSubsByOverlord[ovId]);
+                    finalMetricsByOverlord[ovId] = metrics;
+
+                    plan.CapitalOverextension[ovId] = metrics.OverextensionRatio;
+                    plan.CapitalEnforcementEfficacy[ovId] = metrics.EnforcementEfficacy;
+
+                    int shockPosture = 0;
+                    double recentShock = 0.0;
+                    if (capitalStateByCamp != null && capitalStateByCamp.TryGetValue(ovId, out var capSt) && capSt != null)
+                    {
+                        shockPosture = capSt.ShockPostureApplied;
+                        recentShock = ClampFinite(capSt.RecentShockSeverity, 0.0, 1.0);
+                    }
+                    plan.CapitalShockPosture[ovId] = shockPosture;
+                    plan.CapitalRecentShockSeverity[ovId] = recentShock;
+
+                    var capObl = GetOrCreateObligation(plan, ovId);
+                    capObl.EnforcementEfficacy = metrics.EnforcementEfficacy;
+                    capObl.DesiredPoliticalStewards = metrics.DesiredPoliticalStewards;
+                    capObl.OverextensionRatio = metrics.OverextensionRatio;
+                    capObl.ShockPostureApplied = shockPosture;
+                }
+            }
+
             foreach (var p in workPacts.Values.OrderBy(x => x.Id))
             {
                 if (removedPacts.Contains(p.Id)) continue;
-                if (newSubmissionTargets.Contains(p.SubordinateCamp)) continue; // Already scheduled on Submit
                 if (!campsById.TryGetValue(p.OverlordCamp, out var ov) || ov.Population <= 0) continue;
                 if (!campsById.TryGetValue(p.SubordinateCamp, out var sub) || sub.Population <= 0) continue;
+
+                double eta = 1.0;
+                if (govEnabled && finalMetricsByOverlord != null && finalMetricsByOverlord.TryGetValue(ov.Id, out var ovMetrics))
+                    eta = ovMetrics.EnforcementEfficacy;
+
+                if (govEnabled)
+                {
+                    var spec = GovernanceEconomy.DirectiveSpecFor(w, p, eta);
+                    bool integrated = p.DirectlyIntegrated || p.Kind == PactKind.DirectAnnexed;
+                    if (spec.IsActive)
+                        plan.SubordinateDirectives[sub.Id] = spec;
+                    var subObl = GetOrCreateObligation(plan, sub.Id);
+                    subObl.OverlordCamp = ov.Id;
+                    subObl.PactId = p.Id;
+                    subObl.PactKind = p.Kind;
+                    subObl.DirectlyIntegrated = integrated;
+                    subObl.ActiveDirectiveKind = (int)spec.Directive;
+                    subObl.EnforcementEfficacy = eta;
+                    subObl.DirectiveSpec = spec;
+                }
+
+                if (newSubmissionTargets.Contains(p.SubordinateCamp)) continue; // Already scheduled on Submit
                 if ((AllowedTributeFormMask(w, ov, sub) & (1 << (int)p.Form)) == 0) continue;
 
-                double phi = ComplianceMultiplier(cfg, p.Loyalty);
+                double phi = govEnabled
+                    ? GovernanceEconomy.EffectiveComplianceMultiplier(w, p, eta)
+                    : ComplianceMultiplier(cfg, p.Loyalty);
                 if (!(phi > 1e-9)) continue;
                 bool waived = famineWaivedPacts.Contains(p.Id);
 
@@ -2136,10 +2551,37 @@ namespace Anthropocene.Simulation
             }
             foreach (var p in workPacts.Values.OrderBy(x => x.Id))
             {
+                if (govEnabled)
+                {
+                    bool integrated = p.DirectlyIntegrated || p.Kind == PactKind.DirectAnnexed;
+                    double eta = finalMetricsByOverlord != null && finalMetricsByOverlord.TryGetValue(p.OverlordCamp, out var ovM)
+                        ? ovM.EnforcementEfficacy : 1.0;
+                    var dirSpec = GovernanceEconomy.DirectiveSpecFor(w, p, eta);
+                    double exportAffinity = dirSpec.Directive == SubordinateDirective.ExportCopperOrCraft
+                        ? dirSpec.CapitalTradeAffinityBonus : 0.0;
+
+                    if (integrated)
+                    {
+                        plan.TradeModifiers[PolityPlan.PairKey(p.OverlordCamp, p.SubordinateCamp)]
+                            = GovernanceEconomy.IntegratedTradeModifier(w, eta, exportAffinity);
+                    }
+                    else if (p.Kind != PactKind.CoercedVassal)
+                    {
+                        double mult = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
+                        plan.TradeModifiers[PolityPlan.PairKey(p.OverlordCamp, p.SubordinateCamp)]
+                            = new PolityTradeModifier(ch.PatronTradeRangeBonus, mult, true, false, exportAffinity);
+                    }
+                    else if (exportAffinity > Epsilon)
+                    {
+                        plan.TradeModifiers[PolityPlan.PairKey(p.OverlordCamp, p.SubordinateCamp)]
+                            = new PolityTradeModifier(0, 1.0, false, false, exportAffinity);
+                    }
+                    continue;
+                }
                 if (p.Kind == PactKind.CoercedVassal && !p.DirectlyIntegrated) continue;
-                double mult = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
+                double multC = Numbers.Clamp(1.0 - ch.PatronTradeMarginReduction, 0.20, 1.0);
                 plan.TradeModifiers[PolityPlan.PairKey(p.OverlordCamp, p.SubordinateCamp)]
-                    = new PolityTradeModifier(ch.PatronTradeRangeBonus, mult, true, p.DirectlyIntegrated);
+                    = new PolityTradeModifier(ch.PatronTradeRangeBonus, multC, true, p.DirectlyIntegrated);
             }
 
             RecomputeAllCampStamps(plan, aliveCamps);
@@ -2443,8 +2885,14 @@ namespace Anthropocene.Simulation
                                         NonAggressionUntilDays = Math.Max(w.Days, m.EndDays),
                                         DefensiveLevyOwed = m.PactKind != PactKind.CoercedVassal,
                                         FamineReliefPromised = m.PactKind != PactKind.CoercedVassal,
-                                        WealthPatronageActive = m.Flag
+                                        WealthPatronageActive = m.Flag,
+                                        DirectlyIntegrated = GovernanceEconomy.Enabled(w) && m.PactKind == PactKind.DirectAnnexed,
+                                        DirectiveKind = GovernanceEconomy.Enabled(w) ? (int)GovernanceEconomy.NormalizeDirective(m.DirectiveKind) : 0
                                     };
+                                    if (GovernanceEconomy.Enabled(w))
+                                        pact.BandwidthCost = m.BandwidthCost > 0
+                                            ? NonNegativeFinite(m.BandwidthCost)
+                                            : GovernanceEconomy.PactBandwidthCost(w, ov, sb, pact);
                                     graph.Pacts.Add(pact);
                                     pactById[id] = pact;
                                     pactBySub[m.CampB] = pact;
@@ -2521,6 +2969,44 @@ namespace Anthropocene.Simulation
                                         incomingOffers[m.CampB] = curIn + 1;
                                     }
                                 }
+                            }
+                            break;
+
+                        case PolityMutationKind.DirectiveUpdate:
+                            if (GovernanceEconomy.Enabled(w) && pactById.TryGetValue(resolvedPolityId, out var dirPact))
+                            {
+                                var dir = GovernanceEconomy.NormalizeDirective(m.DirectiveKind);
+                                if (GovernanceEconomy.IsDirectiveAllowed(dirPact, dir))
+                                {
+                                    dirPact.DirectiveKind = (int)dir;
+                                    dirPact.LastUpdatedDays = w.Days;
+                                    if (m.BandwidthCost > 0)
+                                        dirPact.BandwidthCost = NonNegativeFinite(m.BandwidthCost);
+                                    else if (campsById.TryGetValue(dirPact.OverlordCamp, out var dOv)
+                                        && campsById.TryGetValue(dirPact.SubordinateCamp, out var dSub))
+                                        dirPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, dOv, dSub, dirPact);
+                                }
+                            }
+                            break;
+
+                        case PolityMutationKind.DirectAnnexUpgrade:
+                            if (GovernanceEconomy.Enabled(w) && pactById.TryGetValue(resolvedPolityId, out var annexPact)
+                                && campsById.TryGetValue(annexPact.OverlordCamp, out var aOv) && aOv.Population > 0
+                                && campsById.TryGetValue(annexPact.SubordinateCamp, out var aSub) && aSub.Population > 0)
+                            {
+                                annexPact.Kind = PactKind.DirectAnnexed;
+                                annexPact.DirectlyIntegrated = true;
+                                if (m.BurdenShare > 0) annexPact.AnnualBurdenShare = Numbers.Clamp(m.BurdenShare, 0.12, 0.22);
+                                annexPact.Loyalty = Math.Max(ClampFinite(annexPact.Loyalty, 0, 1), ClampFinite(m.Loyalty, 0, 1));
+                                annexPact.PatronCredibility = Math.Max(ClampFinite(annexPact.PatronCredibility, 0, 1), ClampFinite(m.Credibility, 0, 1));
+                                annexPact.DefensiveLevyOwed = true;
+                                annexPact.FamineReliefPromised = true;
+                                annexPact.ConsecutiveDefaults = 0;
+                                annexPact.LastUpdatedDays = w.Days;
+                                if (m.EndDays > annexPact.NonAggressionUntilDays) annexPact.NonAggressionUntilDays = m.EndDays;
+                                annexPact.BandwidthCost = m.BandwidthCost > 0
+                                    ? NonNegativeFinite(m.BandwidthCost)
+                                    : GovernanceEconomy.PactBandwidthCost(w, aOv, aSub, annexPact);
                             }
                             break;
                     }
@@ -2919,10 +3405,12 @@ namespace Anthropocene.Simulation
             }
 
             // 2. Process Slice B raid outcomes (BackedRaids, Patron defense success/failure, Overlord defeat)
+            bool govEnabled = GovernanceEconomy.Enabled(w);
             var defeatedCamps = new HashSet<int>();
             var raidedCamps = new HashSet<int>();
             var demandTargetCamps = new HashSet<int>();
             var failedPatronPacts = new HashSet<int>();
+            var failedPatronOverlords = govEnabled ? new HashSet<int>() : null;
             var defendedClientPacts = new HashSet<int>();
             var newlyCreatedInClose = new HashSet<int>();
 
@@ -2996,6 +3484,7 @@ namespace Anthropocene.Simulation
                     else if (oc.BreachIntensity > 0.15 && oc.PatronDefenseCommitted < 0.35 * oc.AttackerPower)
                     {
                         failedPatronPacts.Add(clientPact.Id);
+                        failedPatronOverlords?.Add(patron.Id);
                         PolityWarfareSeam.RecordPatronReliability(patron, -ch.PatronFailureCredibilityShock, dt);
                         AppendReport(record, new PolityReport
                         {
@@ -3012,19 +3501,68 @@ namespace Anthropocene.Simulation
             var graph = w.Polities;
             if (graph != null)
             {
+                // Slice D: Generational succession, legitimacy ODE, and shock fracture BEFORE VassalLoyalty relaxation (Contract D §5.1)
+                Dictionary<int, CapitalGovernanceMetrics> closeMetricsByOverlord = null;
+                if (govEnabled)
+                {
+                    if (graph.Pacts != null && graph.Pacts.Count > 0)
+                    {
+                        double preFoodPerYr = Math.Max(1.0, PhysicalDemography.FoodPerPersonYear(cfg));
+                        double preMinResYr = Math.Max(1.0, cfg.MinimumStorageYears);
+                        for (int i = 0; i < graph.Pacts.Count; i++)
+                        {
+                            var fp = graph.Pacts[i];
+                            if (fp == null || !fp.FamineReliefPromised || newlyCreatedInClose.Contains(fp.Id)) continue;
+                            if (!campsById.TryGetValue(fp.OverlordCamp, out var fOv) || fOv.Population <= 0) continue;
+                            if (!campsById.TryGetValue(fp.SubordinateCamp, out var fSub) || fSub.Population <= 0) continue;
+                            if (fSub.FoodNeedsMetRatio < 0.80 && (settlement == null || !settlement.FamineAidSentByPatron.Contains(fp.Id)))
+                            {
+                                double ovSpare = Math.Max(0, fOv.Food - fOv.Population * preFoodPerYr * (preMinResYr * 0.5));
+                                if (ovSpare > fSub.Population * cfg.Consumption * 0.25)
+                                    failedPatronOverlords.Add(fOv.Id);
+                            }
+                        }
+                    }
+
+                    GovernanceEconomy.AdvanceGenerationalCycling(w, record, dt, defeatedCamps, failedPatronOverlords);
+
+                    var confByCampClose = GovernanceEconomy.BuildConfederacyMap(graph);
+                    var subsByOverlordClose = GovernanceEconomy.BuildSubordinatesMap(graph, campsById);
+                    closeMetricsByOverlord = new Dictionary<int, CapitalGovernanceMetrics>(subsByOverlordClose.Count);
+                    foreach (var kv in subsByOverlordClose)
+                    {
+                        if (!campsById.TryGetValue(kv.Key, out var ovC) || ovC.Population <= 0) continue;
+                        confByCampClose.TryGetValue(kv.Key, out var ovLeague);
+                        closeMetricsByOverlord[kv.Key] = GovernanceEconomy.ComputeCapitalMetrics(w, ovC, campsById, ovLeague, kv.Value);
+                    }
+                }
+
                 // Precompute levy bonuses, truce map, and O(1) removal tracking once for Close
                 var levyBonusByOverlord = new Dictionary<int, double>();
                 for (int i = 0; i < graph.Pacts.Count; i++)
                 {
                     var p = graph.Pacts[i];
-                    if (p == null || !p.DefensiveLevyOwed || !(p.Loyalty > 0)) continue;
+                    if (p == null) continue;
+                    if (!govEnabled && (!p.DefensiveLevyOwed || !(p.Loyalty > 0))) continue;
                     if (!campsById.TryGetValue(p.OverlordCamp, out var ov) || ov.Population <= 0) continue;
                     if (!campsById.TryGetValue(p.SubordinateCamp, out var sb) || sb.Population <= 0) continue;
+                    double contrib;
+                    if (govEnabled)
+                    {
+                        double eta = closeMetricsByOverlord != null && closeMetricsByOverlord.TryGetValue(ov.Id, out var om)
+                            ? om.EnforcementEfficacy : 1.0;
+                        contrib = GovernanceEconomy.SubordinateLevyContribution(w, p, eta);
+                        if (!(contrib > Epsilon)) continue;
+                    }
+                    else
+                    {
+                        contrib = 0.15 * ClampFinite(p.Loyalty, 0, 1);
+                    }
                     CorridorFlags(w, ov, sb, out int hexDist, out bool sameRiver, out bool sameSea);
                     if (hexDist <= ConfederacyRange(cfg, sameRiver, sameSea))
                     {
                         levyBonusByOverlord.TryGetValue(ov.Id, out double cur);
-                        levyBonusByOverlord[ov.Id] = Math.Min(0.50, cur + 0.15 * ClampFinite(p.Loyalty, 0, 1));
+                        levyBonusByOverlord[ov.Id] = Math.Min(0.50, cur + contrib);
                     }
                 }
 
@@ -3169,19 +3707,31 @@ namespace Anthropocene.Simulation
                         continue;
                     }
 
-                    // Distance-parity equilibrium loyalty L_eq & dt-invariant exponential relaxation (Contract §4.4)
+                    // Distance-parity equilibrium loyalty L_eq & dt-invariant exponential relaxation (Contract C §4.4 & D §3.4/§4.2)
                     double pProj = ProjectOffenseWithLevy(w, overlord, sub, levyBonusByOverlord);
                     double dSub = PolityWarfareSeam.LocalDefense(w, sub);
                     double rhoDeter = pProj / (pProj + dSub + 1e-6);
                     double rExt = Numbers.Clamp((pact.AnnualBurdenShare - 0.08) / 0.22, 0.0, 1.0);
+                    double etaClose = 1.0;
+                    double omegaClose = 0.0;
+                    if (govEnabled && closeMetricsByOverlord != null && closeMetricsByOverlord.TryGetValue(overlord.Id, out var ovMetrics))
+                    {
+                        etaClose = ovMetrics.EnforcementEfficacy;
+                        omegaClose = ovMetrics.OverextensionRatio;
+                    }
+                    if (govEnabled)
+                        rExt *= GovernanceEconomy.ExtractionFrictionFactor(w, pact, etaClose);
                     double tauBilateral = BilateralTradeSignal(sub, overlord);
                     double kinAff = Kinship.Affinity(overlord.People, sub.People);
                     double bPat = 0.35 * pact.PatronCredibility * (pact.Kind != PactKind.CoercedVassal ? 1.0 : 0.0)
                         + (pact.WealthPatronageActive ? 0.25 : 0.0)
                         + 0.20 * tauBilateral
                         + 0.15 * kinAff;
-                    double overext = OverextensionPenalty(w, overlord, pact);
-                    double lEq = Numbers.Clamp(0.15 + 0.70 * rhoDeter + bPat - 0.55 * rExt - overext, 0.0, 1.0);
+                    double overext = govEnabled
+                        ? GovernanceEconomy.OverextensionPenalty(w, overlord, pact, omegaClose, campsById)
+                        : OverextensionPenalty(w, overlord, pact);
+                    double dirResent = govEnabled ? GovernanceEconomy.DirectiveResentment(w, pact) : 0.0;
+                    double lEq = Numbers.Clamp(0.15 + 0.70 * rhoDeter + bPat - 0.55 * rExt - overext - dirResent, 0.0, 1.0);
 
                     if (dt > 0)
                         pact.Loyalty = Numbers.Clamp(CivicGovernance.Relax(pact.Loyalty, lEq, ch.VassalLoyaltyRelaxRate, dt), 0.0, 1.0);
@@ -3427,6 +3977,8 @@ namespace Anthropocene.Simulation
                                     FamineReliefPromised = true,
                                     WealthPatronageActive = hegCopper
                                 };
+                                if (govEnabled)
+                                    np.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, heg, peer, np);
                                 graph.Pacts.Add(np);
                                 activeSubs.Add(peerId);
                                 if (hegList == null) subListsByOverlord[hStar] = hegList = new List<TributePact>(4);
@@ -3463,6 +4015,8 @@ namespace Anthropocene.Simulation
 
                 // 5. Single-tier hierarchy cleanup, expiry pruning & canonical sorting
                 EnforceSingleTierAndCleanup(w, graph, campsById);
+                if (govEnabled)
+                    GovernanceEconomy.UpdateCapitalStates(w);
             }
 
             // 6. Clear transient per-turn Camp polity fields (keep EmergencyExitFission for Close-phase Fission.Resolve)
@@ -3546,36 +4100,92 @@ namespace Anthropocene.Simulation
             cEnd = Numbers.Clamp(cInf + (c0 - cInf) * expC + beta * deltaT * coupling, 0.0, 1.0);
         }
 
-        // ---- Zero-Refactor Forward Seam Hooks for Slice D (Contract C §8.2 & Contract D §3 / #25) ----
+        // ---- Slice D Governance Seam Hooks (Contract C §8.2 & Contract D §3–§4) ----
         internal static double OverextensionPenalty(WorldState w, Camp overlord)
-            => 0.0;
+            => GovernanceEconomy.Enabled(w) ? GovernanceEconomy.OverextensionPenalty(w, overlord) : 0.0;
 
         // Distance-aware edge overload called in PolityEconomy.Close (Slice D #25 seam).
         internal static double OverextensionPenalty(WorldState w, Camp overlord, TributePact pact)
-            => OverextensionPenalty(w, overlord);
+            => GovernanceEconomy.Enabled(w) ? GovernanceEconomy.OverextensionPenalty(w, overlord, pact) : 0.0;
 
         internal static bool CanAcceptAdditionalSubordinate(WorldState w, Camp overlord, PactKind kind,
             int currentSubordinateCount = -1, bool knownIndependent = false)
         {
             if (!Enabled(w) || overlord == null || overlord.Population <= 0) return false;
             if (!knownIndependent && OverlordOf(w, overlord.Id) >= 0) return false;
+            var ch = w.Config.Chalcolithic;
             int count = currentSubordinateCount >= 0 ? currentSubordinateCount : SubordinateCount(w, overlord.Id);
-            return count < w.Config.Chalcolithic.MaxTributariesPerOverlord;
+            if (count >= ch.MaxTributariesPerOverlord) return false;
+            if (kind == PactKind.DirectAnnexed)
+            {
+                if (!GovernanceEconomy.Enabled(w)) return false;
+                if (!GovernanceEconomy.CanDirectAnnexCivicGate(w, overlord, out _)) return false;
+                double bCap = GovernanceEconomy.BandwidthCapacity(w, overlord);
+                if (ch.BandwidthCostDirectAnnexed / Math.Max(0.25, bCap) > ch.AnnexMaxProjectedOverextension + 1e-9)
+                    return false;
+            }
+            return true;
         }
 
-        // Source-compatible Slice C §8.2 seam hook (Slice D routes directives through PolityTurnObligation inside DemandControl).
+        // Source-compatible Slice C §8.2 seam hook (Slice D routes directives through PolityTurnObligation inside DemandControl;
+        // never mutates an already-compiled Allocation post-hoc so Survival meals and Protected clothing remain inviolate).
         internal static void ApplySubordinateDirectives(WorldState w, Camp sub, TributePact pact, DemandController.Allocation alloc)
         {
             if (pact == null || pact.DirectiveKind == 0) return;
         }
 
-        // Slice D dispatches HarshSubjugation / ForcedNucleation / DirectAnnexation from this single entry point.
+        // O(1) canonical Slice D directive lookup called inside DemandController.Plan during request construction.
+        internal static GovernanceDirectiveSpec ActiveDirectiveFor(WorldState w, Camp sub)
+        {
+            if (!GovernanceEconomy.Enabled(w) || sub?.PolityObligation == null)
+                return GovernanceDirectiveSpec.None;
+            var obl = sub.PolityObligation;
+            if (obl.DirectiveSpec.IsActive)
+                return obl.DirectiveSpec;
+            if (obl.ActiveDirectiveKind != 0)
+            {
+                var synthetic = new TributePact
+                {
+                    Kind = obl.DirectlyIntegrated ? PactKind.DirectAnnexed : obl.PactKind,
+                    DirectlyIntegrated = obl.DirectlyIntegrated,
+                    DirectiveKind = obl.ActiveDirectiveKind
+                };
+                return GovernanceEconomy.DirectiveSpecFor(w, synthetic, obl.EnforcementEfficacy);
+            }
+            return GovernanceDirectiveSpec.None;
+        }
+
+        // Slice D dispatches DirectAnnexation / ForcedNucleation / HarshSubjugation from this single entry point.
         internal static TributePact OnDecisiveCoerciveVictory(WorldState w, Camp attacker, Camp target, PolityRaidOutcome raid, TurnRecord record)
         {
             if (!Enabled(w) || attacker == null || target == null || attacker.Population <= 0 || target.Population <= 0 || attacker.Id == target.Id)
                 return null;
             var cfg = w.Config;
             var ch = cfg.Chalcolithic;
+            bool govEnabled = GovernanceEconomy.Enabled(w);
+            int conquestMode = govEnabled && raid != null ? raid.ConquestMode : 0;
+
+            if (govEnabled && conquestMode == (int)ConquestMode.ConquerAnnex)
+            {
+                if (GovernanceEconomy.CanDirectAnnex(w, attacker, target, peaceful: false, out _))
+                {
+                    TributeForm annexForm = (AllowedTributeFormMask(w, attacker, target) & (1 << (int)raid.DemandedForm)) != 0
+                        ? raid.DemandedForm : BestDefaultForm(w, attacker, target);
+                    return GovernanceEconomy.ApplyDirectAnnexation(w, attacker, target, peaceful: false, annexForm, record);
+                }
+            }
+
+            bool harshSubjugation = govEnabled && conquestMode == (int)ConquestMode.ConquerHarshSubjugate;
+            if (govEnabled && conquestMode == (int)ConquestMode.ConquerNucleate)
+            {
+                if (GovernanceEconomy.CanForcedNucleate(w, attacker, target, raid.BreachIntensity, out _)
+                    && GovernanceEconomy.ExecuteForcedNucleation(w, attacker, target, raid, record))
+                    return null;
+                // Contract D §4.1.2: when breach lies in [VassalSubjugationBreachThreshold, ForcedNucleationBreachThreshold)
+                // or nucleation preconditions fail, fall back cleanly to HarshSubjugation.
+                harshSubjugation = true;
+            }
+
             var graph = EnsureGraph(w);
 
             DetachFromConfederacy(graph, target.Id);
@@ -3584,15 +4194,95 @@ namespace Anthropocene.Simulation
 
             double truceEnd = w.Days + ch.TributeTruceYears * cfg.DaysPerYear;
             var existing = graph.Pacts.FirstOrDefault(p => p.SubordinateCamp == target.Id && p.OverlordCamp == attacker.Id);
+            TributeForm resolvedForm = raid != null && (!govEnabled || (AllowedTributeFormMask(w, attacker, target) & (1 << (int)raid.DemandedForm)) != 0)
+                ? raid.DemandedForm : BestDefaultForm(w, attacker, target);
+
+            if (harshSubjugation)
+            {
+                if (existing != null)
+                {
+                    existing.Kind = PactKind.CoercedVassal;
+                    existing.DirectlyIntegrated = false;
+                    existing.DirectiveKind = (int)SubordinateDirective.None;
+                    existing.Form = resolvedForm;
+                    existing.AnnualBurdenShare = Numbers.Clamp(ch.TributeTierHeavy, 0.02, 0.45);
+                    existing.Loyalty = ClampFinite(ch.HarshSubjugationInitialLoyalty, 0.0, 1.0);
+                    existing.PatronCredibility = 0.25;
+                    existing.DefensiveLevyOwed = false;
+                    existing.FamineReliefPromised = false;
+                    existing.WealthPatronageActive = false;
+                    existing.ConsecutiveDefaults = 0;
+                    existing.LastUpdatedDays = w.Days;
+                    existing.NonAggressionUntilDays = truceEnd;
+                    existing.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, existing);
+                    UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
+                    AppendReport(record, new PolityReport
+                    {
+                        Turn = w.Turn,
+                        Kind = "HarshSubjugation",
+                        ActorCamp = attacker.Id,
+                        TargetCamp = target.Id,
+                        PolityId = existing.Id,
+                        PactKind = PactKind.CoercedVassal,
+                        TributeForm = existing.Form,
+                        Quantity = existing.AnnualBurdenShare,
+                        Detail = "HarshSubjugation"
+                    });
+                    return existing;
+                }
+
+                if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
+                    return null;
+
+                var harshPact = new TributePact
+                {
+                    Id = graph.NextPolityId++,
+                    OverlordCamp = attacker.Id,
+                    SubordinateCamp = target.Id,
+                    Kind = PactKind.CoercedVassal,
+                    Form = resolvedForm,
+                    AnnualBurdenShare = Numbers.Clamp(ch.TributeTierHeavy, 0.02, 0.45),
+                    Loyalty = ClampFinite(ch.HarshSubjugationInitialLoyalty, 0.0, 1.0),
+                    PatronCredibility = 0.25,
+                    FoundedDays = w.Days,
+                    LastUpdatedDays = w.Days,
+                    NonAggressionUntilDays = truceEnd,
+                    DefensiveLevyOwed = false,
+                    FamineReliefPromised = false,
+                    WealthPatronageActive = false,
+                    DirectiveKind = (int)SubordinateDirective.None,
+                    DirectlyIntegrated = false
+                };
+                harshPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, harshPact);
+                graph.Pacts.Add(harshPact);
+                UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
+                AppendReport(record, new PolityReport
+                {
+                    Turn = w.Turn,
+                    Kind = "HarshSubjugation",
+                    ActorCamp = attacker.Id,
+                    TargetCamp = target.Id,
+                    PolityId = harshPact.Id,
+                    PactKind = PactKind.CoercedVassal,
+                    TributeForm = harshPact.Form,
+                    Quantity = harshPact.AnnualBurdenShare,
+                    Detail = "HarshSubjugation"
+                });
+                return harshPact;
+            }
+
             if (existing != null)
             {
                 existing.Kind = PactKind.CoercedVassal;
-                existing.Form = raid.DemandedForm;
-                existing.AnnualBurdenShare = Numbers.Clamp(raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
+                existing.DirectlyIntegrated = false;
+                existing.Form = resolvedForm;
+                existing.AnnualBurdenShare = Numbers.Clamp(raid != null && raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
                 existing.Loyalty = Numbers.Clamp(0.50 - 0.40 * existing.AnnualBurdenShare, 0.30, 0.55);
                 existing.ConsecutiveDefaults = 0;
                 existing.LastUpdatedDays = w.Days;
                 existing.NonAggressionUntilDays = truceEnd;
+                if (govEnabled)
+                    existing.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, existing);
                 UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
                 AppendReport(record, new PolityReport
                 {
@@ -3611,14 +4301,14 @@ namespace Anthropocene.Simulation
             if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
                 return null;
 
-            double share = Numbers.Clamp(raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
+            double share = Numbers.Clamp(raid != null && raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
             var pact = new TributePact
             {
                 Id = graph.NextPolityId++,
                 OverlordCamp = attacker.Id,
                 SubordinateCamp = target.Id,
                 Kind = PactKind.CoercedVassal,
-                Form = raid.DemandedForm,
+                Form = resolvedForm,
                 AnnualBurdenShare = share,
                 Loyalty = Numbers.Clamp(0.50 - 0.40 * share, 0.30, 0.55),
                 PatronCredibility = 0.30,
@@ -3629,6 +4319,8 @@ namespace Anthropocene.Simulation
                 FamineReliefPromised = false,
                 WealthPatronageActive = false
             };
+            if (govEnabled)
+                pact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, pact);
             graph.Pacts.Add(pact);
             UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
             AppendReport(record, new PolityReport
@@ -3932,7 +4624,8 @@ namespace Anthropocene.Simulation
         private static double ComputeAlliedDefense(WorldState w, Camp defender, Camp aggressor,
             Dictionary<int, Confederacy> campLeague, Dictionary<int, TributePact> subPact,
             HashSet<int> underAttack, Dictionary<int, Camp> campsById,
-            out int patronCamp, out double patronDef)
+            out int patronCamp, out double patronDef,
+            Dictionary<int, double> etaByOverlord = null)
         {
             patronCamp = -1;
             patronDef = 0.0;
@@ -3964,9 +4657,9 @@ namespace Anthropocene.Simulation
                     total += Math.Min(sumContrib, sumBaseProj * ch.ConfederacyMaxDefenseMultiplier);
             }
 
-            // 2. Third-party Patron defense reinforcement (Contract §4.3.1)
+            // 2. Third-party Patron / Integrated Capital defense reinforcement (Contract C §4.3.1 & D §4.2.2)
             if (subPact.TryGetValue(defender.Id, out var pact) && pact.OverlordCamp != aggressor.Id
-                && (pact.Kind == PactKind.PatronClient || pact.Kind == PactKind.HegemonicClient || pact.DirectlyIntegrated)
+                && (pact.Kind == PactKind.PatronClient || pact.Kind == PactKind.HegemonicClient || pact.DirectlyIntegrated || pact.Kind == PactKind.DirectAnnexed)
                 && campsById.TryGetValue(pact.OverlordCamp, out var patron) && patron.Population > 0)
             {
                 patronCamp = patron.Id;
@@ -3978,7 +4671,16 @@ namespace Anthropocene.Simulation
                         double proj = PolityWarfareSeam.ProjectDefense(w, patron, defender);
                         if (proj > Epsilon)
                         {
-                            patronDef = ch.PatronDefenseShare * ClampFinite(pact.PatronCredibility, 0, 1) * proj;
+                            if (GovernanceEconomy.Enabled(w) && (pact.DirectlyIntegrated || pact.Kind == PactKind.DirectAnnexed))
+                            {
+                                double eta = etaByOverlord != null && etaByOverlord.TryGetValue(patron.Id, out double e)
+                                    ? e : GovernanceEconomy.EnforcementEfficacy(w, patron);
+                                patronDef = GovernanceEconomy.IntegratedDefenseShareFor(w, eta) * proj;
+                            }
+                            else
+                            {
+                                patronDef = ch.PatronDefenseShare * ClampFinite(pact.PatronCredibility, 0, 1) * proj;
+                            }
                             total += patronDef;
                         }
                     }
@@ -4589,6 +5291,25 @@ namespace Anthropocene.Simulation
                     Mix((ulong)(uint)obl.ActiveDirectiveKind);
                     MixDouble(obl.EnforcementEfficacy);
                     Mix((ulong)(uint)obl.DesiredPoliticalStewards);
+                    Mix(obl.DirectlyIntegrated ? 1UL : 0UL);
+                    MixDouble(obl.OverextensionRatio);
+                    Mix((ulong)(uint)obl.ShockPostureApplied);
+                    if (obl.DirectiveSpec.IsActive)
+                    {
+                        Mix((ulong)(uint)obl.DirectiveSpec.Directive);
+                        MixDouble(obl.DirectiveSpec.EnforcementEfficacy);
+                        MixDouble(obl.DirectiveSpec.FortifyPriorityMultiplier);
+                        MixDouble(obl.DirectiveSpec.FortifyContinuityGapShare);
+                        MixDouble(obl.DirectiveSpec.ExportPriorityMultiplier);
+                        MixDouble(obl.DirectiveSpec.LevyRetinueTargetFraction);
+                        MixDouble(obl.DirectiveSpec.DevelopmentThrottleFactor);
+                    }
+                }
+                if (plan.SubordinateDirectives.TryGetValue(campId, out var subDir) && subDir.IsActive)
+                {
+                    Mix(0xD1ECUL);
+                    Mix((ulong)(uint)subDir.Directive);
+                    MixDouble(subDir.EnforcementEfficacy);
                 }
                 if (plan.TributeExports.TryGetValue(campId, out var exp) && exp != null)
                     for (int i = 0; i < exp.Length; i++) if (exp[i] > 0) { Mix((ulong)i); MixDouble(exp[i]); }

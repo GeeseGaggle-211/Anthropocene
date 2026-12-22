@@ -245,7 +245,8 @@ namespace Anthropocene.Simulation
 
         internal static bool IsDiplomaticOrder(OrderKind kind)
             => kind == OrderKind.ProposeConfederacy || kind == OrderKind.ProposePatronage
-               || kind == OrderKind.DemandTribute || kind == OrderKind.RenegotiateOrSecede;
+               || kind == OrderKind.DemandTribute || kind == OrderKind.RenegotiateOrSecede
+               || kind == OrderKind.IssueDirective || kind == OrderKind.AnnexOrSubjugate;
 
         private static Dictionary<int, CampPolicies> EffectivePolicies(WorldState world, IEnumerable<Order> orders)
         {
@@ -349,7 +350,8 @@ namespace Anthropocene.Simulation
             bool useDraft = draft != null && draft.Matches(world);
             bool reuseDraftTrade = useDraft
                 && PolityPlan.TradeModifiersEqual(draft.Polities, prepared.Polities)
-                && PolityPlan.TributeExportsEqual(draft.Polities, prepared.Polities);
+                && PolityPlan.TributeExportsEqual(draft.Polities, prepared.Polities)
+                && GovernanceTradeInputsEqual(draft.Polities, prepared.Polities);
             var diagnostics = TurnDiagnostics.For(world);
             // The handshake reads the committed world plus bilateral polity modifiers/tribute reserves,
             // so a matching draft's trade plan is reused iff modifiers and tribute exports match exactly.
@@ -817,6 +819,46 @@ namespace Anthropocene.Simulation
             if (tile != camp.Tile && camp.IsVillage) copy.IsVillage = false;
             CivicGovernance.ReleaseAbandoned(copy);
             return copy;
+        }
+
+        private static bool GovernanceTradeInputsEqual(PolityPlan a, PolityPlan b)
+        {
+            var pa = a?.CapitalShockPosture;
+            var pb = b?.CapitalShockPosture;
+            int pca = pa?.Count ?? 0;
+            int pcb = pb?.Count ?? 0;
+            if (pca != pcb) return false;
+            if (pca > 0)
+            {
+                foreach (var pair in pa)
+                    if (!pb.TryGetValue(pair.Key, out int other) || other != pair.Value)
+                        return false;
+            }
+
+            var sa = a?.CapitalRecentShockSeverity;
+            var sb = b?.CapitalRecentShockSeverity;
+            int sca = sa?.Count ?? 0;
+            int scb = sb?.Count ?? 0;
+            if (sca != scb) return false;
+            if (sca > 0)
+            {
+                foreach (var pair in sa)
+                    if (!sb.TryGetValue(pair.Key, out double other) || Math.Abs(other - pair.Value) > 1e-12)
+                        return false;
+            }
+
+            var da = a?.SubordinateDirectives;
+            var db = b?.SubordinateDirectives;
+            int dca = da?.Count ?? 0;
+            int dcb = db?.Count ?? 0;
+            if (dca != dcb) return false;
+            if (dca > 0)
+            {
+                foreach (var pair in da)
+                    if (!db.TryGetValue(pair.Key, out var other) || !pair.Value.Equals(other))
+                        return false;
+            }
+            return true;
         }
     }
 }
