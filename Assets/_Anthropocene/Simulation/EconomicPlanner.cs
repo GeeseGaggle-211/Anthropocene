@@ -796,7 +796,8 @@ namespace Anthropocene.Simulation
         internal static Camp Preview(Camp c, EconomicIntent intent, double population)
         {
             var result = new Camp { Id = c.Id, Tile = c.Tile, Population = (int)Math.Ceiling(population), PlantFood = c.PlantFood, AnimalFood = c.AnimalFood, AquaticFood = c.AquaticFood,
-                Inventory = new CampInventory { HandTools = c.Inventory.HandTools, Tools = c.Inventory.Tools, CopperTools = c.Inventory.CopperTools, Cloth = c.Inventory.Cloth, AnimalFabric = c.Inventory.AnimalFabric, LightHousingUnits = c.Inventory.LightHousingUnits, HousingMaterial = c.Inventory.HousingMaterial, HerdingTools = c.Inventory.HerdingTools, FishingTools = c.Inventory.FishingTools, HousingUnits = c.Inventory.HousingUnits, Pots = c.Inventory.Pots, FarmTools = c.Inventory.FarmTools, Stone = c.Inventory.Stone, Clay = c.Inventory.Clay, Wood = c.Inventory.Wood } };
+                Inventory = c.Inventory != null ? c.Inventory.Copy() : new CampInventory() };
+            result.SmelterServiceUsed = 0;
             result.QoL = c.QoL;result.PastureRuntime=c.PastureRuntime;result.DraftRuntime=c.DraftRuntime;result.LivestockSavingsTarget=c.LivestockSavingsTarget;result.ExpeditionPolicy=c.ExpeditionPolicy?.Copy();result.ExpeditionRuntime=c.ExpeditionRuntime;
             result.FoodNeedsMetRatio = c.FoodNeedsMetRatio;
             result.FissionPolicy = c.FissionPolicy;

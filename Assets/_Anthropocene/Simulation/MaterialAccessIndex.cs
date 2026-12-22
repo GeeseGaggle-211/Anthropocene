@@ -41,11 +41,18 @@ namespace Anthropocene.Simulation
                     Interlocked.Increment(ref TurnDiagnostics.For(world).BodyScans);
                     foreach (var material in MaterialEconomy.Materials)
                         totals[(body.Id, material)] = body.Sites.Sum(site => resources.AccessibleAt(body, site, material));
+                    if (body.Components != null)
+                        for (int ci = 0; ci < body.Components.Length; ci++)
+                        {
+                            var compMat = body.Components[ci].Material;
+                            if (!totals.ContainsKey((body.Id, compMat)))
+                                totals[(body.Id, compMat)] = body.Sites.Sum(site => resources.AccessibleAt(body, site, compMat));
+                        }
                     foreach (var tileGroup in body.Sites.GroupBy(site => site.Tile))
                     {
                         if (!tileGroup.Any(site => site.Exposure > 0 && site.Burial != BurialDepth.Deep)) continue;
                         if (!sites.TryGetValue(tileGroup.Key, out var list)) sites[tileGroup.Key] = list = new List<SiteRef>();
-                        list.Add(new SiteRef(body, tileGroup.First()));
+                        list.Add(new SiteRef(body, tileGroup.First(site => site.Exposure > 0 && site.Burial != BurialDepth.Deep)));
                     }
                     foreach (var site in body.Sites)
                     {

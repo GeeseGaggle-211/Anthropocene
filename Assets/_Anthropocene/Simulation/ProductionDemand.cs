@@ -1007,8 +1007,10 @@ namespace Anthropocene.Simulation
         internal CivicOrder Sanitation;
         internal double KilnConstruction;
         internal double WeirConstruction;
+        internal double SmelterConstruction;
+        internal double ExportCopperOreTarget;
         internal int WeirTile = -1;
-        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0;
+        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0 || SmelterConstruction > 0;
         internal ProductionOrder CopyForPreparation()
         {
             var copy = ceilings == null
@@ -1017,6 +1019,8 @@ namespace Anthropocene.Simulation
             copy.ProtectedClothingUnits = ProtectedClothingUnits;
             copy.KilnConstruction = KilnConstruction;
             copy.WeirConstruction = WeirConstruction; copy.WeirTile = WeirTile;
+            copy.SmelterConstruction = SmelterConstruction;
+            copy.ExportCopperOreTarget = ExportCopperOreTarget;
             if (Irrigation != null) copy.Irrigation = new IrrigationOrder {
                 Project = Irrigation.Project, Construction = Irrigation.Construction, Upkeep = Irrigation.Upkeep };
             if (Civic != null) copy.Civic = new CivicOrder {

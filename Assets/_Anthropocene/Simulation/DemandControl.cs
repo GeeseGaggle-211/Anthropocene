@@ -146,7 +146,7 @@ namespace Anthropocene.Simulation
             public readonly Dictionary<string, double> RoleYears = new Dictionary<string, double>();   // craft worker-years per unit, by role
             public readonly Dictionary<CraftGood, double> Outputs = new Dictionary<CraftGood, double>(); // goods made per unit, intermediates included
             public double ToolOutputs, Stone, Clay, Wood, Construction, Plant,
-                Animal, Fabric, Material, FoodService;
+                Animal, Fabric, Material, FoodService, CopperOre, CopperIngots;
             public void Add(Bundle b, double scale)
             {
                 foreach (var p in b.RoleYears) RoleYears[p.Key] = (RoleYears.TryGetValue(p.Key, out double v) ? v : 0) + p.Value * scale;
@@ -155,6 +155,7 @@ namespace Anthropocene.Simulation
                 Plant += b.Plant * scale; Animal += b.Animal * scale;
                 Fabric += b.Fabric * scale; Material += b.Material * scale;
                 FoodService += b.FoodService * scale;
+                CopperOre += b.CopperOre * scale; CopperIngots += b.CopperIngots * scale;
             }
         }
         // One service request and what the Elder granted (transient diagnostics, never saved).
@@ -217,8 +218,8 @@ namespace Anthropocene.Simulation
             public bool HusbandryEnabled;
             public double PlantEnvelope, AnimalEnvelope, FoodRoomEnvelope;
             public double PlantEnvelopeClothing, AnimalEnvelopeClothing, FoodRoomEnvelopeClothing;
-            public double AccessibleStone, AccessibleClay, AccessibleWood;
-            public double PlannedStoneExtraction, PlannedClayExtraction, PlannedWoodExtraction;
+            public double AccessibleStone, AccessibleClay, AccessibleWood, AccessibleCopper;
+            public double PlannedStoneExtraction, PlannedClayExtraction, PlannedWoodExtraction, PlannedCopperExtraction;
             // The committed Elder split and (CaptureDemandAllocations) every scored split.
             public ElderAction ElderAction;
             public List<ElderAction> KernelCandidates;
@@ -232,7 +233,8 @@ namespace Anthropocene.Simulation
             public double HerdTarget;
             public List<Request> HerdDevelopment;
             public List<Request> ReserveFoodRequests;
-            public Request KilnBuild, WeirBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep;
+            public Request KilnBuild, WeirBuild, SmelterBuild, CanalBuild, CanalUpkeep, CivicBuild, CivicUpkeep, SanitBuild, SanitUpkeep;
+            public double ExportCopperOreTarget;
             public WeirInvestment WeirInvestment;
             public IrrigationProject IrrigationProject;
             public bool ProtectedSplit;
@@ -286,7 +288,8 @@ namespace Anthropocene.Simulation
                 FoodRoomEnvelopeClothing = src.FoodRoomEnvelopeClothing,
                 AccessibleStone = src.AccessibleStone,
                 AccessibleClay = src.AccessibleClay,
-                AccessibleWood = src.AccessibleWood
+                AccessibleWood = src.AccessibleWood,
+                AccessibleCopper = src.AccessibleCopper
             };
         }
 
@@ -494,6 +497,16 @@ namespace Anthropocene.Simulation
             alloc.AccessibleStone = d.Accessible.TryGetValue(MaterialId.Stone, out double accessibleStone) ? accessibleStone : 0;
             alloc.AccessibleClay = d.Accessible.TryGetValue(MaterialId.Clay, out double accessibleClay) ? accessibleClay : 0;
             alloc.AccessibleWood = d.Accessible.TryGetValue(MaterialId.Wood, out double accessibleWood) ? accessibleWood : 0;
+            bool chalcolithic = CopperEconomy.Enabled(cfg);
+            bool copperEnabled = CopperEconomy.Enabled(w, c);
+            double accessibleCopper = 0;
+            if (copperEnabled && n.SpecialistMaterialExtractionRate > 0 && d.Sources != null)
+            {
+                for (int si = 0; si < d.Sources.Length; si++)
+                    if (d.Sources[si].Material == MaterialId.Copper && d.Sources[si].Available > 0)
+                        accessibleCopper += d.Sources[si].Available;
+            }
+            alloc.AccessibleCopper = accessibleCopper;
 
             // The resolver-shaped candidate the tool demands read (herders and farmers staffed).
             var staffed = e.Copy();
@@ -515,13 +528,16 @@ namespace Anthropocene.Simulation
             {
                 var r = byGood[good]; var b = new Bundle();
                 double rate = SpecialistProductivity.CraftRate(w, c, r, Role(r));
-                double m = ToolCoverageBudget.IsHousingWork(good) ? craftMultiplier : 1;
+                double m = ToolCoverageBudget.IsHousingWork(good)
+                    ? craftMultiplier
+                    : (chalcolithic ? CopperEconomy.ToolSpeedMultiplier(w, c, good) : 1);
                 if (!(rate > 0) || !(m > 0)) return null;
                 b.RoleYears[Role(r)] = 1 / (rate * perYear * m);
                 b.Outputs[good] = 1;
                 if (r.Equipment) b.ToolOutputs = 1;
                 b.Stone = r.Stone; b.Clay = r.Clay; b.Wood = r.Wood; b.Construction = r.ConstructionMaterial;
                 b.Plant = r.PlantFood; b.Animal = r.AnimalFood;
+                b.CopperOre = r.CopperOre; b.CopperIngots = r.CopperIngots;
                 return b;
             }
             // Stock of made intermediates credited once, before any is made.
@@ -692,7 +708,11 @@ namespace Anthropocene.Simulation
                 if (toolmaking == null || years1 < toolmaking.RoleYears.Values.Sum() / outputsPerTool) { toolmaking = b; toolGood = good; outputsPerTool = outputs; }
             }
             double coverage = Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool;
-            double Accessible(MaterialId m) => d.Accessible.TryGetValue(m, out double a) ? Math.Max(0, a) : 0;
+            if (chalcolithic)
+                coverage += Math.Max(0, c.Inventory.CopperTools) * CopperEconomy.OutputsPerCopperTool(w, c);
+            double Accessible(MaterialId m)
+                => m == MaterialId.Copper ? accessibleCopper
+                : (d.Accessible.TryGetValue(m, out double a) ? Math.Max(0, a) : 0);
             string ExtractionRole(MaterialId m)
             {
                 string role = MaterialEconomy.Specialist(m);
@@ -703,6 +723,42 @@ namespace Anthropocene.Simulation
                 if (!(amount > Epsilon)) return 0;
                 double rate = n.SpecialistMaterialExtractionRate > 0 ? SpecialistProductivity.ExtractionRate(w, c, m, ExtractionRole(m)) * perYear : 0;
                 return rate > 0 ? amount / rate : double.PositiveInfinity;
+            }
+            void CopperToolEconomics(out double grossToolSaveYears, out double costPerIngot, out double netSavedPerIngot, out double woodAndCraftPerTool)
+            {
+                grossToolSaveYears = 0; costPerIngot = double.PositiveInfinity; netSavedPerIngot = 0; woodAndCraftPerTool = double.PositiveInfinity;
+                if (!chalcolithic) return;
+                var chCfg = cfg.Chalcolithic;
+                double outputsPerCopper = CopperEconomy.OutputsPerCopperTool(w, c);
+                if (!(outputsPerCopper > Epsilon)) return;
+                double stonePerOut = 0.35;
+                if (toolmaking != null)
+                {
+                    double sY = ExtractionYears(MaterialId.Stone, toolmaking.Stone);
+                    double wY = ExtractionYears(MaterialId.Wood, toolmaking.Wood);
+                    double sCost = double.IsInfinity(sY) ? 0.5 * toolmaking.Stone : sY;
+                    double wCost = double.IsInfinity(wY) ? 0.5 * toolmaking.Wood : wY;
+                    stonePerOut = Math.Min(1.0, (toolmaking.RoleYears.Values.Sum() + sCost + wCost) / outputsPerTool);
+                }
+                double builderSaveFrac = 1.0 - 1.0 / Math.Max(1.0, chCfg.CopperBuilderMultiplier);
+                double craftSaveFrac = 1.0 - 1.0 / Math.Max(1.0, chCfg.CopperCraftMultiplier);
+                double speedSavePerOut = 0.25 * (builderSaveFrac + craftSaveFrac);
+                double recastCycles = 1.0 / Math.Max(0.25, 1.0 - 0.5 * chCfg.RecastRecoveryFraction);
+                grossToolSaveYears = outputsPerCopper * (stonePerOut + speedSavePerOut) * recastCycles;
+
+                double fallbackExtRate = Math.Max(Epsilon, n.SpecialistMaterialExtractionRate * n.GeneralistTaskEfficiency * perYear);
+                double oreYears = ExtractionYears(MaterialId.Copper, chCfg.OrePerIngot);
+                if (double.IsInfinity(oreYears)) oreYears = chCfg.OrePerIngot / fallbackExtRate;
+                double woodYears = ExtractionYears(MaterialId.Wood, chCfg.WoodFuelPerIngot);
+                if (double.IsInfinity(woodYears)) woodYears = chCfg.WoodFuelPerIngot / fallbackExtRate;
+                var smeltB = byGood.TryGetValue(CraftGood.CopperSmelting, out var sr) && Usable(sr) ? Craft(CraftGood.CopperSmelting) : null;
+                var castB = byGood.TryGetValue(CraftGood.CopperTools, out var tr) && Usable(tr) ? Craft(CraftGood.CopperTools) : null;
+                double smeltCraftYears = smeltB != null ? smeltB.RoleYears.Values.Sum() : double.PositiveInfinity;
+                double castCraftYears = castB != null ? castB.RoleYears.Values.Sum() : double.PositiveInfinity;
+                double toolsPerIngot = 1.0 / Math.Max(Epsilon, chCfg.IngotsPerCopperTool);
+                costPerIngot = oreYears + woodYears + smeltCraftYears + toolsPerIngot * castCraftYears;
+                netSavedPerIngot = double.IsInfinity(costPerIngot) ? 0 : toolsPerIngot * grossToolSaveYears - costPerIngot;
+                woodAndCraftPerTool = (woodYears + smeltCraftYears) * chCfg.IngotsPerCopperTool + castCraftYears;
             }
 
             // Snapshot Phase-1 invariants so ExecutePhase can run once (disabled/Off/Target) or at most twice (Automatic).
@@ -748,7 +804,7 @@ namespace Anthropocene.Simulation
                 double phaseFreeMaterial = baseFreeMaterial;
                 double phaseRemainingTerrestrial = baseRemainingTerrestrial;
                 double phaseGapPeople = baseGapPeople;
-                double expStone = 0, expClay = 0, expWood = 0, expProvisionFood = 0;
+                double expStone = 0, expClay = 0, expWood = 0, expCopper = 0, expProvisionFood = 0;
                 int expCrew = 0;
                 bool protectedSplit = false, kernelEnacted = false;
                 double kernelBudgetBase = 0, kernelCommittedPersons = 0; int kernelWorkers = 0;
@@ -756,6 +812,11 @@ namespace Anthropocene.Simulation
                 bool pKernelRan = false, pKernelMixed = false, pKernelOtherClothing = false, pKernelOtherShelter = false;
                 int pKernelCalls = 0, pKernelBestCi = 0, pKernelBestHi = 0;
                 long pKernelTicks = 0, pKernelServiceIters = 0;
+                var ch = copperEnabled ? cfg.Chalcolithic : null;
+                double openingFreeIngots = copperEnabled ? Math.Max(0, c.Inventory.CopperIngots - c.TradeExport(CraftGood.CopperSmelting)) : 0;
+                double phaseFreeIngots = openingFreeIngots;
+                double smelterService = copperEnabled ? CopperEconomy.SmelterService(w, c, years) : 0;
+                Request smelterBuild = null, exportSmeltReq = null, exportOreReq = null;
 
                 passAlloc.ExpeditionPlan = passExp;
                 if (passExp != null && passExp.Crew > 0)
@@ -765,12 +826,13 @@ namespace Anthropocene.Simulation
                     if (passExp.Material == MaterialId.Stone) expStone = passExp.PlannedDelivered;
                     else if (passExp.Material == MaterialId.Clay) expClay = passExp.PlannedDelivered;
                     else if (passExp.Material == MaterialId.Wood) expWood = passExp.PlannedDelivered;
+                    else if (passExp.Material == MaterialId.Copper) expCopper = passExp.PlannedDelivered;
                     phaseBudget = Math.Max(0, phaseBudget - expCrew);
                     passAlloc.ResidentGoodsBudget = phaseBudget;
                 }
 
                 double Inventory(MaterialId m) => Math.Max(0, MaterialEconomy.Inventory(c, m))
-                    + (m == MaterialId.Stone ? expStone : m == MaterialId.Clay ? expClay : m == MaterialId.Wood ? expWood : 0);
+                    + (m == MaterialId.Stone ? expStone : m == MaterialId.Clay ? expClay : m == MaterialId.Wood ? expWood : m == MaterialId.Copper ? expCopper : 0);
 
                 // ---- Requests ----
                 Request Request(string service, ServiceClass cls, CraftGood good, double units)
@@ -870,6 +932,24 @@ namespace Anthropocene.Simulation
             // Fishing Tools continuity is sized only after the shared survival frontier fixes Fisher staffing.
             Request("fishing tools", ServiceClass.Continuity, CraftGood.FishingTools,
                 fishers > 0 ? Math.Max(0, NeolithicProduction.FishingToolDemand(w, candidate, years)) : 0);
+            // Copper tool recasting (Continuity): fast Toolmaker recasting of circulating scrap/stock ingots.
+            double targetCopperTools = 0, missingCopperTools = 0, fromStockIngots = 0;
+            if (copperEnabled && byGood.TryGetValue(CraftGood.CopperTools, out var copperToolsRec)
+                && Usable(copperToolsRec) && NeolithicProduction.Priority(candidate, CraftGood.CopperTools) > 0)
+            {
+                targetCopperTools = CopperEconomy.TargetCopperTools(w, c, years, residents);
+                double netCopperTools = Math.Max(0, c.Inventory.CopperTools) - c.TradeExport(CraftGood.CopperTools);
+                missingCopperTools = Math.Max(0, targetCopperTools - netCopperTools);
+                fromStockIngots = ch.IngotsPerCopperTool > Epsilon
+                    ? Math.Min(missingCopperTools, phaseFreeIngots / ch.IngotsPerCopperTool)
+                    : 0;
+                if (fromStockIngots > Epsilon)
+                {
+                    var recastReq = Request("copper tool recasting", ServiceClass.Continuity, CraftGood.CopperTools, fromStockIngots);
+                    if (recastReq != null && recastReq.Bundle != null)
+                        phaseFreeIngots = Math.Max(0, phaseFreeIngots - fromStockIngots * ch.IngotsPerCopperTool);
+                }
+            }
             // Storage: the Pots the food reserve needs beyond natural storage.
             double potNeed = Math.Max(0, NeolithicProduction.PotDemand(w, c, years, residents));
             double kilnPots = KilnEconomy.FiringDemand(w, c, years, potNeed, d.Sources, planStaffing: true, extraWood: expWood);
@@ -1464,15 +1544,50 @@ namespace Anthropocene.Simulation
                 double woodRoom = Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood);
                 double constructionWood = Math.Min(total.Construction, Math.Max(0, woodRoom - wood));
                 wood += constructionWood; clay += total.Construction - constructionWood;
-                var raw = new Dictionary<MaterialId, double> { [MaterialId.Stone] = total.Stone, [MaterialId.Clay] = clay, [MaterialId.Wood] = wood };
-                double persons = 0, gathererYears = 0;
-                foreach (var m in MaterialEconomy.Materials)
+                if (chalcolithic)
                 {
-                    double extract = Math.Max(0, raw[m] - Inventory(m));
-                    if (extract > Accessible(m) + Epsilon) return "material " + m;
-                    double y = ExtractionYears(m, extract);
-                    if (double.IsInfinity(y)) return "material " + m;
-                    if (ExtractionRole(m) == WorkforceRoles.Gatherer) gathererYears += y; else persons += Math.Ceiling(y / years - Epsilon);
+                    double smeltOut = total.Outputs.TryGetValue(CraftGood.CopperSmelting, out double so) ? so : 0;
+                    if (smeltOut > smelterService + Epsilon) return "smelter capacity";
+                    if (total.CopperIngots > openingFreeIngots + smeltOut + Epsilon) return "copper ingots";
+                }
+                var raw = new Dictionary<MaterialId, double> { [MaterialId.Stone] = total.Stone, [MaterialId.Clay] = clay, [MaterialId.Wood] = wood };
+                if (chalcolithic) raw[MaterialId.Copper] = total.CopperOre;
+                double persons = 0, gathererYears = 0;
+                if (!chalcolithic)
+                {
+                    foreach (var m in MaterialEconomy.Materials)
+                    {
+                        double extract = Math.Max(0, raw[m] - Inventory(m));
+                        if (extract > Accessible(m) + Epsilon) return "material " + m;
+                        double y = ExtractionYears(m, extract);
+                        if (double.IsInfinity(y)) return "material " + m;
+                        if (ExtractionRole(m) == WorkforceRoles.Gatherer) gathererYears += y; else persons += Math.Ceiling(y / years - Epsilon);
+                    }
+                }
+                else
+                {
+                    double exportCopper = exportOreReq != null ? grant(exportOreReq) : 0;
+                    Dictionary<string, double> extractByRole = null;
+                    foreach (var m in MaterialEconomy.ActiveMaterials(cfg))
+                    {
+                        double extract = m == MaterialId.Copper
+                            ? Math.Max(0, Math.Max(0, raw[m] - exportCopper) - Inventory(m)) + exportCopper
+                            : Math.Max(0, raw[m] - Inventory(m));
+                        if (extract > Accessible(m) + Epsilon) return "material " + m;
+                        double y = ExtractionYears(m, extract);
+                        if (double.IsInfinity(y)) return "material " + m;
+                        if (!(y > 0)) continue;
+                        string exRole = ExtractionRole(m);
+                        if (exRole == WorkforceRoles.Gatherer) gathererYears += y;
+                        else
+                        {
+                            extractByRole ??= new Dictionary<string, double>(3);
+                            extractByRole[exRole] = (extractByRole.TryGetValue(exRole, out double prevY) ? prevY : 0) + y;
+                        }
+                    }
+                    if (extractByRole != null)
+                        foreach (var pair in extractByRole)
+                            persons += Math.Ceiling(pair.Value / years - Epsilon);
                 }
                 foreach (var role in total.RoleYears)
                     persons += Math.Ceiling(role.Value / years - Epsilon);
@@ -1848,6 +1963,129 @@ namespace Anthropocene.Simulation
                 // Civic Development claims stock HousingMaterial only after Protected, Continuity and Recovery.
                 AddCivicDevelopment();
             }
+            if (copperEnabled)
+            {
+                CopperToolEconomics(out double grossToolSaveYears, out double costPerIngot, out double netSavedPerIngot, out _);
+                double foodPerWorkerYear = cfg.GatherPerPerson * perYear;
+                double toolCostYears = costPerIngot * ch.IngotsPerCopperTool;
+                double castScore = toolCostYears > Epsilon && !double.IsInfinity(toolCostYears) && grossToolSaveYears > toolCostYears
+                    ? (grossToolSaveYears / toolCostYears) * foodPerWorkerYear
+                    : 0;
+
+                // Request 2 — Smelter Construction (Development, mirroring kilnBuild).
+                double smelterDemand = CopperEconomy.SmelterBuildDemand(w, c, years, d.Sources, expCopper, expWood);
+                if (smelterDemand > Epsilon
+                    && byGood.TryGetValue(CraftGood.SmelterConstruction, out var smRec) && Usable(smRec) && NeolithicProduction.Priority(candidate, CraftGood.SmelterConstruction) > 0
+                    && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRec2) && Usable(csRec2)
+                    && byGood.TryGetValue(CraftGood.CopperTools, out var ctRec2) && Usable(ctRec2))
+                {
+                    double woodRate = SpecialistProductivity.ExtractionRate(w, c, MaterialId.Wood, ExtractionRole(MaterialId.Wood)) * perYear;
+                    double clayRate = SpecialistProductivity.ExtractionRate(w, c, MaterialId.Clay, ExtractionRole(MaterialId.Clay)) * perYear;
+                    double constrRate = (Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood)) > Epsilon ? woodRate : clayRate;
+                    double buildCost = RecurringBundleRoleYears(CraftGood.SmelterConstruction)
+                        + (constrRate > Epsilon && byGood.TryGetValue(CraftGood.HousingMaterial, out var hmRec)
+                            ? ch.SmelterHousingMaterials * hmRec.ConstructionMaterial / constrRate
+                            : 0);
+                    double kSmelt = Math.Log(2) / ch.SmelterHalfLifeYears;
+                    double saving = netSavedPerIngot * (1.0 - Math.Exp(-kSmelt * ch.SmelterPaybackYears)) / kSmelt;
+                    if (saving > buildCost && (Inventory(MaterialId.Copper) + Accessible(MaterialId.Copper)) > Epsilon
+                        && (Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood)) > ch.WoodFuelPerIngot)
+                    {
+                        smelterBuild = Request("smelter capacity", ServiceClass.Development, CraftGood.SmelterConstruction, smelterDemand);
+                        if (smelterBuild != null && smelterBuild.Bundle != null)
+                            smelterBuild.PriorityScore = saving / Math.Max(Epsilon, buildCost);
+                    }
+                }
+
+                // Request 3 — Smelt-and-Cast New Copper Tools (Development, complete bundle).
+                double newToolsNeed = Math.Max(0, missingCopperTools - fromStockIngots);
+                if (newToolsNeed > Epsilon && smelterService > Epsilon && castScore > Epsilon
+                    && byGood.TryGetValue(CraftGood.CopperTools, out var ctRec3) && Usable(ctRec3) && NeolithicProduction.Priority(candidate, CraftGood.CopperTools) > 0
+                    && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRec3) && Usable(csRec3) && NeolithicProduction.Priority(candidate, CraftGood.CopperSmelting) > 0)
+                {
+                    double maxBySmelter = ch.IngotsPerCopperTool > Epsilon ? smelterService / ch.IngotsPerCopperTool : 0;
+                    double req3Units = Math.Min(newToolsNeed, maxBySmelter);
+                    if (req3Units > Epsilon)
+                    {
+                        var castB = Craft(CraftGood.CopperTools);
+                        var smeltB = Craft(CraftGood.CopperSmelting);
+                        if (castB != null && smeltB != null)
+                        {
+                            castB.Add(smeltB, ch.IngotsPerCopperTool);
+                            passAlloc.Requests.Add(new Request
+                            {
+                                Service = "copper tools",
+                                Class = ServiceClass.Development,
+                                Good = CraftGood.CopperTools,
+                                Units = req3Units,
+                                Bundle = castB,
+                                PriorityScore = castScore
+                            });
+                        }
+                    }
+                }
+
+                // Request 4 — Export Surplus Ingot Smelting (Development, strictly lower priority than Request 3).
+                double exportSmeltScore = castScore > Epsilon ? castScore * 0.55 : 0.5 * foodPerWorkerYear;
+                double netIngots = Math.Max(0, c.Inventory.CopperIngots) - c.TradeExport(CraftGood.CopperSmelting);
+                double ownIngotTarget = Math.Max(targetCopperTools, CopperEconomy.TargetCopperTools(w, c, years, residents));
+                double ownIngotNeed = Math.Max(missingCopperTools, ownIngotTarget) * ch.IngotsPerCopperTool * 1.5;
+                double exportIngotCeiling = ownIngotNeed + ch.MaxExportIngotStock;
+                if (smelterService > Epsilon && ch.ExportIngotCapPerTurn > Epsilon && CopperEconomy.HasActiveContact(c)
+                    && netIngots < exportIngotCeiling - Epsilon
+                    && (Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood)) > ch.WoodFuelPerIngot
+                    && (Inventory(MaterialId.Copper) + Accessible(MaterialId.Copper)) > Epsilon
+                    && byGood.TryGetValue(CraftGood.CopperSmelting, out var csRec4) && Usable(csRec4) && NeolithicProduction.Priority(candidate, CraftGood.CopperSmelting) > 0)
+                {
+                    double exportIngotUnits = Math.Min(ch.ExportIngotCapPerTurn, Math.Min(exportIngotCeiling - netIngots, smelterService));
+                    if (exportIngotUnits > Epsilon)
+                    {
+                        exportSmeltReq = Request("export copper ingots", ServiceClass.Development, CraftGood.CopperSmelting, exportIngotUnits);
+                        if (exportSmeltReq != null && exportSmeltReq.Bundle != null)
+                            exportSmeltReq.PriorityScore = exportSmeltScore;
+                    }
+                }
+
+                // Request 5 — Export Surplus Ore Mining (Development, for arid/smelter-less ore districts).
+                if (Accessible(MaterialId.Copper) > Epsilon && CopperEconomy.HasActiveContact(c)
+                    && c.Inventory.CopperOre < ch.MaxExportOreStock - Epsilon)
+                {
+                    double oreExtYears = ExtractionYears(MaterialId.Copper, 1.0);
+                    double exportOreUnits = Math.Min(ch.MaxExportOreStock - c.Inventory.CopperOre, Accessible(MaterialId.Copper) * 0.05);
+                    if (exportOreUnits > Epsilon && !double.IsInfinity(oreExtYears) && oreExtYears > 0)
+                    {
+                        exportOreReq = new Request
+                        {
+                            Service = "export copper ore",
+                            Class = ServiceClass.Development,
+                            Role = ExtractionRole(MaterialId.Copper),
+                            Units = exportOreUnits,
+                            Bundle = new Bundle { CopperOre = 1.0 },
+                            PriorityScore = exportSmeltScore * 0.72
+                        };
+                        passAlloc.Requests.Add(exportOreReq);
+                    }
+                }
+            }
+            double ExportSmeltWoodCap()
+            {
+                if (exportSmeltReq == null || !copperEnabled || !(ch.WoodFuelPerIngot > Epsilon)) return 0;
+                var dom = new Bundle();
+                foreach (var q in passAlloc.Requests)
+                    if (q != exportSmeltReq && q.Bundle != null && q.Granted > Epsilon)
+                        dom.Add(q.Bundle, q.Granted);
+                double domToolShort = Math.Max(0, dom.ToolOutputs - coverage);
+                if (domToolShort > Epsilon && toolmaking != null)
+                    dom.Add(toolmaking, domToolShort / outputsPerTool);
+                double woodRoom = Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood);
+                double constrWood = Math.Min(dom.Construction, Math.Max(0, woodRoom - dom.Wood));
+                double domWood = dom.Wood + constrWood;
+                double domWoodExtracted = Math.Max(0, domWood - Inventory(MaterialId.Wood));
+                double spareAccessibleWood = Math.Max(0, Accessible(MaterialId.Wood) - domWoodExtracted);
+                double spareInventoryWood = Math.Max(0, Inventory(MaterialId.Wood) - domWood);
+                double allowedWood = spareInventoryWood + spareAccessibleWood * ch.WoodFuelSafetyReserveFraction;
+                return Math.Min(exportSmeltReq.Units, Math.Max(0, allowedWood / ch.WoodFuelPerIngot));
+            }
 
             // ---- Elder arbitration ----
             // Protected (when a kernel split is committed), Continuity and Recovery
@@ -2013,6 +2251,8 @@ namespace Anthropocene.Simulation
                     request.PolicyDevelopmentUnits));
                 if (request == civicStewards)
                     wanted = ActiveCivicStewardDevelopmentTarget();
+                if (request == exportSmeltReq)
+                    wanted = ExportSmeltWoodCap();
                 request.Granted = MaximumDevelopmentGrant(request, wanted,
                     out string binding);
                 if (textileHerdFloor.TryGetValue(request, out double textileFloor) && request.Granted < textileFloor)
@@ -2055,7 +2295,7 @@ namespace Anthropocene.Simulation
                     remainingSubstitutionFood - substitution);
                 if (request.Granted < request.Units - Epsilon)
                     request.Unmet = binding == null
-                        ? (request == civicStewards ? "civic capital" : "service filled") : UnmetCause(binding);
+                        ? (request == civicStewards ? "civic capital" : request == exportSmeltReq ? "wood fuel safety reserve" : "service filled") : UnmetCause(binding);
             }
             passAlloc.DevelopmentFoodGap = remainingCurrentDevelopmentFood;
 
@@ -2131,18 +2371,50 @@ namespace Anthropocene.Simulation
                 double constructionWood = Math.Min(total.Construction, Math.Max(0, Inventory(MaterialId.Wood) + Accessible(MaterialId.Wood) - wood));
                 wood += constructionWood; clay += total.Construction - constructionWood;
                 var raw = new Dictionary<MaterialId, double> { [MaterialId.Stone] = total.Stone, [MaterialId.Clay] = clay, [MaterialId.Wood] = wood };
+                if (chalcolithic) raw[MaterialId.Copper] = total.CopperOre;
                 var staff = new Dictionary<string, int>(); double materialGatherers = 0;
                 foreach (var role in total.RoleYears.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
                     int people = (int)Math.Ceiling(role.Value / years - Epsilon);
                     if (people > 0) staff[role.Key] = (staff.TryGetValue(role.Key, out int s) ? s : 0) + people;
                 }
-                foreach (var m in MaterialEconomy.Materials)
+                double plannedCopperExtract = 0;
+                if (!chalcolithic)
                 {
-                    double y = ExtractionYears(m, Math.Max(0, raw[m] - Inventory(m)));
-                    if (!(y > 0) || double.IsInfinity(y)) continue;
-                    if (ExtractionRole(m) == WorkforceRoles.Gatherer) materialGatherers += y / years;
-                    else { int people = (int)Math.Ceiling(y / years - Epsilon); if (people > 0) staff[ExtractionRole(m)] = (staff.TryGetValue(ExtractionRole(m), out int s) ? s : 0) + people; }
+                    foreach (var m in MaterialEconomy.Materials)
+                    {
+                        double y = ExtractionYears(m, Math.Max(0, raw[m] - Inventory(m)));
+                        if (!(y > 0) || double.IsInfinity(y)) continue;
+                        if (ExtractionRole(m) == WorkforceRoles.Gatherer) materialGatherers += y / years;
+                        else { int people = (int)Math.Ceiling(y / years - Epsilon); if (people > 0) staff[ExtractionRole(m)] = (staff.TryGetValue(ExtractionRole(m), out int s) ? s : 0) + people; }
+                    }
+                }
+                else
+                {
+                    double exportCopper = exportOreReq != null ? exportOreReq.Granted : 0;
+                    Dictionary<string, double> extractByRole = null;
+                    foreach (var m in MaterialEconomy.ActiveMaterials(cfg))
+                    {
+                        double extract = m == MaterialId.Copper
+                            ? Math.Max(0, Math.Max(0, raw[m] - exportCopper) - Inventory(m)) + exportCopper
+                            : Math.Max(0, raw[m] - Inventory(m));
+                        if (m == MaterialId.Copper) plannedCopperExtract = extract;
+                        double y = ExtractionYears(m, extract);
+                        if (!(y > 0) || double.IsInfinity(y)) continue;
+                        string exRole = ExtractionRole(m);
+                        if (exRole == WorkforceRoles.Gatherer) materialGatherers += y / years;
+                        else
+                        {
+                            extractByRole ??= new Dictionary<string, double>(3);
+                            extractByRole[exRole] = (extractByRole.TryGetValue(exRole, out double prevY) ? prevY : 0) + y;
+                        }
+                    }
+                    if (extractByRole != null)
+                        foreach (var pair in extractByRole.OrderBy(p => p.Key, StringComparer.Ordinal))
+                        {
+                            int people = (int)Math.Ceiling(pair.Value / years - Epsilon);
+                            if (people > 0) staff[pair.Key] = (staff.TryGetValue(pair.Key, out int s) ? s : 0) + people;
+                        }
                 }
                 ProtectedFeedstock(q => q.Granted, out double protectedPlant, out _);
                 double plantFromLand = Math.Max(0, total.Plant - protectedPlant -
@@ -2157,6 +2429,7 @@ namespace Anthropocene.Simulation
                     passAlloc.PlannedStoneExtraction = Math.Max(0, raw[MaterialId.Stone] - Inventory(MaterialId.Stone));
                     passAlloc.PlannedClayExtraction = Math.Max(0, raw[MaterialId.Clay] - Inventory(MaterialId.Clay));
                     passAlloc.PlannedWoodExtraction = Math.Max(0, raw[MaterialId.Wood] - Inventory(MaterialId.Wood));
+                    passAlloc.PlannedCopperExtraction = plannedCopperExtract;
                     foreach (var p in staff) passAlloc.Staff[p.Key] = p.Value;
                     passAlloc.MaterialGatherers = materialGatherers; passAlloc.FeedstockGatherers = feedstockGatherers; passAlloc.ToolsMade = toolsMade;
                     foreach (var p in total.Outputs) passAlloc.Ceilings[p.Key] = p.Value;
@@ -2165,7 +2438,10 @@ namespace Anthropocene.Simulation
                     // A final over-budget (rounding after the repair) drops the lowest-class work in stable order.
                     if (repair == 1 && needed > phaseBudget + Epsilon)
                     {
-                        passAlloc.TrimPasses++; TrimToBudget(passAlloc, phaseBudget, needed, years);
+                        Func<Request, double> extraTrim = chalcolithic && exportOreReq != null
+                            ? (Func<Request, double>)(r => r == exportOreReq ? ExtractionYears(MaterialId.Copper, r.Granted) / years : 0)
+                            : null;
+                        passAlloc.TrimPasses++; TrimToBudget(passAlloc, phaseBudget, needed, years, extraTrim);
                         continue; // recompile from the trimmed grants so no trimmed request keeps idle staff
                     }
                     break;
@@ -2221,6 +2497,8 @@ namespace Anthropocene.Simulation
                         if (q.WholeUnits) continue;
                         double persons = q.Granted *
                             q.Bundle.RoleYears.Values.Sum() / years;
+                        if (chalcolithic && q == exportOreReq)
+                            persons += ExtractionYears(MaterialId.Copper, q.Granted) / years;
                         if (!(persons > Epsilon)) continue;
                         double remove = Math.Min(persons,
                             Math.Max(1, Math.Ceiling(excess - Epsilon)));
@@ -2241,6 +2519,8 @@ namespace Anthropocene.Simulation
                 ReserveFoodRequests = reserveFoodRequests,
                 KilnBuild = kilnBuild,
                 WeirBuild = weirBuild,
+                SmelterBuild = smelterBuild,
+                ExportCopperOreTarget = exportOreReq?.Granted ?? 0,
                 WeirInvestment = weirInvestment,
                 CanalBuild = canalBuild,
                 CanalUpkeep = canalUpkeep,
@@ -2331,7 +2611,55 @@ namespace Anthropocene.Simulation
                     }
                 }
 
-                if (hasPcrMaterialBlock && ExpeditionEconomy.HasKnownDistantMaterial(w, c))
+                bool hasCopperBlock = false;
+                double copperShortfallAuto = 0;
+                bool copperNeedsSmelterBootstrap = false;
+                if (copperEnabled && string.IsNullOrEmpty(res1.Alloc.FoodUnmet) && survivalFoodGap <= Epsilon && maxAutoCrew >= 1)
+                {
+                    var chAuto = cfg.Chalcolithic;
+                    double localCopper0 = Math.Max(0, MaterialEconomy.Inventory(c, MaterialId.Copper)) + Accessible(MaterialId.Copper);
+                    double localWood0 = Math.Max(0, MaterialEconomy.Inventory(c, MaterialId.Wood)) + Accessible(MaterialId.Wood);
+                    double openIngots0 = Math.Max(0, c.Inventory.CopperIngots - c.TradeExport(CraftGood.CopperSmelting));
+                    double targetCuTools0 = CopperEconomy.TargetCopperTools(w, c, years, residents);
+                    double netCuTools0 = Math.Max(0, c.Inventory.CopperTools) - c.TradeExport(CraftGood.CopperTools);
+                    double missingCuTools0 = Math.Max(0, targetCuTools0 - netCuTools0);
+                    double neededNewTools0 = Math.Max(0, missingCuTools0 - (chAuto.IngotsPerCopperTool > Epsilon ? openIngots0 / chAuto.IngotsPerCopperTool : 0));
+                    double smelterServ0 = CopperEconomy.SmelterService(w, c, years);
+
+                    double reqOreBlocked = 0, reqOreGranted = 0;
+                    foreach (var q in res1.Alloc.Requests)
+                    {
+                        if (q.Bundle == null || !(q.Bundle.CopperOre > Epsilon)) continue;
+                        if (q.Service == "export copper ore" || q.Service == "export copper ingots") continue;
+                        reqOreGranted += q.Granted * q.Bundle.CopperOre;
+                        if (q.Unmet == "material shortage" && q.Granted + Epsilon < q.Units)
+                            reqOreBlocked += Math.Max(0, q.Units - q.Granted) * q.Bundle.CopperOre;
+                    }
+                    if (reqOreBlocked > Epsilon && localWood0 > chAuto.WoodFuelPerIngot)
+                    {
+                        double freeLocalCopper0 = Math.Max(0, localCopper0 - reqOreGranted);
+                        copperShortfallAuto = Math.Max(0, reqOreBlocked - freeLocalCopper0);
+                    }
+                    else if (localCopper0 <= Epsilon && neededNewTools0 > Epsilon && localWood0 > chAuto.WoodFuelPerIngot)
+                    {
+                        if (smelterServ0 > Epsilon)
+                        {
+                            double smeltToolsCap = Math.Min(neededNewTools0, smelterServ0 / Math.Max(Epsilon, chAuto.IngotsPerCopperTool));
+                            copperShortfallAuto = smeltToolsCap * chAuto.IngotsPerCopperTool * chAuto.OrePerIngot;
+                        }
+                        else if (c.IsVillage && byGood.TryGetValue(CraftGood.SmelterConstruction, out var smRecAuto) && Usable(smRecAuto)
+                            && NeolithicProduction.Priority(candidate, CraftGood.SmelterConstruction) > 0)
+                        {
+                            double maxByWood = Math.Max(0, localWood0 - chAuto.WoodFuelPerIngot) / Math.Max(Epsilon, chAuto.WoodFuelPerIngot * chAuto.IngotsPerCopperTool);
+                            double toolsPlan = Math.Min(neededNewTools0, Math.Max(1.0, maxByWood));
+                            copperShortfallAuto = toolsPlan * chAuto.IngotsPerCopperTool * chAuto.OrePerIngot;
+                            copperNeedsSmelterBootstrap = true;
+                        }
+                    }
+                    hasCopperBlock = copperShortfallAuto > Epsilon;
+                }
+
+                if ((hasPcrMaterialBlock || hasCopperBlock) && ExpeditionEconomy.HasKnownDistantMaterial(w, c))
                 {
                     // Exact blocked-bundle usefulShortfall subtracting local Inventory + Accessible (zero double-counting, strict d <= 1 dominance).
                     var pcrNeed = new Bundle();
@@ -2381,13 +2709,24 @@ namespace Anthropocene.Simulation
                     double shortClay = directClay + constructionShortfall;
                     double shortWood = directWood + constructionShortfall;
                     if (shortWood > Epsilon) shortWood += IncrementalKilnWood(pass1KilnPots);
+                    double shortCopper = hasCopperBlock ? copperShortfallAuto : 0;
 
-                    var candidates = ExpeditionEconomy.ReachableAutomaticCandidates(w, c, shortStone, shortClay, shortWood, index);
+                    var candidates = ExpeditionEconomy.ReachableAutomaticCandidates(w, c, shortStone, shortClay, shortWood, index, shortCopper);
                     if (candidates.Count > 0)
                     {
                         // Grounded ClaimValuation + ExpansionValuation numeraire (person-QoL-years, dt-invariant).
                         double vFood = Math.Max(0.05 / Math.Max(1e-6, cfg.Consumption * perYear), ExpansionValuation.FoodValue(cfg, c));
                         double wFull = vFood * cfg.GatherPerPerson * perYear;
+                        double copperToolSavedValue = 0, copperValuePerOre = 0;
+                        if (hasCopperBlock)
+                        {
+                            var chAuto = cfg.Chalcolithic;
+                            CopperToolEconomics(out double grossCuSave, out _, out _, out double woodAndCraftPerTool);
+                            double netCuToolSavedYears = !double.IsInfinity(woodAndCraftPerTool) ? Math.Max(0, grossCuSave - woodAndCraftPerTool) : 0;
+                            double orePerTool = Math.Max(Epsilon, chAuto.OrePerIngot * chAuto.IngotsPerCopperTool);
+                            copperToolSavedValue = netCuToolSavedYears * 0.80 * wFull;
+                            copperValuePerOre = (netCuToolSavedYears * (copperNeedsSmelterBootstrap ? 0.50 : 0.80) * wFull) / orePerTool;
+                        }
                         double idleLaborRate = 0.02 * wFull;
                         double devLaborRate = 0.05 * wFull;
                         double busyLaborRate = 0.50 * wFull;
@@ -3161,13 +3500,68 @@ namespace Anthropocene.Simulation
                         {
                             var cand = candidates[ci];
                             var mat = cand.Site.Material;
-                            double shortfallForMat = mat == MaterialId.Stone ? shortStone : mat == MaterialId.Clay ? shortClay : shortWood;
+                            double shortfallForMat = mat == MaterialId.Stone ? shortStone : mat == MaterialId.Clay ? shortClay : mat == MaterialId.Wood ? shortWood : shortCopper;
                             if (!(shortfallForMat > Epsilon)) continue;
 
                             // Net-yield efficiency floor (uneconomic distance/ruggedness guard).
                             double localGatherRate = SpecialistProductivity.ExtractionRate(w, c, mat, WorkforceRoles.Gatherer) * perYear;
                             double routeYield = ExpeditionEconomy.FullCapacityYieldPerCrewYear(w, c, mat, cand.Route);
                             if (!(localGatherRate > Epsilon) || routeYield < 0.15 * localGatherRate) continue;
+
+                            if (mat == MaterialId.Copper)
+                            {
+                                if (!(copperValuePerOre > Epsilon)) continue;
+                                int cuCrewCap = Math.Min(maxAutoCrew, Math.Max(0, (int)Math.Floor(baseBudget + Epsilon) - 1));
+                                if (cuCrewCap <= 0) continue;
+                                var fullCuPlan = ExpeditionEconomy.PlanForCamp(w, c, cand.Site, cand.Route, cuCrewCap, shortCopper,
+                                    c.Food, expNonGathererFood, expAvailGatherable, expTotalGatherers, gatherRate,
+                                    d.Meals + estProtClothing, estProtPlant, estProtAnimal, years, out _);
+                                if (fullCuPlan == null || fullCuPlan.Crew <= 0 || !(fullCuPlan.PlannedDelivered > Epsilon)) continue;
+
+                                ExpeditionPlan bestCuPlan = null;
+                                double bestCuBenefit = 0, bestCuNet = double.NegativeInfinity;
+                                void ConsiderCuCrew(int k)
+                                {
+                                    if (k < 1 || k > fullCuPlan.Crew) return;
+                                    var p = k == fullCuPlan.Crew
+                                        ? fullCuPlan
+                                        : ExpeditionEconomy.PlanForCamp(w, c, cand.Site, cand.Route, k, shortCopper,
+                                            c.Food, expNonGathererFood, expAvailGatherable, expTotalGatherers, gatherRate,
+                                            d.Meals + estProtClothing, estProtPlant, estProtAnimal, years, out _);
+                                    if (p == null || p.Crew <= 0 || !(p.PlannedDelivered > Epsilon)) return;
+                                    double bVal = Math.Min(p.PlannedDelivered, shortCopper) * copperValuePerOre;
+                                    double net = EvaluatePlanNetBenefit(p, bVal, out _, out _, out _, out _);
+                                    if (bestCuPlan == null || net > bestCuNet + 1e-9 || (Math.Abs(net - bestCuNet) <= 1e-9 && p.Crew < bestCuPlan.Crew))
+                                    {
+                                        bestCuPlan = p;
+                                        bestCuBenefit = bVal;
+                                        bestCuNet = net;
+                                    }
+                                }
+                                if (fullCuPlan.Crew <= 32)
+                                {
+                                    for (int ck = 1; ck <= fullCuPlan.Crew; ck++) ConsiderCuCrew(ck);
+                                }
+                                else
+                                {
+                                    var cuKinks = new SortedSet<int> { 1, fullCuPlan.Crew };
+                                    void AddCuKink(int ck) { if (ck >= 1 && ck <= fullCuPlan.Crew) cuKinks.Add(ck); }
+                                    AddCuKink((int)Math.Floor(idleWorkers1));
+                                    AddCuKink((int)Math.Ceiling(idleWorkers1));
+                                    AddCuKink((int)Math.Floor(idleWorkers1 + devWorkers1));
+                                    AddCuKink((int)Math.Ceiling(idleWorkers1 + devWorkers1));
+                                    double provPerCrewCu = fullCuPlan.ProvisionFood / Math.Max(1, fullCuPlan.Crew);
+                                    if (provPerCrewCu > Epsilon)
+                                    {
+                                        int rk = (int)Math.Floor(Math.Max(0, postMealFreeFood - d.OperatingReserve) / provPerCrewCu);
+                                        AddCuKink(rk); AddCuKink(rk + 1);
+                                    }
+                                    foreach (int ck in cuKinks) ConsiderCuCrew(ck);
+                                }
+                                if (bestCuPlan != null)
+                                    TryConsiderCandidate(cand, bestCuPlan, bestCuBenefit, isBootstrap: copperNeedsSmelterBootstrap);
+                                continue;
+                            }
 
                             // Multi-material hard-block check (including Wood-consuming PCR requests unlocked via Clay-for-Wood Construction displacement).
                             var unblockable = new List<Request>();
@@ -3236,6 +3630,7 @@ namespace Anthropocene.Simulation
                             {
                                 var cand = candidates[ci];
                                 var cm = cand.Site.Material;
+                                if (cm == MaterialId.Copper) continue;
                                 double lRate = cm == MaterialId.Stone ? localStoneRate : cm == MaterialId.Clay ? localClayRate : localWoodRate;
                                 if (!(lRate > Epsilon)) continue;
                                 if (ExpeditionEconomy.FullCapacityYieldPerCrewYear(w, c, cm, cand.Route) < 0.15 * lRate) continue;
@@ -3423,6 +3818,42 @@ namespace Anthropocene.Simulation
                             realizedVal += (pcrMaint2 - pcrMaint1) * 1.5 * wFull;
                             realizedVal += (reserveFood2 - reserveFood1) * n.FoodRiskWeight * vFood;
 
+                            bool noPcrDegradation = (pcrCloth2 + 1e-6 >= pcrCloth1)
+                                && (pcrShelter2 + 1e-6 >= pcrShelter1)
+                                && (pcrPots2 + 1e-6 >= pcrPots1)
+                                && (pcrFarm2 + 1e-6 >= pcrFarm1)
+                                && (pcrHerd2 + 1e-6 >= pcrHerd1)
+                                && (pcrFish2 + 1e-6 >= pcrFish1)
+                                && (pcrMaint2 + 1e-6 >= pcrMaint1);
+
+                            if (plan.Material == MaterialId.Copper)
+                            {
+                                double cuTools1 = res1.Alloc.Requests.Where(q => q.Good == CraftGood.CopperTools).Sum(q => q.Granted);
+                                double cuTools2 = res2.Alloc.Requests.Where(q => q.Good == CraftGood.CopperTools).Sum(q => q.Granted);
+                                double deltaCuTools = Math.Max(0, cuTools2 - cuTools1);
+                                double cuSmelt1 = res1.Alloc.Ceilings.TryGetValue(CraftGood.CopperSmelting, out double cs1) ? cs1 : 0;
+                                double cuSmelt2 = res2.Alloc.Ceilings.TryGetValue(CraftGood.CopperSmelting, out double cs2) ? cs2 : 0;
+                                double deltaSmelt = Math.Max(0, cuSmelt2 - cuSmelt1);
+                                double deltaSmelterBuild = Math.Max(0, (res2.SmelterBuild?.Granted ?? 0) - (res1.SmelterBuild?.Granted ?? 0));
+                                realizedVal += deltaCuTools * copperToolSavedValue;
+                                if (!planIsBootstrap)
+                                {
+                                    if (noPcrDegradation && (deltaCuTools > 1e-6 || deltaSmelt > 1e-6) && realizedVal > pass2Cost + Epsilon)
+                                    {
+                                        verifiedPhase = res2;
+                                        return true;
+                                    }
+                                    return false;
+                                }
+                                if (noPcrDegradation && (deltaSmelterBuild > 1e-6 || deltaCuTools > 1e-6 || plan.PlannedDelivered > 1e-6)
+                                    && (planBootstrapDiscountedVal + realizedVal) > pass2Cost + Epsilon)
+                                {
+                                    verifiedPhase = res2;
+                                    return true;
+                                }
+                                return false;
+                            }
+
                             if (!planIsBootstrap)
                             {
                                 bool anyCraftUnlock = (pcrCloth2 - pcrCloth1 > 1e-6)
@@ -3440,13 +3871,6 @@ namespace Anthropocene.Simulation
                                 return false;
                             }
 
-                            bool noPcrDegradation = (pcrCloth2 + 1e-6 >= pcrCloth1)
-                                && (pcrShelter2 + 1e-6 >= pcrShelter1)
-                                && (pcrPots2 + 1e-6 >= pcrPots1)
-                                && (pcrFarm2 + 1e-6 >= pcrFarm1)
-                                && (pcrHerd2 + 1e-6 >= pcrHerd1)
-                                && (pcrFish2 + 1e-6 >= pcrFish1)
-                                && (pcrMaint2 + 1e-6 >= pcrMaint1);
                             if (noPcrDegradation && (planBootstrapDiscountedVal + realizedVal) > pass2Cost + Epsilon)
                             {
                                 verifiedPhase = res2;
@@ -3480,6 +3904,8 @@ namespace Anthropocene.Simulation
             var herdDevelopment = chosenPhase.HerdDevelopment;
             var kilnBuild = chosenPhase.KilnBuild;
             var weirBuild = chosenPhase.WeirBuild;
+            var smelterBuild = chosenPhase.SmelterBuild;
+            double exportCopperOreTarget = chosenPhase.ExportCopperOreTarget;
             var weirInvestment = chosenPhase.WeirInvestment;
             var canalBuild = chosenPhase.CanalBuild;
             var canalUpkeep = chosenPhase.CanalUpkeep;
@@ -3542,7 +3968,9 @@ namespace Anthropocene.Simulation
                 if (w0 > 0 && !double.IsInfinity(w0)) { intent.Labor.LabourPriceSet = true; intent.Labor.LabourPrice = w0; }
             }
             // Production order: toolmaking, then continuity and recovery goods with intermediates before their consumers.
-            var order = new List<CraftGood> { CraftGood.Tools, CraftGood.HandTools };
+            var order = chalcolithic
+                ? new List<CraftGood> { CraftGood.CopperSmelting, CraftGood.CopperTools, CraftGood.Tools, CraftGood.HandTools }
+                : new List<CraftGood> { CraftGood.Tools, CraftGood.HandTools };
             foreach (var q in alloc.Requests.OrderBy(q => q.Class))
             {
                 if (q.Bundle == null) continue;
@@ -3555,6 +3983,11 @@ namespace Anthropocene.Simulation
             production = new ProductionOrder(order.ToArray(), alloc.Ceilings);
             production.KilnConstruction = kilnBuild?.Granted ?? 0;
             production.WeirConstruction = weirBuild?.Granted ?? 0; production.WeirTile = weirInvestment.Tile;
+            if (chalcolithic)
+            {
+                production.SmelterConstruction = smelterBuild?.Granted ?? 0;
+                production.ExportCopperOreTarget = exportCopperOreTarget;
+            }
             if ((canalBuild?.Granted ?? 0) > Epsilon || (canalUpkeep?.Granted ?? 0) > Epsilon)
                 production.Irrigation = new IrrigationOrder { Project = irrigationProject,
                     Construction = canalBuild?.Granted ?? 0, Upkeep = canalUpkeep?.Granted ?? 0 };
@@ -3586,12 +4019,15 @@ namespace Anthropocene.Simulation
                 case "material Stone": return b.Stone > 0;
                 case "material Clay": return b.Clay > 0 || b.Construction > 0;
                 case "material Wood": return b.Wood > 0 || b.Construction > 0;
+                case "material Copper": return b.CopperOre > 0;
+                case "smelter capacity": return b.Outputs.TryGetValue(CraftGood.CopperSmelting, out double s) && s > 0;
+                case "copper ingots": return b.CopperIngots > 0;
                 default: return true;
             }
         }
 
         // Removes the lowest-class granted work, last request first, until the compiled staffing fits.
-        private static void TrimToBudget(Allocation a, double budget, double needed, double years)
+        private static void TrimToBudget(Allocation a, double budget, double needed, double years, Func<Request, double> extraExtractionPersons = null)
         {
             foreach (var q in a.Requests.Where(q => !q.Frozen && q.Bundle != null &&
                 q.Granted > Epsilon).OrderByDescending(q => q.Class)
@@ -3600,9 +4036,11 @@ namespace Anthropocene.Simulation
                 .ThenByDescending(q => a.Requests.IndexOf(q)))
             {
                 if (needed <= budget + Epsilon) break;
+                double extra = extraExtractionPersons != null ? extraExtractionPersons(q) : 0;
                 double priorGranted = q.Granted;
                 foreach (var g in q.Bundle.Outputs) if (a.Ceilings.ContainsKey(g.Key)) a.Ceilings[g.Key] = Math.Max(0, a.Ceilings[g.Key] - g.Value * priorGranted);
                 q.Granted = 0; q.Unmet = "integer staffing";
+                if (extra > Epsilon) needed = Math.Max(0, needed - extra);
                 // Release only the integer workers genuinely freed after accounting for other
                 // remaining requests sharing the same role (e.g., Farmer harvest + expansion).
                 foreach (var role in q.Bundle.RoleYears)

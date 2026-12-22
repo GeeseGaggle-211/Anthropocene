@@ -1264,6 +1264,13 @@ namespace Anthropocene.Simulation
                         if (k.River) score += 0.3;
                         if (k.Environment == EnvironmentKind.Ice || k.Environment == EnvironmentKind.Desert) score -= 0.6;
                     }
+                    else if (targetMaterial == MaterialId.Copper)
+                    {
+                        if (k.Relief == Relief.Highland || k.Relief == Relief.Mountain) score += 1.5;
+                        else if (k.Relief == Relief.Hills) score += 1.1;
+                        if (k.RidgeMask > 0) score += 0.7;
+                        if (k.ElevationLevel >= 5 && k.ElevationLevel < 10) score += 0.4;
+                    }
                     break;
                 case ScoutObjective.PastureSearch:
                     if (k.Environment == EnvironmentKind.Grassland) score += 1.4;
@@ -1290,6 +1297,64 @@ namespace Anthropocene.Simulation
                     if (k.River || HasAdjacentKnownFreshwaterOrRiver()) score += 1.2;
                     if (k.Environment == EnvironmentKind.Ice || k.Environment == EnvironmentKind.Desert) score -= 1.0;
                     if (k.Visible != null) score += 0.25 * k.Visible.Food + 0.25 * k.Visible.Freshwater;
+                    if (o.Settlements != null && o.DiscoveredDistantSources != null && o.DiscoveredDistantSources.Length > 0)
+                    {
+                        bool hasCopperWorking = false;
+                        bool hasLocalCopper = false;
+                        bool matchedHome = false;
+                        for (int si = 0; si < o.Settlements.Count; si++)
+                        {
+                            var st = o.Settlements[si];
+                            if (st == null) continue;
+                            if (!hasCopperWorking && st.Technologies != null && Array.IndexOf(st.Technologies, NeolithicTech.CopperWorking) >= 0)
+                                hasCopperWorking = true;
+                            if (st.Tile == homeTile)
+                            {
+                                matchedHome = true;
+                                if (st.MaterialSources != null)
+                                {
+                                    for (int mi = 0; mi < st.MaterialSources.Length; mi++)
+                                    {
+                                        var ms = st.MaterialSources[mi];
+                                        if (ms != null && ms.Material == MaterialId.Copper && ms.Available > 1e-9)
+                                        {
+                                            hasLocalCopper = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!matchedHome)
+                        {
+                            for (int si = 0; si < o.Settlements.Count && !hasLocalCopper; si++)
+                            {
+                                var st = o.Settlements[si];
+                                if (st?.MaterialSources == null) continue;
+                                for (int mi = 0; mi < st.MaterialSources.Length; mi++)
+                                {
+                                    var ms = st.MaterialSources[mi];
+                                    if (ms != null && ms.Material == MaterialId.Copper && ms.Available > 1e-9)
+                                    {
+                                        hasLocalCopper = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (hasCopperWorking && !hasLocalCopper)
+                        {
+                            for (int di = 0; di < o.DiscoveredDistantSources.Length; di++)
+                            {
+                                var ds = o.DiscoveredDistantSources[di];
+                                if (ds != null && ds.Material == MaterialId.Copper && ds.ObservedBand > 0 && o.Map.Distance(k.Id, ds.Tile) <= 1)
+                                {
+                                    score += 0.6;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     break;
             }
             return score;

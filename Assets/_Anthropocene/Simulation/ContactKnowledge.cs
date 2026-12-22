@@ -215,6 +215,25 @@ namespace Anthropocene.Simulation
             foreach (var h in w.Hunters) if (h.Population > 0) AddSource(h.SocietyId, h.Tile, radius);
             var campsByTile = new Dictionary<int, List<Camp>>();
             foreach (var c in w.Camps) { if (!campsByTile.TryGetValue(c.Tile, out var list)) campsByTile[c.Tile] = list = new List<Camp>(); list.Add(c); }
+            bool chalcolithic = CopperEconomy.Enabled(w);
+            TradeCorridorIndex corridors = null;
+            Dictionary<int, List<Camp>> activeCampsBySociety = null;
+            int riverContactRange = 0, sailingContactRange = 0;
+            if (chalcolithic)
+            {
+                corridors = TradeCorridorIndex.For(w);
+                riverContactRange = w.Config.Chalcolithic.RiverContactRange;
+                sailingContactRange = w.Config.Chalcolithic.SailingContactRange;
+                activeCampsBySociety = new Dictionary<int, List<Camp>>();
+                foreach (var c in w.Camps)
+                {
+                    hunterPeople.TryGetValue(c.Id, out int n);
+                    if (c.Population + n <= 0) continue;
+                    if (!activeCampsBySociety.TryGetValue(c.SocietyId, out var list))
+                        activeCampsBySociety[c.SocietyId] = list = new List<Camp>(2);
+                    list.Add(c);
+                }
+            }
             var updates = execution.Map(societies, s =>
             {
                 var vision = new HashSet<int>();
@@ -230,6 +249,33 @@ namespace Anthropocene.Simulation
                 foreach (int tile in vision)
                     if (campsByTile.TryGetValue(tile, out var here))
                         foreach (var c in here) if (c.SocietyId != s.Id) seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile });
+                if (chalcolithic && activeCampsBySociety.TryGetValue(s.Id, out var myCamps))
+                {
+                    HashSet<int> corridorTiles = null;
+                    for (int i = 0; i < myCamps.Count; i++)
+                    {
+                        var c = myCamps[i];
+                        if (riverContactRange > 0 && corridors.HasRiver(c.Tile))
+                        {
+                            if (corridorTiles == null) corridorTiles = new HashSet<int>();
+                            corridors.CollectRiverCorridorTiles(w, c.Tile, riverContactRange, CopperEconomy.MaxRiverEdgesVisited, corridorTiles);
+                        }
+                        if (sailingContactRange > 0 && FishingEconomy.SailingEnabled(w, c) && corridors.IsCoastalShallows(c.Tile))
+                        {
+                            if (corridorTiles == null) corridorTiles = new HashSet<int>();
+                            corridors.CollectSailingCorridorTiles(w, c.Tile, sailingContactRange, CopperEconomy.MaxCoastalVisit, corridorTiles);
+                        }
+                    }
+                    if (corridorTiles != null)
+                        foreach (int tile in corridorTiles)
+                        {
+                            if (vision.Contains(tile)) continue;
+                            if (campsByTile.TryGetValue(tile, out var here))
+                                foreach (var c in here)
+                                    if (c.SocietyId != s.Id)
+                                        seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile });
+                        }
+                }
                 seen.Sort((a, b) => a.Camp.CompareTo(b.Camp));
                 return new Update { Society = s, Tiles = explore.ToArray(), Vision = vision, Seen = seen.ToArray() };
             });

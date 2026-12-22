@@ -36,6 +36,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public ExpeditionSettings Expeditions;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
         [System.Runtime.Serialization.OptionalField] public FoodPreservationSettings Preservation;
+        [System.Runtime.Serialization.OptionalField] public ChalcolithicSettings Chalcolithic;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -52,6 +53,7 @@ namespace Anthropocene.Simulation
             SmoothCalendar = null;
             Civic = null;
             Expeditions = null;
+            Chalcolithic = null;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -328,6 +330,7 @@ namespace Anthropocene.Simulation
             Subsistence?.Validate(); Pastures?.Validate(); Livestock?.Validate(); Expeditions?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
             Preservation?.Validate();
+            Chalcolithic?.Validate(this);
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
             if (double.IsNaN(LandFoodRegeneration) || double.IsInfinity(LandFoodRegeneration)
@@ -456,6 +459,8 @@ namespace Anthropocene.Simulation
         public double HandTools;
         public double Tools;
         [System.Runtime.Serialization.OptionalField] public double CopperTools;
+        [System.Runtime.Serialization.OptionalField] public double CopperOre;
+        [System.Runtime.Serialization.OptionalField] public double CopperIngots;
         public double Pots;
         public double Cloth;
         public double FarmTools;
@@ -554,6 +559,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public CampInventory Inventory = new CampInventory();
         [System.Runtime.Serialization.OptionalField] public CraftingPriorities CraftingPriorities = new CraftingPriorities();
         [NonSerialized] internal double KilnServiceUsed;
+        [NonSerialized] internal double SmelterServiceUsed;
         [System.Runtime.Serialization.OptionalField] public int CultivationFocusTile = -1;
         [System.Runtime.Serialization.OptionalField] public double QoL = 1.0, FoodNeedsMetRatio = 1.0, ClothPerCapita = 1.0, HousingPerCapita = 1.0;
         [System.Runtime.Serialization.OptionalField] public double StationaryYears, RudimentaryExpectation, WaterNeedsMetRatio = 1;
@@ -627,6 +633,7 @@ namespace Anthropocene.Simulation
             view.TradeImports = (double[])TradeImports?.Clone();
             view.TradeOwed = null;
             view.GoodsStorage = null;
+            view.SmelterServiceUsed = 0;
             view.SanitationWaterDelivered = 0;
             view.ActiveSanitationCapital = 0;
             view.UseActiveSanitationCapital = false;
@@ -926,6 +933,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<MaterialSourceState> MaterialSources = new List<MaterialSourceState>();
         [NonSerialized] internal MaterialAccessIndex MaterialIndex;
         [NonSerialized] internal FixedHousingIndex HousingIndex;
+        [NonSerialized] internal TradeCorridorIndex TradeCorridors;
         [NonSerialized] internal TurnDiagnostics Diagnostics;
         // Immutable derived geography. It is rebuilt from saved Tile.Elevation and never
         // participates in authoritative state, turn resolution or fingerprints.
@@ -953,6 +961,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public int NextPastureAgreement;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, KilnSite> Kilns;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, SmelterSite> Smelters;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.

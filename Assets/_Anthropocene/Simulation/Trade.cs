@@ -17,7 +17,7 @@ namespace Anthropocene.Simulation
     // list: adding a good is one descriptor and, if it needs a new one, one value-curve builder. Member
     // names match the CraftGood names used by earlier records.
     // Append only: saved records store the numeric value.
-    public enum TradeGood { Cloth, AnimalFabric, HousingMaterial, Food, LightHousing, Pots, HandTools, FarmTools, Stone, Clay, Wood }
+    public enum TradeGood { Cloth, AnimalFabric, HousingMaterial, Food, LightHousing, Pots, HandTools, FarmTools, Stone, Clay, Wood, CopperOre, CopperIngots, CopperTools }
 
     // One confirmed and settled exchange, recorded canonically (agreement order).
     [Serializable]
@@ -410,6 +410,12 @@ namespace Anthropocene.Simulation
             new GoodDescriptor { Id = TradeGood.Stone, Curve = "Stone", Active = _ => true, Parts = new[] { Field("Stone", i => i.Stone, (i, v) => i.Stone = v) } },
             new GoodDescriptor { Id = TradeGood.Clay, Curve = "Clay", Active = _ => true, Parts = new[] { Field("Clay", i => i.Clay, (i, v) => i.Clay = v) } },
             new GoodDescriptor { Id = TradeGood.Wood, Curve = "Wood", Active = _ => true, Parts = new[] { Field("Wood", i => i.Wood, (i, v) => i.Wood = v) } },
+            new GoodDescriptor { Id = TradeGood.CopperOre, Curve = "CopperOre", Active = cfg => CopperEconomy.Enabled(cfg),
+                Parts = new[] { Field("CopperOre", i => i.CopperOre, (i, v) => i.CopperOre = v) } },
+            new GoodDescriptor { Id = TradeGood.CopperIngots, Curve = "CopperIngots", Active = cfg => CopperEconomy.Enabled(cfg), Recipe = CraftGood.CopperSmelting,
+                Parts = new[] { Field("CopperIngots", i => i.CopperIngots, (i, v) => i.CopperIngots = v) } },
+            new GoodDescriptor { Id = TradeGood.CopperTools, Curve = "CopperTools", Active = cfg => CopperEconomy.Enabled(cfg), Recipe = CraftGood.CopperTools,
+                Parts = new[] { Field("CopperTools", i => i.CopperTools, (i, v) => i.CopperTools = v) } },
         };
         private static readonly int[] partOffsets = Offsets();
         private static int[] Offsets()
@@ -433,10 +439,13 @@ namespace Anthropocene.Simulation
         internal sealed class CampContext
         {
             public double LastProduction; public CraftRecipe[] Recipes;
-            // Last turn's committed Stone, Clay and Wood use and Hand Tools consumed (production receipts): the lagged need for
-            // raw materials and Hand Tools.
-            public double[] MaterialUse = new double[4];
+            // Last turn's committed Stone, Clay and Wood use, Hand Tools consumed, and Copper Ore / Ingots consumed
+            // (production receipts): the lagged need for raw materials, Hand Tools and copper metallurgy.
+            public double[] MaterialUse = new double[6];
             private bool needs; private double clothingV, clothingNeed, housingV, shelter;
+            private KnownMaterialSource[] knownSources;
+            public KnownMaterialSource[] KnownSources(WorldState w, Camp c)
+                => knownSources ?? (knownSources = MaterialEconomy.KnownSources(w, c, w.Days));
             public void NeedTerms(WorldState w, Camp c, out double cv, out double cn, out double hv, out double sh)
             {
                 if (!needs) { ClaimValuation.NeedGoodTerms(w, c, out clothingV, out clothingNeed, out _, out housingV, out shelter); needs = true; }
@@ -520,6 +529,133 @@ namespace Anthropocene.Simulation
             ["Stone"] = (w, c, x) => Material(w, c, x, MaterialId.Stone, 0),
             ["Clay"] = (w, c, x) => Material(w, c, x, MaterialId.Clay, 1),
             ["Wood"] = (w, c, x) => Material(w, c, x, MaterialId.Wood, 2),
+            ["CopperOre"] = (w, c, x) => CopperEconomy.Enabled(w.Config) && c.People.HasTech(NeolithicTech.CopperWorking)
+                ? Priced(c, price =>
+                {
+                    var cfg = w.Config; var n = cfg.Neolithic; var ch = cfg.Chalcolithic;
+                    double years = cfg.TurnDays / cfg.DaysPerYear, perYear = cfg.DaysPerYear / cfg.BaseDays;
+                    double heldOre = Held(c, TradeGood.CopperOre);
+                    double smelterService = CopperEconomy.SmelterService(w, c, years);
+                    double woodRoom = 0;
+                    if (smelterService > 1e-9)
+                    {
+                        woodRoom = Math.Max(0, c.Inventory.Wood);
+                        if (c.WoodPriority > 0 && n.SpecialistMaterialExtractionRate > 0)
+                        {
+                            var sources = x.KnownSources(w, c);
+                            for (int i = 0; i < sources.Length; i++)
+                                if (sources[i].Material == MaterialId.Wood) woodRoom += Math.Max(0, sources[i].Available);
+                        }
+                    }
+                    double ownSmeltOre = smelterService > 1e-9 && woodRoom > 1e-9
+                        ? Math.Min(smelterService * ch.OrePerIngot, woodRoom / ch.WoodFuelPerIngot * ch.OrePerIngot)
+                        : 0;
+                    if (!(ownSmeltOre > 1e-9) && !(heldOre > 1e-9))
+                        return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+
+                    double refExtractRate = Math.Max(1e-6, n.SpecialistMaterialExtractionRate) * perYear;
+                    double refOreLabor = 1.0 / refExtractRate;
+                    string oreRole = MaterialEconomy.Specialist(MaterialId.Copper);
+                    double oreRate = n.SpecialistMaterialExtractionRate > 0
+                        ? SpecialistProductivity.ExtractionRate(w, c, MaterialId.Copper,
+                            c.People.HasTech(EconomicIntents.RequiredTechnology(oreRole)) ? oreRole : WorkforceRoles.Gatherer)
+                        : 0;
+                    double oreExtractLabor = oreRate > 0 ? Math.Min(refOreLabor, 1.0 / (oreRate * perYear)) : refOreLabor;
+                    double exportPrice = oreExtractLabor * price * ch.ExportReservationDiscount;
+
+                    if (!(ownSmeltOre > 1e-9))
+                        return new CurveTerms { Curve = new BandCurve(new[] { heldOre }, new[] { exportPrice }), Floor = 0 };
+
+                    string woodRole = MaterialEconomy.Specialist(MaterialId.Wood);
+                    double woodRate = n.SpecialistMaterialExtractionRate > 0
+                        ? SpecialistProductivity.ExtractionRate(w, c, MaterialId.Wood,
+                            c.People.HasTech(EconomicIntents.RequiredTechnology(woodRole)) ? woodRole : WorkforceRoles.Gatherer)
+                        : 0;
+                    double woodLabor = woodRate > 0 ? Math.Min(refOreLabor, 1.0 / (woodRate * perYear)) : refOreLabor;
+                    var smeltRecipe = x.Recipes.FirstOrDefault(r => r.Good == CraftGood.CopperSmelting);
+                    double refSmeltLabor = 1.0 / (ch.SmeltingOutputPerBaseDays * perYear);
+                    double smeltRate = smeltRecipe != null
+                        ? SpecialistProductivity.CraftRate(w, c, smeltRecipe,
+                            c.People.HasTech(smeltRecipe.Track) ? smeltRecipe.Specialist : WorkforceRoles.Craftsperson)
+                        : 0;
+                    double smeltLabor = smeltRate > 0 ? Math.Min(refSmeltLabor, 1.0 / (smeltRate * perYear)) : refSmeltLabor;
+                    double vRefLabor = CopperEconomy.ReferenceIngotLaborYears(cfg);
+                    double smeltNetBenefitPerOre = Math.Max(oreExtractLabor * 1.25,
+                        (2.2 * vRefLabor - (ch.WoodFuelPerIngot * woodLabor + smeltLabor)) / ch.OrePerIngot);
+                    double oreDemandPrice = Math.Max(exportPrice, smeltNetBenefitPerOre * price);
+
+                    if (heldOre > ownSmeltOre + 1e-9)
+                        return new CurveTerms
+                        {
+                            Curve = new BandCurve(new[] { ownSmeltOre, heldOre }, new[] { oreDemandPrice, exportPrice }),
+                            Floor = ownSmeltOre
+                        };
+                    return new CurveTerms
+                    {
+                        Curve = new BandCurve(new[] { ownSmeltOre }, new[] { oreDemandPrice }),
+                        Floor = ownSmeltOre
+                    };
+                })
+                : new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity },
+            ["CopperIngots"] = (w, c, x) => CopperEconomy.Enabled(w.Config)
+                ? Priced(c, price =>
+                {
+                    var cfg = w.Config; var ch = cfg.Chalcolithic;
+                    double years = cfg.TurnDays / cfg.DaysPerYear;
+                    double heldIngots = Held(c, TradeGood.CopperIngots);
+                    double vRef = price * CopperEconomy.ReferenceIngotLaborYears(cfg);
+                    if (!(vRef > 0)) return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+
+                    var smeltRecipe = x.Recipes.FirstOrDefault(r => r.Good == CraftGood.CopperSmelting);
+                    double makeLabor = smeltRecipe != null ? CopperRecipeLaborYears(w, c, smeltRecipe, x.Recipes) : 0;
+                    double baseIngotCost = makeLabor > 0 ? Math.Min(vRef, makeLabor * price) : vRef;
+                    double exportPrice = ch.ExportReservationDiscount * baseIngotCost;
+
+                    if (!c.People.HasTech(NeolithicTech.CopperWorking))
+                    {
+                        if (!(heldIngots > 1e-9))
+                            return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+                        return new CurveTerms
+                        {
+                            Curve = new BandCurve(new[] { heldIngots }, new[] { exportPrice }),
+                            Floor = 0
+                        };
+                    }
+
+                    double targetTools = CopperEconomy.TargetCopperTools(w, c, years, c.Population);
+                    double ownIngotNeed = Math.Max(0, targetTools - Held(c, TradeGood.CopperTools)) * ch.IngotsPerCopperTool
+                        + Math.Max(0, x.MaterialUse[5]) * 0.5;
+                    double ownIngotValue = Math.Max(exportPrice, 2.2 * vRef);
+
+                    if (heldIngots > ownIngotNeed + 1e-9)
+                        return new CurveTerms
+                        {
+                            Curve = new BandCurve(new[] { ownIngotNeed, heldIngots }, new[] { ownIngotValue, exportPrice }),
+                            Floor = ownIngotNeed
+                        };
+                    return new CurveTerms
+                    {
+                        Curve = new BandCurve(new[] { ownIngotNeed }, new[] { ownIngotValue }),
+                        Floor = ownIngotNeed
+                    };
+                })
+                : new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity },
+            ["CopperTools"] = (w, c, x) => CopperEconomy.Enabled(w.Config)
+                ? Priced(c, price =>
+                {
+                    var cfg = w.Config; var n = cfg.Neolithic;
+                    double years = cfg.TurnDays / cfg.DaysPerYear;
+                    double vRef = price * CopperEconomy.ReferenceIngotLaborYears(cfg);
+                    double target = CopperEconomy.TargetCopperTools(w, c, years, c.Population);
+                    if (!(vRef > 0) || !(target > 0))
+                        return new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
+                    return new CurveTerms
+                    {
+                        Curve = new ExponentialCurve(3.2 * vRef, target, n.ValueCurveSteepness),
+                        Floor = target
+                    };
+                })
+                : new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity },
         };
         // Every curve key has a provisional builder, so any good can be valued before a planner publishes a schedule for it.
         internal static readonly bool EveryKeyBuilt = Registry.All(g => Builders.ContainsKey(g.Curve)) ? true : throw new InvalidOperationException("Every trade curve key needs a provisional builder.");
@@ -552,6 +688,37 @@ namespace Anthropocene.Simulation
             double rate = n.SpecialistMaterialExtractionRate > 0 ? SpecialistProductivity.ExtractionRate(w, c, m, c.People.HasTech(EconomicIntents.RequiredTechnology(role)) ? role : WorkforceRoles.Gatherer) : 0;
             return rate > 0 ? Band(x.MaterialUse[index] * n.MaterialReserveMultiplier(years), price / (rate * perYear)) : new CurveTerms { Unpriced = true, Floor = double.PositiveInfinity };
         });
+        private static double CopperRecipeLaborYears(WorldState w, Camp c, CraftRecipe recipe, CraftRecipe[] recipes)
+        {
+            var cfg = w.Config; var n = cfg.Neolithic;
+            double perYear = cfg.DaysPerYear / cfg.BaseDays;
+            double Extraction(MaterialId m, double perUnit)
+            {
+                if (!(perUnit > 0) || !(n.SpecialistMaterialExtractionRate > 0)) return 0;
+                string role = MaterialEconomy.Specialist(m);
+                bool specialist = c.People.HasTech(EconomicIntents.RequiredTechnology(role));
+                double rate = SpecialistProductivity.ExtractionRate(w, c, m, specialist ? role : WorkforceRoles.Gatherer);
+                return rate > 0 ? perUnit / (rate * perYear) : 0;
+            }
+            double Craft(CraftRecipe x)
+            {
+                if (x == null) return 0;
+                string role = c.People.HasTech(x.Track) ? x.Specialist : WorkforceRoles.Craftsperson;
+                double rate = SpecialistProductivity.CraftRate(w, c, x, role);
+                if (!(rate > 0)) return 0;
+                double l = 1.0 / (rate * perYear);
+                l += Extraction(MaterialId.Copper, x.CopperOre) + Extraction(MaterialId.Wood, x.Wood);
+                if (x.CopperIngots > 0)
+                {
+                    var smelt = recipes.FirstOrDefault(r => r.Good == CraftGood.CopperSmelting);
+                    double smeltL = Craft(smelt);
+                    if (!(smeltL > 0)) return 0;
+                    l += x.CopperIngots * smeltL;
+                }
+                return l;
+            }
+            return Craft(recipe);
+        }
         internal static bool CanBuild(Camp c) => CultivationEconomy.Enabled(c) && c.People.HasTech(NeolithicTech.Construction);
 
         // The value terms of one camp: one curve per key, positions over held parts, giveable stock and, for
@@ -559,7 +726,7 @@ namespace Anthropocene.Simulation
         internal sealed class Valuation
         {
             public int Camp, Society, Tile;
-            public bool HasAccounting;
+            public bool HasAccounting, HasCopperWorking;
             public readonly ValueCurve[] Curves = new ValueCurve[Registry.Length];      // per good (shared instances per key)
             public readonly double[] Held = new double[Registry.Length];
             public readonly bool[] Active = new bool[Registry.Length];
@@ -583,6 +750,15 @@ namespace Anthropocene.Simulation
             public readonly double[][] Shares = new double[Registry.Length][];          // committed part proportions
             private readonly Dictionary<string, (double Position, double Floor)> positions = new Dictionary<string, (double, double)>();
             internal void SetCurve(string key, double position, double floor) => positions[key] = (position, floor);
+            internal void SetRelayCurve(TradeGood g, ValueCurve curve, double position, double floor)
+            {
+                int i = (int)g;
+                Active[i] = true;
+                Curves[i] = curve;
+                wCache[i] = null;
+                wCap[i] = double.NaN;
+                SetCurve(Descriptor(g).Curve, position, floor);
+            }
             public ValueCurve Curve(TradeGood g) => Curves[(int)g];
             public double Position(TradeGood g) => positions[Descriptor(g).Curve].Position;
             public double Floor(TradeGood g) => positions[Descriptor(g).Curve].Floor;
@@ -656,7 +832,8 @@ namespace Anthropocene.Simulation
         }
 
         internal static bool Eligible(WorldState w, Camp c)
-            => w.Config.TradeEnabled && c.Population > 0 && c.Player != 0
+            => w.Config.TradeEnabled && c.Population > 0
+               && (c.Player != 0 || CopperEconomy.PlayerZeroTradeEnabled(w.Config))
                && CultivationEconomy.EconomyEnabled(w, c) && c.People?.Memory != null;
 
         // Last turn's committed food production per camp, the lagged income forecast of the food envelope.
@@ -668,7 +845,7 @@ namespace Anthropocene.Simulation
             return result;
         }
 
-        // Last turn's committed Stone, Clay and Wood use per camp, from its production receipts.
+        // Last turn's committed Stone, Clay, Wood, HandTools, CopperOre and CopperIngots use per camp, from its production receipts.
         internal static Dictionary<int, double[]> LastMaterialUse(WorldState w)
         {
             var result = new Dictionary<int, double[]>();
@@ -676,8 +853,9 @@ namespace Anthropocene.Simulation
             if (last?.Production != null)
                 foreach (var p in last.Production)
                 {
-                    if (!result.TryGetValue(p.Camp, out var use)) result[p.Camp] = use = new double[4];
+                    if (!result.TryGetValue(p.Camp, out var use)) result[p.Camp] = use = new double[6];
                     use[0] += Math.Max(0, p.Stone); use[1] += Math.Max(0, p.Clay); use[2] += Math.Max(0, p.Wood); use[3] += Math.Max(0, p.HandToolsConsumed);
+                    use[4] += Math.Max(0, p.CopperOre); use[5] += Math.Max(0, p.CopperIngots);
                 }
             return result;
         }
@@ -685,9 +863,9 @@ namespace Anthropocene.Simulation
         // O(goods) per camp: one builder call per curve key, one recipe cost per makeable good.
         internal static Valuation Value(WorldState w, Camp c, double lastProduction = 0, CraftRecipe[] recipes = null, double[] materialUse = null)
         {
-            var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w.Config), MaterialUse = materialUse == null ? new double[4] : materialUse.Length >= 4 ? materialUse : materialUse.Concat(new double[4 - materialUse.Length]).ToArray() };
+            var context = new CampContext { LastProduction = lastProduction, Recipes = recipes ?? NeolithicProduction.Recipes(w.Config), MaterialUse = materialUse == null ? new double[6] : materialUse.Length >= 6 ? materialUse : materialUse.Concat(new double[6 - materialUse.Length]).ToArray() };
             var cfg = w.Config;
-            var v = new Valuation { Camp = c.Id, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c) };
+            var v = new Valuation { Camp = c.Id, Society = c.SocietyId, Tile = c.Tile, HasAccounting = CivicGovernance.HasAccounting(w, c), HasCopperWorking = c.People != null && c.People.HasTech(NeolithicTech.CopperWorking) };
             var built = new Dictionary<string, CurveTerms>(); var held = new Dictionary<string, double>();
             // A key the planner has priced uses its published schedule; every other key its provisional builder.
             var published = Published(c);
@@ -718,7 +896,7 @@ namespace Anthropocene.Simulation
             bool foodPublished = published != null && published.ContainsKey("Food");
             double foodPosition = foodTerms.Offset + Held(c, TradeGood.Food), protectedEnd = foodPublished ? foodTerms.Floor : ((BandCurve)foodTerms.Curve).Ends[1];
             double spareFood = Math.Max(0, Math.Min(Held(c, TradeGood.Food), foodPosition - protectedEnd));
-            MakeToOrder(w, c, v, foodTerms.Curve.Marginal(foodPosition), spareFood, context.Recipes, published);
+            MakeToOrder(w, c, v, foodTerms.Curve.Marginal(foodPosition), spareFood, context, published);
             return v;
         }
 
@@ -728,14 +906,15 @@ namespace Anthropocene.Simulation
         // for equipment and housing work, by that share of its tool outputs (one pool for all such goods).
         // A make cost the planner published for the good's curve replaces that derivation. Without a recorded price or a
         // published cost nothing is made to order.
-        private static void MakeToOrder(WorldState w, Camp c, Valuation v, double foodValue, double spareFood, CraftRecipe[] recipes, Dictionary<string, TradeValueSchedule> published)
+        private static void MakeToOrder(WorldState w, Camp c, Valuation v, double foodValue, double spareFood, CampContext context, Dictionary<string, TradeValueSchedule> published)
         {
-            var cfg = w.Config;
+            var cfg = w.Config; var recipes = context.Recipes;
             bool priced = c.EconomicLabor != null && c.EconomicLabor.LabourPriceSet;
             bool anyPublishedCost = published != null && published.Values.Any(s => s.MakeCostSet);
             if (!(cfg.TradeExportLabourShare > 0) || c.EconomicLabor == null || !priced && !anyPublishedCost) return;
             double price = c.EconomicLabor.LabourPrice, years = cfg.TurnDays / cfg.DaysPerYear;
-            v.ToolPool = cfg.TradeExportLabourShare * (Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool);
+            double copperOutputs = CopperEconomy.Enabled(cfg) ? Math.Max(0, c.Inventory.CopperTools) * CopperEconomy.OutputsPerCopperTool(w, c) : 0;
+            v.ToolPool = cfg.TradeExportLabourShare * (Math.Max(0, c.Inventory.HandTools) * ToolCoverageBudget.OutputsPerHandTool + Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool + copperOutputs);
             double multiplier = NeolithicProduction.HousingMultiplier(w, c, c.Population);
             // Raw materials a recipe needs: stock plus what the camp's known sources hold, as the planner counts them
             // (CampProductionDemand.Accessible). Census C1 turn 53: Pots promised by camps with no Clay to reach.
@@ -744,12 +923,12 @@ namespace Anthropocene.Simulation
             {
                 if (materials == null)
                 {
-                    var n = cfg.Neolithic; var sources = MaterialEconomy.KnownSources(w, c, w.Days);
-                    double Priority(MaterialId x) => x == MaterialId.Stone ? c.StonePriority : x == MaterialId.Clay ? c.ClayPriority : c.WoodPriority;
-                    materials = MaterialEconomy.Materials.ToDictionary(x => x, x => MaterialEconomy.Inventory(c, x)
+                    var n = cfg.Neolithic; var sources = context.KnownSources(w, c);
+                    double Priority(MaterialId x) => x == MaterialId.Stone ? c.StonePriority : x == MaterialId.Clay ? c.ClayPriority : x == MaterialId.Copper ? (c.StonePriority > 0 ? c.StonePriority : 1.0) : c.WoodPriority;
+                    materials = MaterialEconomy.ActiveMaterials(cfg).ToDictionary(x => x, x => MaterialEconomy.Inventory(c, x)
                         + (Priority(x) <= 0 || n.SpecialistMaterialExtractionRate <= 0 ? 0 : sources.Where(s => s.Material == x).GroupBy(s => s.Id).Sum(gr => gr.Sum(s => s.Available))));
                 }
-                return Math.Max(0, materials[m]);
+                return materials.TryGetValue(m, out double amt) ? Math.Max(0, amt) : 0;
             }
             foreach (var g in Registry)
             {
@@ -758,7 +937,9 @@ namespace Anthropocene.Simulation
                 var recipe = recipes.FirstOrDefault(r => r.Good == g.Recipe.Value);
                 if (!NeolithicProduction.RecipeAvailable(w, c, recipe)) continue;
                 if (NeolithicProduction.Priority(c, recipe.Good) <= 0) continue;
-                double labour = ClaimValuation.LabourPerUnit(w, c, recipe, recipes, multiplier);
+                double labour = CopperEconomy.IsCopperRecipe(recipe.Good)
+                    ? CopperRecipeLaborYears(w, c, recipe, recipes)
+                    : ClaimValuation.LabourPerUnit(w, c, recipe, recipes, multiplier);
                 if (!(labour > 0) || double.IsInfinity(labour)) continue;
                 TradeValueSchedule schedule = null;
                 bool costPublished = published != null && published.TryGetValue(g.Curve, out schedule) && schedule.MakeCostSet;
@@ -777,6 +958,9 @@ namespace Anthropocene.Simulation
                 if (recipe.Stone > 0) capacity = Math.Min(capacity, Material(MaterialId.Stone) / recipe.Stone);
                 if (recipe.Clay > 0) capacity = Math.Min(capacity, Material(MaterialId.Clay) / recipe.Clay);
                 if (recipe.Wood + recipe.ConstructionMaterial > 0) capacity = Math.Min(capacity, (recipe.ConstructionMaterial > 0 ? Material(MaterialId.Wood) + Material(MaterialId.Clay) : Material(MaterialId.Wood)) / (recipe.Wood + recipe.ConstructionMaterial));
+                if (recipe.CopperOre > 0) capacity = Math.Min(capacity, Material(MaterialId.Copper) / recipe.CopperOre);
+                if (recipe.CopperIngots > 0) capacity = Math.Min(capacity, Math.Max(0, c.Inventory.CopperIngots) / recipe.CopperIngots);
+                if (recipe.Good == CraftGood.CopperSmelting) capacity = Math.Min(capacity, CopperEconomy.SmelterService(w, c, years));
                 v.Capacity[i] = Math.Max(0, capacity);
                 // Equipment and housing work need tool coverage: their exports share the tool pool.
                 v.UsesTools[i] = recipe.Equipment || ToolCoverageBudget.IsHousingWork(recipe.Good);
@@ -861,8 +1045,19 @@ namespace Anthropocene.Simulation
         private sealed class Requisition
         {
             public int From, To, Distance;
+            public bool RiverCorridor, SailingCorridor;
             public TradeGood[] Wants, Gives;
             public double Affinity;
+        }
+
+        private static bool IngotFlowAllowed(Valuation giver, Valuation receiver, HashSet<int> relayBuyers, Dictionary<int, int> demandHop)
+        {
+            bool isRelayBuyer = relayBuyers != null && relayBuyers.Contains(receiver.Camp);
+            if (!receiver.HasCopperWorking && !isRelayBuyer) return false;
+            if (!isRelayBuyer) return true;
+            int gHop = demandHop != null && demandHop.TryGetValue(giver.Camp, out int gh) ? gh : int.MaxValue;
+            int rHop = demandHop != null && demandHop.TryGetValue(receiver.Camp, out int rh) ? rh : int.MaxValue;
+            return gHop > rHop;
         }
 
         // The responder's answer to one request: over the requester's W x W listed pairs (constant work), the
@@ -870,21 +1065,32 @@ namespace Anthropocene.Simulation
         // want; the requester's 1:1 best quantity is halved up to three times until both accept. It honours at
         // 1:1 when it accepts that, otherwise counters once at its floor inside the requester's limit (closed).
         // `flows` holds the (giver, receiver, curve) flows already agreed this turn: a pair never moves one curve both ways.
-        private static TradeAgreement Respond(Valuation r, Valuation p, Requisition x, SimulationConfig cfg, HashSet<(int, int, string)> flows)
+        private static TradeAgreement Respond(Valuation r, Valuation p, Requisition x, SimulationConfig cfg, HashSet<(int, int, string)> flows, HashSet<int> relayBuyers = null, Dictionary<int, int> demandHop = null)
         {
             Counters.Count(ref Counters.Responds);
             double margin = cfg.TradeMargin * (1 - x.Affinity);
             if (r.HasAccounting || p.HasAccounting)
                 margin *= CivicGovernance.TradeMarginMultiplier(cfg, r.HasAccounting, p.HasAccounting);
-            double transport = Math.Min(1, cfg.TradeDistanceCostPerHex * x.Distance);
+            double transport = Math.Min(1, x.RiverCorridor || x.SailingCorridor
+                ? cfg.TradeDistanceCostPerHex * x.Distance * CopperEconomy.TransportCostMultiplier(cfg, x.RiverCorridor, x.SailingCorridor)
+                : cfg.TradeDistanceCostPerHex * x.Distance);
             TradeAgreement best = null;
             foreach (var want in x.Wants)
                 foreach (var give in x.Gives)
                 {
                     if (Descriptor(want).Curve == Descriptor(give).Curve || !(p.Stock(want) > 1e-9)) continue;
                     if (flows.Contains((r.Camp, p.Camp, Descriptor(want).Curve)) || flows.Contains((p.Camp, r.Camp, Descriptor(give).Curve))) continue;
+                    if (want == TradeGood.CopperIngots && !IngotFlowAllowed(p, r, relayBuyers, demandHop)) continue;
+                    if (give == TradeGood.CopperIngots && !IngotFlowAllowed(r, p, relayBuyers, demandHop)) continue;
+                    bool wantRelayCap = want == TradeGood.CopperIngots && relayBuyers != null && relayBuyers.Contains(r.Camp);
+                    bool giveRelayCap = give == TradeGood.CopperIngots && relayBuyers != null && relayBuyers.Contains(p.Camp);
+                    double wantRoom = wantRelayCap ? Math.Max(0, r.Curve(TradeGood.CopperIngots).Target - r.Position(TradeGood.CopperIngots)) : double.PositiveInfinity;
+                    double giveRoom = giveRelayCap ? Math.Max(0, p.Curve(TradeGood.CopperIngots).Target - p.Position(TradeGood.CopperIngots)) : double.PositiveInfinity;
+                    if (wantRelayCap && !(wantRoom > 1e-9)) continue;
+                    if (giveRelayCap && !(giveRoom > 1e-9)) continue;
                     Counters.Count(ref Counters.Pairs);
                     double q = Math.Min(BestQuantity(r, want, give), p.Stock(want));
+                    if (wantRelayCap) q = Math.Min(q, wantRoom);
                     for (int attempt = 0; attempt < 4 && q > 1e-6; attempt++, q /= 2)
                     {
                         double limit = MaximumRatio(r, want, give, q, margin, transport);
@@ -893,6 +1099,8 @@ namespace Anthropocene.Simulation
                         if (double.IsNaN(floor) || floor > limit + 1e-12) continue;
                         bool countered = floor > 1 + 1e-12;
                         double ratio = countered ? floor : Math.Min(1, limit), paid = ratio * q;
+                        if (wantRelayCap && q > wantRoom + 1e-9) continue;
+                        if (giveRelayCap && paid > giveRoom + 1e-9) continue;
                         // Storage room, on each side's net change in stored goods; a pair that does not fit tries half.
                         if (!r.Fits(want, q, give, paid) || !p.Fits(give, paid, want, q)) continue;
                         double responderGain = p.Gain(give, paid) * (1 - transport) - p.Loss(want, q);
@@ -930,16 +1138,30 @@ namespace Anthropocene.Simulation
             // memory, each eligible camp's Society and distance, never on a valuation, so they are chosen first and only camps
             // that can take part (a requester with a partner, and its partners) are valued; a camp with no possible partner
             // could never send or receive a requisition.
+            bool chalcolithic = CopperEconomy.Enabled(cfg);
+            if (chalcolithic) TradeCorridorIndex.For(w);
             var societyOf = eligible.ToDictionary(c => c.Id, c => c.SocietyId);
+            var campById = chalcolithic ? eligible.ToDictionary(c => c.Id) : null;
             var partnersOf = workers.Map(eligible, c =>
             {
                 long range = (long)cfg.TradeRange + CivicGovernance.ExtraTradeRange(w, c);
                 int maxReqs = cfg.TradeRequisitionsPerCamp + CivicGovernance.ExtraTradeRequisitions(w, c);
-                return c.People.Memory.Contacts
-                    .Where(k => !k.Moved && k.Tile >= 0 && societyOf.TryGetValue(k.Camp, out int society) && society != c.SocietyId)
-                    .Select(k => (k.Camp, Distance: map.Distance(c.Tile, k.Tile)))
-                    .Where(p => p.Distance <= range)
-                    .OrderBy(p => p.Distance).ThenBy(p => p.Camp).Take(maxReqs).ToArray();
+                if (!chalcolithic)
+                    return c.People.Memory.Contacts
+                        .Where(k => !k.Moved && k.Tile >= 0 && societyOf.TryGetValue(k.Camp, out int society) && society != c.SocietyId)
+                        .Select(k => (Camp: k.Camp, Distance: map.Distance(c.Tile, k.Tile), RiverCorridor: false, SailingCorridor: false))
+                        .Where(p => p.Distance <= range)
+                        .OrderBy(p => p.Distance).ThenBy(p => p.Camp).Take(maxReqs).ToArray();
+                var list = new List<(int Camp, int Distance, bool RiverCorridor, bool SailingCorridor)>();
+                foreach (var k in c.People.Memory.Contacts)
+                {
+                    if (k.Moved || k.Tile < 0 || !societyOf.TryGetValue(k.Camp, out int society) || society == c.SocietyId) continue;
+                    int distance = map.Distance(c.Tile, k.Tile);
+                    campById.TryGetValue(k.Camp, out var partnerCamp);
+                    long allowed = CopperEconomy.EffectiveTradeRange(w, c, k.Tile, partnerCamp, out bool river, out bool sailing);
+                    if (distance <= allowed) list.Add((k.Camp, distance, river, sailing));
+                }
+                return list.OrderBy(p => p.Distance).ThenBy(p => p.Camp).Take(maxReqs).ToArray();
             });
             var taking = new HashSet<int>();
             for (int i = 0; i < eligible.Length; i++)
@@ -951,6 +1173,117 @@ namespace Anthropocene.Simulation
             if (Counters.Enabled) { Counters.ValueTicks += System.Diagnostics.Stopwatch.GetTimestamp() - stage; stage = System.Diagnostics.Stopwatch.GetTimestamp(); }
             var byCamp = new Dictionary<int, Valuation>(); var offers = new Dictionary<int, bool[]>();
             for (int i = 0; i < participants.Length; i++) { byCamp[participants[i].Id] = values[i]; offers[participants[i].Id] = Offers(values[i]); }
+            HashSet<int> relayBuyers = null;
+            Dictionary<int, int> demandHop = null;
+            if (chalcolithic && cfg.Chalcolithic.RelayArbitrageEnabled && participants.Length >= 3)
+            {
+                var ch = cfg.Chalcolithic;
+                int maxHops = ch.RelayMaxHops;
+                double refIngotLabor = CopperEconomy.ReferenceIngotLaborYears(cfg);
+                if (maxHops > 0 && ch.RelayBufferMax > 1e-9 && refIngotLabor > 0)
+                {
+                    // Symmetrized partner adjacency from partnersOf (degree <= 2 * maxReqs); O(participants * K).
+                    var neighbors = new Dictionary<int, List<int>>(participants.Length);
+                    for (int i = 0; i < participants.Length; i++) neighbors[participants[i].Id] = new List<int>();
+                    for (int i = 0; i < eligible.Length; i++)
+                    {
+                        var list = partnersOf[i];
+                        if (list.Length == 0) continue;
+                        int u = eligible[i].Id;
+                        var lu = neighbors[u];
+                        for (int j = 0; j < list.Length; j++)
+                        {
+                            int nb = list[j].Camp;
+                            if (!lu.Contains(nb)) lu.Add(nb);
+                            if (neighbors.TryGetValue(nb, out var lv) && !lv.Contains(u)) lv.Add(u);
+                        }
+                    }
+
+                    // Public boolean supply/demand flags only (never reads private foreign stocks or curves).
+                    var supplyHop = new Dictionary<int, int>(participants.Length);
+                    demandHop = new Dictionary<int, int>(participants.Length);
+                    for (int i = 0; i < participants.Length; i++)
+                    {
+                        int id = participants[i].Id;
+                        var v = byCamp[id];
+                        bool isSupplier = offers[id][(int)TradeGood.CopperIngots];
+                        bool isDirectBuyer = v.Active[(int)TradeGood.CopperIngots] && !isSupplier
+                            && v.Gain(TradeGood.CopperIngots, 1.0) > 1e-9;
+                        supplyHop[id] = isSupplier ? 0 : int.MaxValue;
+                        demandHop[id] = isDirectBuyer ? 0 : int.MaxValue;
+                    }
+
+                    // Bounded RelayMaxHops propagation sweeps: O(participants * K * H).
+                    for (int step = 0; step < maxHops; step++)
+                    {
+                        var nextSupply = new Dictionary<int, int>(supplyHop);
+                        var nextDemand = new Dictionary<int, int>(demandHop);
+                        for (int i = 0; i < participants.Length; i++)
+                        {
+                            int id = participants[i].Id;
+                            int bs = supplyHop[id], bd = demandHop[id];
+                            var nbList = neighbors[id];
+                            for (int j = 0; j < nbList.Count; j++)
+                            {
+                                int nb = nbList[j];
+                                int ns = supplyHop[nb];
+                                if (ns < int.MaxValue && ns + 1 < bs) bs = ns + 1;
+                                int nd = demandHop[nb];
+                                if (nd < int.MaxValue && nd + 1 < bd) bd = nd + 1;
+                            }
+                            nextSupply[id] = bs;
+                            nextDemand[id] = bd;
+                        }
+                        supplyHop = nextSupply;
+                        demandHop = nextDemand;
+                    }
+
+                    // Relay hub qualification with strict monotone scarcity gradient (zero cycles).
+                    for (int i = 0; i < participants.Length; i++)
+                    {
+                        var c = participants[i];
+                        int id = c.Id;
+                        if (offers[id][(int)TradeGood.CopperIngots]) continue;
+                        int dHop = demandHop[id], sHop = supplyHop[id];
+                        if (dHop < 1 || dHop > maxHops || sHop < 1 || sHop > maxHops) continue;
+                        if (c.EconomicLabor == null || !c.EconomicLabor.LabourPriceSet || !(c.EconomicLabor.LabourPrice > 0)) continue;
+
+                        var nbList = neighbors[id];
+                        bool hasDistinctPair = false;
+                        for (int a = 0; a < nbList.Count && !hasDistinctPair; a++)
+                        {
+                            int s = nbList[a];
+                            if (!(supplyHop[s] < sHop)) continue;
+                            for (int b = 0; b < nbList.Count; b++)
+                            {
+                                int d = nbList[b];
+                                if (d != s && demandHop[d] == dHop - 1) { hasDistinctPair = true; break; }
+                            }
+                        }
+                        if (!hasDistinctPair) continue;
+
+                        double relayCap = ch.RelayBufferMax * Numbers.Clamp(c.Population / 40.0, 0.25, 1.0);
+                        if (!(relayCap > 1e-9)) continue;
+                        double vRef = c.EconomicLabor.LabourPrice * refIngotLabor;
+                        double relayPrice = vRef * ch.RelayBuyFactor * Math.Pow(ch.RelayHopDecay, dHop - 1);
+                        if (!(relayPrice > 0)) continue;
+
+                        var v = byCamp[id];
+                        double heldIngots = v.Held[(int)TradeGood.CopperIngots];
+                        double ownFloor = v.Active[(int)TradeGood.CopperIngots] ? v.Floor(TradeGood.CopperIngots) : 0;
+                        if (double.IsInfinity(ownFloor) || ownFloor < 0) ownFloor = 0;
+                        if (heldIngots >= ownFloor + relayCap - 1e-9) continue;
+
+                        ValueCurve curve = ownFloor > 1e-9
+                            ? new BandCurve(new[] { ownFloor, ownFloor + relayCap }, new[] { Math.Max(2.2 * vRef, relayPrice), relayPrice })
+                            : new BandCurve(new[] { relayCap }, new[] { relayPrice });
+                        v.SetRelayCurve(TradeGood.CopperIngots, curve, heldIngots, ownFloor);
+                        offers[id] = Offers(v);
+                        if (relayBuyers == null) relayBuyers = new HashSet<int>();
+                        relayBuyers.Add(id);
+                    }
+                }
+            }
             int length = ListLength(cfg);
             var societies = w.Societies.ToDictionary(s => s.Id);
             var requestScope = PhaseProfile.Scope("Requisitions");
@@ -960,10 +1293,19 @@ namespace Anthropocene.Simulation
                 foreach (var p in partnersOf[i])
                 {
                     // Wants among what this partner offers; only a request some pair of which this camp itself would accept is sent.
-                    var (wants, gives) = Lists(r, length, offers[p.Camp]);
-                    if (!wants.Any(a => gives.Any(b => Descriptor(a).Curve != Descriptor(b).Curve && BestQuantity(r, a, b) > 1e-6))) continue;
-                    societies.TryGetValue(r.Society, out var mine); societies.TryGetValue(byCamp[p.Camp].Society, out var theirs);
-                    list.Add(new Requisition { From = c.Id, To = p.Camp, Distance = p.Distance, Wants = wants, Gives = gives, Affinity = Kinship.Affinity(mine, theirs) });
+                    var partnerOffers = offers[p.Camp];
+                    var pv = byCamp[p.Camp];
+                    if (chalcolithic && partnerOffers[(int)TradeGood.CopperIngots] && !IngotFlowAllowed(pv, r, relayBuyers, demandHop))
+                    {
+                        partnerOffers = (bool[])partnerOffers.Clone();
+                        partnerOffers[(int)TradeGood.CopperIngots] = false;
+                    }
+                    var (wants, gives) = Lists(r, length, partnerOffers);
+                    if (!wants.Any(a => gives.Any(b => Descriptor(a).Curve != Descriptor(b).Curve
+                        && (!chalcolithic || b != TradeGood.CopperIngots || IngotFlowAllowed(r, pv, relayBuyers, demandHop))
+                        && BestQuantity(r, a, b) > 1e-6))) continue;
+                    societies.TryGetValue(r.Society, out var mine); societies.TryGetValue(pv.Society, out var theirs);
+                    list.Add(new Requisition { From = c.Id, To = p.Camp, Distance = p.Distance, RiverCorridor = p.RiverCorridor, SailingCorridor = p.SailingCorridor, Wants = wants, Gives = gives, Affinity = Kinship.Affinity(mine, theirs) });
                 }
                 return list;
             });
@@ -977,7 +1319,7 @@ namespace Anthropocene.Simulation
             {
                 var p = byCamp[group.Key];
                 // Value order: the responder's best gain from each request on its opening positions, then requester ID.
-                var ordered = group.Select(x => { var a = Respond(byCamp[x.From], p, x, cfg, flows); return (x, a, RV: byCamp[x.From].Version, PV: p.Version, Score: a?.ResponderGain ?? double.NegativeInfinity); })
+                var ordered = group.Select(x => { var a = Respond(byCamp[x.From], p, x, cfg, flows, relayBuyers, demandHop); return (x, a, RV: byCamp[x.From].Version, PV: p.Version, Score: a?.ResponderGain ?? double.NegativeInfinity); })
                     .OrderByDescending(t => t.Score).ThenBy(t => t.x.From).ToList();
                 foreach (var (x, scored, rv, pv, _) in ordered)
                 {
@@ -986,7 +1328,7 @@ namespace Anthropocene.Simulation
                     // overshoot and no stock is promised twice; a scored answer on unchanged positions is reused.
                     bool unchanged = r.Version == rv && p.Version == pv && (scored == null
                         || !flows.Contains((r.Camp, p.Camp, Descriptor(scored.Want).Curve)) && !flows.Contains((p.Camp, r.Camp, Descriptor(scored.Give).Curve)));
-                    var agreement = unchanged ? scored : Respond(r, p, x, cfg, flows);
+                    var agreement = unchanged ? scored : Respond(r, p, x, cfg, flows, relayBuyers, demandHop);
                     if (agreement == null) { plan.Summary.Ignored++; continue; }
                     plan.Agreements.Add(agreement);
                     flows.Add((p.Camp, r.Camp, Descriptor(agreement.Want).Curve)); flows.Add((r.Camp, p.Camp, Descriptor(agreement.Give).Curve));
@@ -1195,6 +1537,8 @@ namespace Anthropocene.Simulation
                 double civicVolume = CivicGovernance.TradeRecordVolumePersonYears(w.Config, tradeRecord);
                 CivicGovernance.RecordTradeDiffusion(w, r.People, p.People, civicVolume);
                 CivicGovernance.RecordTradeDiffusion(w, p.People, r.People, civicVolume);
+                CopperEconomy.RecordTradeDiffusion(w, r.People, p.People, tradeRecord, civicVolume);
+                CopperEconomy.RecordTradeDiffusion(w, p.People, r.People, tradeRecord, civicVolume);
             }
         }
     }

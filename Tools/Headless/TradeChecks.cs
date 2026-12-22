@@ -366,7 +366,8 @@ internal static class TradeChecks
     private static void Registry()
     {
         Check(Trade.Registry.Select(d => (int)d.Id).SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(TradeGood)).Length)), "every TradeGood has exactly one descriptor, in order");
-        Check(Trade.PartCount == Trade.Registry.Sum(d => d.Parts.Length) && Trade.PartIndex(TradeGood.Wood, 0) == Trade.PartCount - 1
+        Check(Trade.PartCount == Trade.Registry.Sum(d => d.Parts.Length) && Trade.PartIndex(TradeGood.CopperTools, 0) == Trade.PartCount - 1
+            && Trade.PartIndex(TradeGood.CopperOre, 0) == Trade.PartIndex(TradeGood.Wood, 0) + 1
             && Trade.PartIndex(TradeGood.LightHousing, 0) == Trade.PartIndex(TradeGood.Food, 2) + 1, "parts are indexed contiguously");
         Check(Trade.Registry.All(d => !d.Makeable || d.Parts.Length == 1), "a made good has one part");
         // W grows with the number of goods as ceil(sqrt(G)), never below TradeListLength.
@@ -798,7 +799,7 @@ internal static class TradeChecks
         // good that is otherwise unpriced, and leaves every other key provisional.
         foreach (var d in Trade.Registry)
         {
-            var w = Complementary(); w.Config.TradeFoodEnabled = true; var c = CampOf(w, 1);
+            var w = Complementary(); w.Config.TradeFoodEnabled = true; w.Config.Chalcolithic = new ChalcolithicSettings { Enabled = true }; var c = CampOf(w, 1);
             double keyHeld = Trade.Registry.Where(x => x.Curve == d.Curve).Sum(x => Trade.Held(c, x.Id)), offset = 3;
             c.EconomicLabor = new EconomicLaborPlan { TradeValues = new List<TradeValueSchedule> { Bands(d.Id, 2.5, keyHeld + offset + 40, offset) } };
             var v = Trade.Value(w, c); double pos = v.Position(d.Id);

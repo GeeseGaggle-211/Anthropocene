@@ -218,8 +218,18 @@ namespace Anthropocene.Simulation
             double Rate(double baseRate) => specialist
                 ? SpecialistProductivity.SpecialistRate(n, baseRate, daughter)
                 : baseRate * n.GeneralistTaskEfficiency;
-            double copper = parent.People.HasTech(NeolithicTech.CopperWorking) ? Math.Max(0, inv.CopperTools) * f * intervals / n.ToolCoveragePerWorker : 0;
-            var tools = new ToolCoverageBudget(n, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copper);
+            ToolCoverageBudget tools;
+            if (CopperEconomy.Enabled(cfg))
+            {
+                double outputsPerCopper = CopperEconomy.OutputsPerCopperTool(w, parent);
+                double copperOutputs = Math.Max(0, inv.CopperTools) * f * outputsPerCopper;
+                tools = new ToolCoverageBudget(cfg, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copperOutputs, outputsPerCopper);
+            }
+            else
+            {
+                double copper = parent.People.HasTech(NeolithicTech.CopperWorking) ? Math.Max(0, inv.CopperTools) * f * intervals / n.ToolCoveragePerWorker : 0;
+                tools = new ToolCoverageBudget(n, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copper);
+            }
             if (CultivationEconomy.Enabled(parent) || NeolithicCapabilities.FeatureFishingEnabled(w, parent))
             {
                 // Housing Material and its assembly share the Builder pool and the same step rate (2x the single-step rate), as in the resolver.
@@ -340,6 +350,7 @@ namespace Anthropocene.Simulation
             public readonly HashSet<int> CampTiles;
             public readonly SocialRelocationForecastCache Forecasts;
             public readonly IEmploymentOpportunityProvider Opportunities;
+            public readonly MaterialAccessIndex Materials;
             private readonly Dictionary<long, SourceProjection> sourceProjections
                 = new Dictionary<long, SourceProjection>();
             private readonly Lazy<PlanningIndex> index;
@@ -350,6 +361,7 @@ namespace Anthropocene.Simulation
                 Opportunities = opportunities ?? NeutralEmploymentOpportunityProvider.Instance;
                 Forecasts = forecasts ?? (PhysicalDemography.Enabled(w.Config)
                     ? new SocialRelocationForecastCache(w, w.Camps) : null);
+                Materials = CopperEconomy.Enabled(w.Config) ? MaterialAccessIndex.For(w) : null;
                 index = new Lazy<PlanningIndex>(() => new PlanningIndex(w), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             }
             public void ClearSources(){sourceProjections.Clear();}
@@ -434,7 +446,7 @@ namespace Anthropocene.Simulation
         private sealed class SiteCandidate
         {
             public int Tile, Distance;
-            public double Desirability, Ratio;
+            public double Desirability, Ratio, CopperBonus;
             public SocialNewSiteCapacity Capacity;
         }
 
@@ -774,29 +786,78 @@ namespace Anthropocene.Simulation
             {
                 e.Searches++;
                 var known = new Known(context, camp);
-                int best = -1, bestDistance = 0; double bestScore = -1, bestRatio = -1, bestHuman = 0, bestHerd = double.PositiveInfinity;
+                int best = -1, bestDistance = 0; double bestDesirability = -1, bestRankScore = -1, bestRatio = -1, bestHuman = 0, bestHerd = double.PositiveInfinity;
                 bool shortlistMode = cfg.FissionSiteSelection != FissionSiteSelection.EcologicalSupport;
                 var ranked = shortlistMode ? new List<SiteCandidate>() : null;
-                // Order: D (capped at 1) descending, then the uncapped support ratio descending, then hex distance, then tile ID
+                Dictionary<int, double> copperBonusByTile = null;
+                if (CopperEconomy.Enabled(w, camp) && context.Materials != null && LocalCopperAvailable(w, context.Materials, camp) < 25.0)
+                {
+                    var societyKnown = context.Materials.KnownBySociety(camp.SocietyId);
+                    if (societyKnown.Count > 0)
+                    {
+                        var ch = cfg.Chalcolithic;
+                        int maxRadius = Math.Max(cfg.FissionRadius, ch.MiningOutpostFissionRadius);
+                        Dictionary<int, int> knownCopperBand = null;
+                        for (int i = 0; i < societyKnown.Count; i++)
+                        {
+                            var mk = societyKnown[i];
+                            if (mk == null || mk.ObservedBand <= 0 || ExpeditionEconomy.ResolveMaterial(mk) != MaterialId.Copper)
+                                continue;
+                            int band = Math.Min(4, mk.ObservedBand);
+                            if (knownCopperBand == null) knownCopperBand = new Dictionary<int, int>();
+                            if (!knownCopperBand.TryGetValue(mk.Tile, out int prevBand) || band > prevBand)
+                                knownCopperBand[mk.Tile] = band;
+                        }
+                        if (knownCopperBand != null)
+                        {
+                            copperBonusByTile = new Dictionary<int, double>();
+                            foreach (var pair in knownCopperBand)
+                            {
+                                double bonus = ch.MiningOutpostSiteBonus * (pair.Value / 4.0);
+                                foreach (int adj in w.Map.Radius(pair.Key, 1))
+                                {
+                                    if (w.Map.Distance(camp.Tile, adj) > maxRadius) continue;
+                                    if (!copperBonusByTile.TryGetValue(adj, out double prevBonus) || bonus > prevBonus)
+                                        copperBonusByTile[adj] = bonus;
+                                }
+                            }
+                        }
+                    }
+                }
+                IEnumerable<int> candidateTiles;
+                if (copperBonusByTile != null && copperBonusByTile.Count > 0)
+                {
+                    var tileSet = new HashSet<int>(w.Map.Radius(camp.Tile, cfg.FissionRadius));
+                    foreach (int ct in copperBonusByTile.Keys) tileSet.Add(ct);
+                    candidateTiles = tileSet.OrderBy(n => n);
+                }
+                else
+                {
+                    candidateTiles = w.Map.Radius(camp.Tile, cfg.FissionRadius).OrderBy(n => n);
+                }
+                // Order: D (capped at 1, plus bounded mining-outpost bonus when d >= 0.85) descending,
+                // then the uncapped support ratio descending, then hex distance, then tile ID
                 // (candidates arrive in tile order, so a full tie keeps the lowest ID).
-                foreach (int tile in w.Map.Radius(camp.Tile, cfg.FissionRadius).OrderBy(n => n))
+                foreach (int tile in candidateTiles)
                 {
                     if (!w.Tiles[tile].TraversableLand || !known.Contains(tile) || context.Blocked(tile)) continue;
                     e.Candidates++;
                     double d = Desirability(context, camp, tile, size, regime, projections, e, out double ratio, out var candidateCapacity);
                     int distance = w.Map.Distance(camp.Tile, tile);
+                    double copperBonus = d >= 0.85 && copperBonusByTile != null && copperBonusByTile.TryGetValue(tile, out double cb) ? cb : 0;
+                    double rankScore = d + copperBonus;
                     if (shortlistMode && d > 0 && ratio > 0)
                         ranked.Add(new SiteCandidate { Tile = tile, Distance = distance,
-                            Desirability = d, Ratio = ratio, Capacity = candidateCapacity });
-                    if (best < 0 || d > bestScore || d == bestScore && (ratio > bestRatio || ratio == bestRatio && distance < bestDistance)) { best = tile; bestScore = d; bestRatio = ratio; bestDistance = distance; bestHuman = e.SiteHuman; bestHerd = e.SiteHerd; siteCapacity = candidateCapacity; }
+                            Desirability = d, Ratio = ratio, CopperBonus = copperBonus, Capacity = candidateCapacity });
+                    if (best < 0 || rankScore > bestRankScore || rankScore == bestRankScore && (ratio > bestRatio || ratio == bestRatio && distance < bestDistance)) { best = tile; bestDesirability = d; bestRankScore = rankScore; bestRatio = ratio; bestDistance = distance; bestHuman = e.SiteHuman; bestHerd = e.SiteHerd; siteCapacity = candidateCapacity; }
                 }
-                if (best >= 0 && bestScore > 0 && bestRatio > 0)
+                if (best >= 0 && bestDesirability > 0 && bestRatio > 0)
                 {
                     e.NewTarget = new FissionTarget { Tile = best, Regime = (int)regime, Turn = w.Turn }; e.ClearTarget = false;
-                    e.Desirability = bestScore; siteRatio = bestRatio; siteHuman = bestHuman; siteHerd = bestHerd; cached = e.NewTarget;
+                    e.Desirability = bestDesirability; siteRatio = bestRatio; siteHuman = bestHuman; siteHerd = bestHerd; cached = e.NewTarget;
                     if (shortlistMode)
                     {
-                        shortlist = ranked.OrderByDescending(c => c.Desirability)
+                        shortlist = ranked.OrderByDescending(c => c.Desirability + c.CopperBonus)
                             .ThenByDescending(c => c.Ratio).ThenBy(c => c.Distance).ThenBy(c => c.Tile)
                             .Take(SiteShortlistLimit).ToList();
                         e.Shortlists = 1; e.ShortlistedSites = shortlist.Count;
@@ -869,10 +930,10 @@ namespace Anthropocene.Simulation
                     if (accepted.Count == 0) continue;
                     IOrderedEnumerable<EvaluatedSite> ordered = cfg.FissionSiteSelection
                         == FissionSiteSelection.AcceptedAggregateWelfare
-                        ? accepted.OrderByDescending(c => c.Decision.AggregateWelfareChange)
+                        ? accepted.OrderByDescending(c => c.Decision.AggregateWelfareChange + c.Site.CopperBonus)
                             .ThenByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio)
                             .ThenByDescending(c => c.Decision.MoverUtilityChange)
-                        : accepted.OrderByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio)
+                        : accepted.OrderByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio + c.Site.CopperBonus)
                             .ThenByDescending(c => c.Decision.MoverUtilityChange)
                             .ThenByDescending(c => c.Decision.AggregateWelfareChange);
                     var selected = ordered.ThenBy(c => c.Site.Distance).ThenBy(c => c.Site.Tile).First();
@@ -897,6 +958,38 @@ namespace Anthropocene.Simulation
             e.Workforce = chosenWorkforce;
             e.Propose = chosenDecision.Accepted;
             return e;
+        }
+
+        private static double LocalCopperAvailable(WorldState w, MaterialAccessIndex matIndex, Camp camp)
+        {
+            var r = w.Resources;
+            if (r == null || matIndex == null) return 0;
+            double sum = 0;
+            foreach (int tile in w.Map.Radius(camp.Tile, 1))
+            {
+                if (!w.Tiles[tile].TraversableLand) continue;
+                double surf = r.SurfaceAccessible(tile, MaterialId.Copper);
+                if (surf > 0)
+                {
+                    var sState = matIndex.State("surface:" + tile + ":" + (int)MaterialId.Copper);
+                    sum += Math.Max(0, sState == null ? surf : sState.Remaining);
+                }
+                var sites = matIndex.Sites(tile);
+                for (int i = 0; i < sites.Length; i++)
+                {
+                    var body = sites[i].Body;
+                    var site = sites[i].Site;
+                    double local = r.AccessibleAt(body, site, MaterialId.Copper);
+                    double total = matIndex.Total(body, MaterialId.Copper);
+                    if (local > 0 && total > 0)
+                    {
+                        var bState = matIndex.State("body:" + body.Id + ":" + (int)MaterialId.Copper);
+                        double remaining = bState == null ? total : bState.Remaining;
+                        sum += Math.Max(0, remaining * (local / total));
+                    }
+                }
+            }
+            return sum;
         }
 
         private static void UpdateDecision(Evaluation e, SocialRelocationEvaluation chosenDecision, double threshold)

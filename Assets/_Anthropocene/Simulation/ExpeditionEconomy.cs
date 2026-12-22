@@ -138,7 +138,7 @@ namespace Anthropocene.Simulation
             Enum.IsDefined(typeof(ExpeditionMode), Mode)
             && MaxCrewPercent >= 0 && MaxCrewPercent <= 100
             && (Mode == ExpeditionMode.Target
-                ? TargetTile >= 0 && ExpeditionEconomy.IsExpeditionMaterial(TargetMaterial)
+                ? TargetTile >= 0 && (ExpeditionEconomy.IsExpeditionMaterial(TargetMaterial) || TargetMaterial == MaterialId.Copper)
                 : TargetTile == -1 && TargetMaterial == MaterialId.None);
 
         public string Stamp => Mode + ":" + TargetTile + ":" + (int)TargetMaterial + ":" + MaxCrewPercent + ":" + AllowScouting;
@@ -244,6 +244,9 @@ namespace Anthropocene.Simulation
         public static bool IsExpeditionMaterial(MaterialId material)
             => material == MaterialId.Stone || material == MaterialId.Clay || material == MaterialId.Wood;
 
+        public static bool IsExpeditionMaterial(WorldState w, Camp c, MaterialId material)
+            => IsExpeditionMaterial(material) || (material == MaterialId.Copper && CopperEconomy.Enabled(w, c));
+
         public static ExpeditionPolicy Policy(Camp c) => c?.ExpeditionPolicy ?? new ExpeditionPolicy();
 
         internal static ExpeditionPolicy DefaultPolicy(WorldState w)
@@ -271,7 +274,7 @@ namespace Anthropocene.Simulation
             if (clean.Mode == ExpeditionMode.Target)
             {
                 bool legal = clean.TargetTile >= 0
-                    && IsExpeditionMaterial(clean.TargetMaterial)
+                    && (IsExpeditionMaterial(clean.TargetMaterial) || clean.TargetMaterial == MaterialId.Copper)
                     && legalSites != null
                     && legalSites.Any(s => s != null && s.Tile == clean.TargetTile && s.Material == clean.TargetMaterial);
                 if (!legal)
@@ -375,7 +378,7 @@ namespace Anthropocene.Simulation
                 var k = knownEntries[i];
                 if (k == null || k.Society != c.SocietyId) continue;
                 var mat = ResolveMaterial(k);
-                if (!IsExpeditionMaterial(mat)) continue;
+                if (!IsExpeditionMaterial(w, c, mat)) continue;
                 if (!distances.TryGetValue(k.Tile, out int dist) || dist < 2 || dist > maxRange) continue;
                 var key = (k.Tile, mat);
                 var candidate = new ExpeditionSite
@@ -415,7 +418,7 @@ namespace Anthropocene.Simulation
                 var k = known[i];
                 if (k == null || k.Society != c.SocietyId || k.ObservedBand <= 0) continue;
                 var mat = ResolveMaterial(k);
-                if (!IsExpeditionMaterial(mat)) continue;
+                if (!IsExpeditionMaterial(w, c, mat)) continue;
                 if (w.Map.Distance(c.Tile, k.Tile) >= 2) return true;
             }
             return false;
@@ -619,7 +622,7 @@ namespace Anthropocene.Simulation
         {
             route = default;
             if (policy == null || policy.Mode != ExpeditionMode.Target
-                || policy.TargetTile < 0 || !IsExpeditionMaterial(policy.TargetMaterial))
+                || policy.TargetTile < 0 || !IsExpeditionMaterial(w, c, policy.TargetMaterial))
                 return null;
             int maxRange = EffectiveRange(w, c);
             if (maxRange < 2 || w.Map.Distance(c.Tile, policy.TargetTile) < 2) return null;
@@ -658,7 +661,7 @@ namespace Anthropocene.Simulation
         internal static double FullCapacityYieldPerCrewYear(WorldState w, Camp c, MaterialId material, KnownRouteCost route)
         {
             var expCfg = w.Config.Expeditions;
-            if (expCfg == null || c == null || !IsExpeditionMaterial(material)) return 0;
+            if (expCfg == null || c == null || !IsExpeditionMaterial(w, c, material)) return 0;
             double endurance = EnduranceMultiplier(w, c);
             double effDist = Math.Max(1.0, route.EffectiveDistance);
             double workFraction = Math.Max(0.0, 1.0 - (2.0 * effDist * expCfg.TravelDaysPerHex) / (expCfg.TripCycleDays * endurance));
@@ -883,12 +886,14 @@ namespace Anthropocene.Simulation
             double stoneShortfall,
             double clayShortfall,
             double woodShortfall,
-            PlanningIndex index = null)
+            PlanningIndex index = null,
+            double copperShortfall = 0)
         {
             var result = new List<ExpeditionSiteCandidate>();
             if (!Enabled(w) || c == null || c.Population <= 0 || w.MaterialKnowledge == null || w.MaterialKnowledge.Count == 0)
                 return result;
-            if (!(stoneShortfall > 1e-9 || clayShortfall > 1e-9 || woodShortfall > 1e-9))
+            bool allowCopper = copperShortfall > 1e-9 && CopperEconomy.Enabled(w, c);
+            if (!(stoneShortfall > 1e-9 || clayShortfall > 1e-9 || woodShortfall > 1e-9 || allowCopper))
                 return result;
             var knownEntries = MaterialAccessIndex.For(w).KnownBySociety(c.SocietyId);
             if (knownEntries.Count == 0) return result;
@@ -901,7 +906,8 @@ namespace Anthropocene.Simulation
             bool WantsMaterial(MaterialId mat)
                 => (mat == MaterialId.Stone && stoneShortfall > 1e-9)
                     || (mat == MaterialId.Clay && clayShortfall > 1e-9)
-                    || (mat == MaterialId.Wood && woodShortfall > 1e-9);
+                    || (mat == MaterialId.Wood && woodShortfall > 1e-9)
+                    || (mat == MaterialId.Copper && allowCopper);
 
             var bestByTileMaterial = new Dictionary<(int Tile, MaterialId Material), ExpeditionSiteCandidate>();
             for (int i = 0; i < knownEntries.Count; i++)
@@ -1496,10 +1502,10 @@ namespace Anthropocene.Simulation
         // Step 4b of the 3-step material barrier: resolve all active Perform Expedition plans
         // with proportional finite-stock contention, zero entity-ID bias, Wood materialization,
         // Camp.Inventory crediting, unused food refunds, MaterialKnowledge refresh, and canonical reports.
-        internal static Dictionary<int, (double Stone, double Clay, double Wood)> Resolve(
+        internal static Dictionary<int, (double Stone, double Clay, double Wood, double Copper)> Resolve(
             WorldState w, TurnRecord record, TurnHorizon horizon, Action<int> touch)
         {
-            var deliveredByCamp = new Dictionary<int, (double Stone, double Clay, double Wood)>();
+            var deliveredByCamp = new Dictionary<int, (double Stone, double Clay, double Wood, double Copper)>();
             if (!Enabled(w)) return deliveredByCamp;
             using var profile = PhaseProfile.Scope("Expedition.Resolve");
 
@@ -1715,11 +1721,13 @@ namespace Anthropocene.Simulation
                         if (material == MaterialId.Stone) camp.Inventory.Stone += delivered;
                         else if (material == MaterialId.Clay) camp.Inventory.Clay += delivered;
                         else if (material == MaterialId.Wood) camp.Inventory.Wood += delivered;
+                        else if (material == MaterialId.Copper) camp.Inventory.CopperOre += delivered;
 
                         deliveredByCamp.TryGetValue(camp.Id, out var prevDeliv);
                         if (material == MaterialId.Stone) prevDeliv.Stone += delivered;
                         else if (material == MaterialId.Clay) prevDeliv.Clay += delivered;
                         else if (material == MaterialId.Wood) prevDeliv.Wood += delivered;
+                        else if (material == MaterialId.Copper) prevDeliv.Copper += delivered;
                         deliveredByCamp[camp.Id] = prevDeliv;
                     }
 
@@ -1830,15 +1838,22 @@ namespace Anthropocene.Simulation
             var surveyMemory = society?.SurveyMemory;
             double maxSurveyAgeDays = expCfg.SurveyMemoryYears * cfg.DaysPerYear + 1e-8;
 
-            // 1. MaterialSearch (Stone | Clay | Wood)
+            // 1. MaterialSearch (Stone | Clay | Wood | Copper)
             if (CultivationEconomy.EconomyEnabled(w, c))
             {
-                double accStone, accClay, accWood;
+                bool copperActive = CopperEconomy.Enabled(w, c);
+                double accStone, accClay, accWood, accCopper = 0;
                 if (alloc != null)
                 {
                     accStone = Math.Max(0, alloc.AccessibleStone);
                     accClay = Math.Max(0, alloc.AccessibleClay);
                     accWood = Math.Max(0, alloc.AccessibleWood);
+                    if (copperActive)
+                    {
+                        var local = MaterialEconomy.KnownSources(w, c, w.Days);
+                        for (int i = 0; i < local.Length; i++)
+                            if (local[i].Material == MaterialId.Copper) accCopper += Math.Max(0, local[i].Available);
+                    }
                 }
                 else
                 {
@@ -1850,6 +1865,7 @@ namespace Anthropocene.Simulation
                         if (src.Material == MaterialId.Stone) accStone += Math.Max(0, src.Available);
                         else if (src.Material == MaterialId.Clay) accClay += Math.Max(0, src.Available);
                         else if (src.Material == MaterialId.Wood) accWood += Math.Max(0, src.Available);
+                        else if (copperActive && src.Material == MaterialId.Copper) accCopper += Math.Max(0, src.Available);
                     }
                 }
 
@@ -1866,9 +1882,9 @@ namespace Anthropocene.Simulation
                     if (r.ConstructionMaterial > 0) recipeConstruction = true;
                 }
 
-                double reqStone = 0, reqClay = 0, reqWood = 0, reqConstruction = 0;
-                bool blockStone = false, blockClay = false, blockWood = false;
-                bool highClassStone = false, highClassClay = false, highClassWood = false;
+                double reqStone = 0, reqClay = 0, reqWood = 0, reqConstruction = 0, reqCopper = 0;
+                bool blockStone = false, blockClay = false, blockWood = false, blockCopper = false;
+                bool highClassStone = false, highClassClay = false, highClassWood = false, highClassCopper = false;
 
                 if (alloc != null)
                 {
@@ -1881,6 +1897,13 @@ namespace Anthropocene.Simulation
                     foreach (var q in alloc.Requests)
                     {
                         if (q == null || q.Bundle == null || !(q.Units > 1e-6)) continue;
+                        if (copperActive && q.Bundle.Outputs.TryGetValue(CraftGood.CopperSmelting, out double smeltPerUnit) && smeltPerUnit > 0)
+                        {
+                            reqCopper += smeltPerUnit * cfg.Chalcolithic.OrePerIngot * q.Units;
+                            if (q.Unmet == "material shortage" && q.Granted + 1e-6 < q.Units) blockCopper = true;
+                            if (q.Class == DemandController.ServiceClass.Protected || q.Class == DemandController.ServiceClass.Continuity)
+                                highClassCopper = true;
+                        }
                         if (q.Class != DemandController.ServiceClass.Protected
                             && q.Class != DemandController.ServiceClass.Continuity
                             && q.Class != DemandController.ServiceClass.Recovery)
@@ -1996,6 +2019,15 @@ namespace Anthropocene.Simulation
                     }
                 }
 
+                if (copperActive && accCopper <= 1e-9 && c.Inventory.CopperOre < 4.0 && c.Inventory.CopperIngots < 2.0)
+                {
+                    var ch = cfg.Chalcolithic;
+                    double targetTools = CopperEconomy.TargetCopperTools(w, c, cfg.TurnDays / cfg.DaysPerYear, c.Population);
+                    double missingTools = Math.Max(0, targetTools - c.Inventory.CopperTools);
+                    double domesticOreNeed = Math.Max(4.0, missingTools * ch.IngotsPerCopperTool * ch.OrePerIngot);
+                    reqCopper = Math.Max(reqCopper, domesticOreNeed);
+                }
+
                 var knownEntries = MaterialAccessIndex.For(w).KnownBySociety(c.SocietyId);
                 void EvaluateMaterial(MaterialId mat, double inv, double acc, double req, bool blocked, bool highClass, bool activeRecipe)
                 {
@@ -2010,7 +2042,9 @@ namespace Anthropocene.Simulation
                     double urgency = capped
                         ? (highClass ? 0.55 + 0.45 * severity : 0.40 + 0.45 * severity)
                         : 0.28 + 0.32 * severity;
-                    urgency = Numbers.Clamp(urgency, 0.10, 1.0);
+                    urgency = mat == MaterialId.Copper
+                        ? Numbers.Clamp(urgency, 0.32, 0.72)
+                        : Numbers.Clamp(urgency, 0.10, 1.0);
 
                     int hintTile = -1;
                     int bestDist = int.MaxValue;
@@ -2047,6 +2081,8 @@ namespace Anthropocene.Simulation
                 EvaluateMaterial(MaterialId.Stone, c.Inventory.Stone, accStone, reqStone, blockStone, highClassStone, recipeStone);
                 EvaluateMaterial(MaterialId.Clay, c.Inventory.Clay, accClay, reqClay, blockClay, highClassClay, recipeClay);
                 EvaluateMaterial(MaterialId.Wood, c.Inventory.Wood, accWood, reqWood, blockWood, highClassWood, recipeWood);
+                if (copperActive)
+                    EvaluateMaterial(MaterialId.Copper, c.Inventory.CopperOre, accCopper, reqCopper, blockCopper, highClassCopper, activeRecipe: true);
             }
 
             // 2. PastureSearch
@@ -2487,6 +2523,7 @@ namespace Anthropocene.Simulation
                         if (w.CanEnter(t, true, camp)) surveyTiles.Add(t);
                     }
                     if (surveyTiles.Count == 0) continue;
+                    CopperEconomy.RecordProspecting(w, society, hunter, record);
                 }
                 else
                 {
@@ -2746,8 +2783,8 @@ namespace Anthropocene.Simulation
                     if (policy.TargetTile >= tileCount)
                         throw new InvalidOperationException("Expedition policy target tile is out of map bounds.");
                     if (policy.Mode == ExpeditionMode.Target
-                        && (policy.TargetTile < 0 || policy.TargetTile >= tileCount || !IsExpeditionMaterial(policy.TargetMaterial)))
-                        throw new InvalidOperationException("Expedition target policy requires a valid tile and Stone, Clay, or Wood.");
+                        && (policy.TargetTile < 0 || policy.TargetTile >= tileCount || !IsExpeditionMaterial(w, camp, policy.TargetMaterial)))
+                        throw new InvalidOperationException("Expedition target policy requires a valid tile and extractable expedition material.");
                 }
             }
 

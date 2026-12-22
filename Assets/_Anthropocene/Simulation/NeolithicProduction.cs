@@ -54,12 +54,12 @@ namespace Anthropocene.Simulation
         public static readonly string[] Convergence = { WheelAndAxle, CopperWorking };
     }
     // Append new values so existing saved/history enum ordinals remain stable.
-    public enum CraftGood { HandTools, Pots, Cloth, FarmTools, Housing, Tools, AnimalFabric, LightHousing, HerdingTools, HousingMaterial, FishingTools, CanalConstruction, CanalMaintenance, CivicConstruction, CivicMaintenance, SanitationConstruction, SanitationMaintenance, KilnConstruction, KilnPots, WeirConstruction }
+    public enum CraftGood { HandTools, Pots, Cloth, FarmTools, Housing, Tools, AnimalFabric, LightHousing, HerdingTools, HousingMaterial, FishingTools, CanalConstruction, CanalMaintenance, CivicConstruction, CivicMaintenance, SanitationConstruction, SanitationMaintenance, KilnConstruction, KilnPots, WeirConstruction, SmelterConstruction, CopperSmelting, CopperTools }
     public sealed class CraftRecipe
     {
         public CraftGood Good;
         public string Specialist, Track;
-        public double Rate, Stone, Clay, Wood, PlantFood, AnimalFood, AnimalFabric, ConstructionMaterial, HousingMaterial;
+        public double Rate, Stone, Clay, Wood, PlantFood, AnimalFood, AnimalFabric, ConstructionMaterial, HousingMaterial, CopperOre, CopperIngots;
         public bool Equipment, SpecialistOnly, HusbandryOnly, AgricultureOnly, AgricultureOrFishing, FishingOnly;
     }
     [Serializable]
@@ -73,6 +73,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double AnimalFood, AnimalFabric;
         // Portable Housing Material consumed by a Housing assembly receipt.
         [System.Runtime.Serialization.OptionalField] public double HousingMaterial;
+        [System.Runtime.Serialization.OptionalField] public double CopperOre, CopperIngots, CopperIngotsRecovered;
     }
     // Opt-in, transient explanation of one production attempt. It is populated
     // only with ResolutionMetrics.CaptureCraftWorkDiagnostics and never saved.
@@ -92,9 +93,14 @@ namespace Anthropocene.Simulation
     }
     public sealed class ToolCoverageBudget
     {
-        // Hand and regular tools are consumable output capacity.  Copper retains
-        // the old worker-coverage hook until its own durability contract exists.
+        private static readonly int[] HighFirst = { 2, 1, 0 };
+        private static readonly int[] LowFirst = { 0, 1, 2 };
+        // Hand and regular tools are consumable output capacity. Under Chalcolithic,
+        // CopperTools also use consumable output capacity with targeted multipliers;
+        // legacy worlds retain the pre-Slice-A worker-coverage hook bit-for-bit.
         private readonly double[] remaining, housingMultipliers, consumed;
+        private readonly bool chalcolithic;
+        private readonly double outputsPerCopper, copperBuilderMultiplier, copperCraftMultiplier;
         // Equipment outputs one Hand Tool or one Regular Tool covers.
         public const double OutputsPerHandTool = 1, OutputsPerTool = 4;
         public double Remaining => remaining[0] + remaining[1] + remaining[2];
@@ -104,20 +110,54 @@ namespace Anthropocene.Simulation
         public ToolCoverageBudget(WorldState w, Camp c, double intervals, double limit = double.PositiveInfinity)
         {
             var n = w.Config.Neolithic;
-            remaining = new[] { c.Inventory.HandTools, c.Inventory.Tools * OutputsPerTool, c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools * intervals / n.ToolCoveragePerWorker : 0 }.ToArray();
-            consumed = new double[3];
-            // The old argument was a worker-time ceiling.  Physical inventory is
-            // now the authoritative budget; callers keep the argument only for
-            // source compatibility and it must not reintroduce worker-count wear.
-            housingMultipliers = new[] { n.HandToolsHousingMultiplier, n.ImprovedToolsHousingMultiplier, n.CopperToolsHousingMultiplier };
+            if (CopperEconomy.Enabled(w.Config))
+            {
+                var ch = w.Config.Chalcolithic;
+                chalcolithic = true;
+                outputsPerCopper = CopperEconomy.OutputsPerCopperTool(w, c);
+                copperBuilderMultiplier = ch.CopperBuilderMultiplier;
+                copperCraftMultiplier = ch.CopperCraftMultiplier;
+                remaining = new[] { Math.Max(0, c.Inventory.HandTools), Math.Max(0, c.Inventory.Tools) * OutputsPerTool, Math.Max(0, c.Inventory.CopperTools) * outputsPerCopper };
+                consumed = new double[3];
+                housingMultipliers = new[] { n.HandToolsHousingMultiplier, n.ImprovedToolsHousingMultiplier, ch.CopperBuilderMultiplier };
+            }
+            else
+            {
+                chalcolithic = false;
+                outputsPerCopper = 0;
+                copperBuilderMultiplier = n.CopperToolsHousingMultiplier;
+                copperCraftMultiplier = 1;
+                remaining = new[] { c.Inventory.HandTools, c.Inventory.Tools * OutputsPerTool, c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools * intervals / n.ToolCoveragePerWorker : 0 }.ToArray();
+                consumed = new double[3];
+                // The old argument was a worker-time ceiling.  Physical inventory is
+                // now the authoritative budget; callers keep the argument only for
+                // source compatibility and it must not reintroduce worker-count wear.
+                housingMultipliers = new[] { n.HandToolsHousingMultiplier, n.ImprovedToolsHousingMultiplier, n.CopperToolsHousingMultiplier };
+            }
         }
         // A budget over explicit remaining capacities (Hand Tool outputs, Regular Tool outputs, Copper worker time), for pure estimators
         // that price work a camp does not yet own (Fission.DaughterShelter). Same grade multipliers and waterfall as the camp form.
         internal ToolCoverageBudget(NeolithicConfig n, double handOutputs, double toolOutputs, double copperWorkerTime)
         {
+            chalcolithic = false;
+            outputsPerCopper = 0;
+            copperBuilderMultiplier = n.CopperToolsHousingMultiplier;
+            copperCraftMultiplier = 1;
             remaining = new[] { Math.Max(0, handOutputs), Math.Max(0, toolOutputs), Math.Max(0, copperWorkerTime) };
             consumed = new double[3];
             housingMultipliers = new[] { n.HandToolsHousingMultiplier, n.ImprovedToolsHousingMultiplier, n.CopperToolsHousingMultiplier };
+        }
+        // Chalcolithic pure-estimator form where copperOutputs are consumable output units (Fission.DaughterShelter).
+        internal ToolCoverageBudget(SimulationConfig cfg, double handOutputs, double toolOutputs, double copperOutputs, double outputsPerCopperTool)
+        {
+            var n = cfg.Neolithic;
+            chalcolithic = CopperEconomy.Enabled(cfg);
+            outputsPerCopper = Math.Max(1e-12, outputsPerCopperTool);
+            copperBuilderMultiplier = chalcolithic ? cfg.Chalcolithic.CopperBuilderMultiplier : n.CopperToolsHousingMultiplier;
+            copperCraftMultiplier = chalcolithic ? cfg.Chalcolithic.CopperCraftMultiplier : 1;
+            remaining = new[] { Math.Max(0, handOutputs), Math.Max(0, toolOutputs), Math.Max(0, copperOutputs) };
+            consumed = new double[3];
+            housingMultipliers = new[] { n.HandToolsHousingMultiplier, n.ImprovedToolsHousingMultiplier, copperBuilderMultiplier };
         }
         public ToolCoverageBudget(WorldState w, Camp c, TurnHorizon horizon, double limit = double.PositiveInfinity)
             : this(w, c, horizon.ReferenceIntervals, limit) { }
@@ -129,34 +169,56 @@ namespace Anthropocene.Simulation
             if (output <= 0) return;
             if (good == CraftGood.HandTools) remaining[0] += output;
             else if (good == CraftGood.Tools) remaining[1] += output * OutputsPerTool;
+            else if (chalcolithic && good == CraftGood.CopperTools) remaining[2] += output * outputsPerCopper;
+        }
+        internal void SyncCopperTools(double inventoryCopperTools)
+        {
+            if (!chalcolithic) return;
+            remaining[2] = Math.Max(0, inventoryCopperTools) * outputsPerCopper;
+        }
+        internal void DebitCopperTools(double wornTools)
+        {
+            if (!chalcolithic || !(wornTools > 0)) return;
+            remaining[2] = Math.Max(0, remaining[2] - wornTools * outputsPerCopper);
         }
         // Housing Material and the assembly steps share the Builder tool multiplier.
         internal static bool IsHousingWork(CraftGood good) => good == CraftGood.Housing || good == CraftGood.LightHousing || good == CraftGood.HousingMaterial;
+        private double GradeMultiplier(CraftGood good, int grade)
+        {
+            if (!chalcolithic) return IsHousingWork(good) ? housingMultipliers[grade] : 1;
+            if (grade == 2)
+                return CopperEconomy.IsBuilderConstructionWork(good) ? copperBuilderMultiplier
+                    : CopperEconomy.IsCopperCraftWork(good) ? copperCraftMultiplier : 1.0;
+            return IsHousingWork(good) ? housingMultipliers[grade] : 1.0;
+        }
+        private int[] WaterfallOrder(CraftGood good)
+        {
+            if (!chalcolithic) return IsHousingWork(good) ? HighFirst : LowFirst;
+            return GradeMultiplier(good, 2) > 1.0 || IsHousingWork(good) ? HighFirst : LowFirst;
+        }
         // Pure: the worker time Spend would charge for `output`, without debiting
         // tools. Housing Material takes the time its assembly step would take.
         public double Time(CraftGood good, double rate, double output)
         {
-            bool housing = IsHousingWork(good);
             double used = 0; output = Math.Max(0, output);
-            foreach (int grade in housing ? new[] { 2, 1, 0 } : new[] { 0, 1, 2 })
+            foreach (int grade in WaterfallOrder(good))
             {
-                double multiplier = housing ? housingMultipliers[grade] : 1;
+                double multiplier = GradeMultiplier(good, grade);
                 if (multiplier <= 0 || output <= 0) continue;
-                double covered = grade == 2 ? Math.Min(remaining[grade] * rate * multiplier, output) : Math.Min(remaining[grade], output);
+                double covered = !chalcolithic && grade == 2 ? Math.Min(remaining[grade] * rate * multiplier, output) : Math.Min(remaining[grade], output);
                 used += covered / (rate * multiplier); output -= covered;
             }
             return used;
         }
         public double Capacity(CraftGood good, double rate, double labor)
         {
-            bool housing = IsHousingWork(good);
             double output = 0;
-            foreach (int grade in housing ? new[] { 2, 1, 0 } : new[] { 0, 1, 2 })
+            foreach (int grade in WaterfallOrder(good))
             {
-                double multiplier = housing ? housingMultipliers[grade] : 1;
+                double multiplier = GradeMultiplier(good, grade);
                 if (multiplier <= 0) continue;
                 double time;
-                if (grade == 2)
+                if (!chalcolithic && grade == 2)
                 {
                     time = Math.Min(remaining[grade], labor);
                     output += time * rate * multiplier;
@@ -200,13 +262,12 @@ namespace Anthropocene.Simulation
         }
         public double Spend(CraftGood good, double rate, double output)
         {
-            bool housing = IsHousingWork(good);
             double used = 0;
-            foreach (int grade in housing ? new[] { 2, 1, 0 } : new[] { 0, 1, 2 })
+            foreach (int grade in WaterfallOrder(good))
             {
-                double multiplier = housing ? housingMultipliers[grade] : 1;
+                double multiplier = GradeMultiplier(good, grade);
                 if (multiplier <= 0) continue;
-                if (grade == 2)
+                if (!chalcolithic && grade == 2)
                 {
                     double time = Math.Min(remaining[grade], Math.Max(0, output) / (rate * multiplier));
                     remaining[grade] = Math.Max(0, remaining[grade] - time); output -= time * rate * multiplier; used += time;
@@ -215,7 +276,8 @@ namespace Anthropocene.Simulation
                 {
                     double units = Math.Min(remaining[grade], Math.Max(0, output));
                     remaining[grade] = Math.Max(0, remaining[grade] - units); output -= units;
-                    consumed[grade] += units / (grade == 0 ? OutputsPerHandTool : OutputsPerTool);
+                    double perTool = grade == 0 ? OutputsPerHandTool : grade == 1 ? OutputsPerTool : outputsPerCopper;
+                    consumed[grade] += perTool > 0 ? units / perTool : 0;
                     used += units / (rate * multiplier);
                 }
             }
@@ -299,12 +361,13 @@ namespace Anthropocene.Simulation
         {
             CraftGood.CanalConstruction, CraftGood.CanalMaintenance,
             CraftGood.CivicConstruction, CraftGood.CivicMaintenance,
-            CraftGood.SanitationConstruction, CraftGood.SanitationMaintenance, CraftGood.KilnConstruction, CraftGood.WeirConstruction
+            CraftGood.SanitationConstruction, CraftGood.SanitationMaintenance, CraftGood.KilnConstruction, CraftGood.WeirConstruction,
+            CraftGood.SmelterConstruction
         };
         public static bool IsInfrastructureGood(CraftGood good)
-            => good == CraftGood.WeirConstruction || KilnEconomy.Infrastructure(good) || IrrigationEconomy.InfrastructureGood(good) || CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good);
+            => good == CraftGood.WeirConstruction || KilnEconomy.Infrastructure(good) || CopperEconomy.Infrastructure(good) || IrrigationEconomy.InfrastructureGood(good) || CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good);
         internal static double InfrastructureDemand(ProductionOrder order, CraftGood good)
-            => good == CraftGood.WeirConstruction ? order?.WeirConstruction ?? 0 : KilnEconomy.Infrastructure(good) ? order?.KilnConstruction ?? 0 : IrrigationEconomy.InfrastructureGood(good) ? IrrigationEconomy.Demand(order, good)
+            => good == CraftGood.WeirConstruction ? order?.WeirConstruction ?? 0 : KilnEconomy.Infrastructure(good) ? order?.KilnConstruction ?? 0 : CopperEconomy.Infrastructure(good) ? order?.SmelterConstruction ?? 0 : IrrigationEconomy.InfrastructureGood(good) ? IrrigationEconomy.Demand(order, good)
                 : CivicGovernance.IsCivicGood(good) || CivicGovernance.IsSanitationGood(good) ? CivicGovernance.Demand(order, good) : 0;
         internal static void SetInfrastructureDemand(ProductionOrder order, CraftGood good, double amount)
         {
@@ -312,6 +375,7 @@ namespace Anthropocene.Simulation
             double value = Math.Max(0, amount);
             if (good == CraftGood.WeirConstruction) order.WeirConstruction = value;
             else if (good == CraftGood.KilnConstruction) order.KilnConstruction = value;
+            else if (good == CraftGood.SmelterConstruction) order.SmelterConstruction = value;
             else if (good == CraftGood.CanalConstruction && order.Irrigation != null) order.Irrigation.Construction = value;
             else if (good == CraftGood.CanalMaintenance && order.Irrigation != null) order.Irrigation.Upkeep = value;
             else if (good == CraftGood.CivicConstruction && order.Civic != null) order.Civic.Construction = value;
@@ -387,6 +451,18 @@ namespace Anthropocene.Simulation
                     new CraftRecipe { Good = CraftGood.KilnPots, Specialist = WorkforceRoles.Potter, Track = NeolithicTech.Pottery,
                         Rate = n.PotsOutput * config.Kilns.OutputMultiplier, Clay = n.ClayPerPot, Wood = config.Kilns.FuelPerPot, Equipment = true, SpecialistOnly = true }
                 }).ToArray();
+            if (CopperEconomy.Enabled(config))
+            {
+                var ch = config.Chalcolithic;
+                recipes = recipes.Concat(new[] {
+                    new CraftRecipe { Good = CraftGood.SmelterConstruction, Specialist = WorkforceRoles.Builder, Track = NeolithicTech.Construction,
+                        Rate = config.BaseDays / config.DaysPerYear / ch.SmelterBuilderYears, HousingMaterial = ch.SmelterHousingMaterials, Equipment = true, SpecialistOnly = false },
+                    new CraftRecipe { Good = CraftGood.CopperSmelting, Specialist = WorkforceRoles.Toolmaker, Track = NeolithicTech.Toolmaking,
+                        Rate = ch.SmeltingOutputPerBaseDays, CopperOre = ch.OrePerIngot, Wood = ch.WoodFuelPerIngot, Equipment = false, SpecialistOnly = false },
+                    new CraftRecipe { Good = CraftGood.CopperTools, Specialist = WorkforceRoles.Toolmaker, Track = NeolithicTech.Toolmaking,
+                        Rate = ch.CopperToolOutputPerBaseDays, CopperIngots = ch.IngotsPerCopperTool, Equipment = false, SpecialistOnly = false }
+                }).ToArray();
+            }
             return recipes;
         }
         public static double Stock(Camp c, CraftGood good)
@@ -404,9 +480,11 @@ namespace Anthropocene.Simulation
                 case CraftGood.HerdingTools: return c.Inventory.HerdingTools;
                 case CraftGood.HousingMaterial: return c.Inventory.HousingMaterial;
                 case CraftGood.FishingTools: return c.Inventory.FishingTools;
+                case CraftGood.CopperSmelting: return c.Inventory.CopperIngots;
+                case CraftGood.CopperTools: return c.Inventory.CopperTools;
                 case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance:
                 case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance:
-                case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: return 0;
+                case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: case CraftGood.SmelterConstruction: return 0;
                 default: throw new ArgumentOutOfRangeException(nameof(good), good, "Unknown craft good.");
             }
         }
@@ -419,7 +497,10 @@ namespace Anthropocene.Simulation
                 case CraftGood.Cloth: return c.CraftingPriorities.Cloth;
                 case CraftGood.FarmTools: return c.CraftingPriorities.FarmTools;
                 case CraftGood.Housing: return c.CraftingPriorities.Housing;
-                case CraftGood.Tools: return c.CraftingPriorities.Tools;
+                case CraftGood.Tools:
+                case CraftGood.SmelterConstruction:
+                case CraftGood.CopperSmelting:
+                case CraftGood.CopperTools: return c.CraftingPriorities.Tools;
                 case CraftGood.AnimalFabric: return c.CraftingPriorities.AnimalFabric;
                 case CraftGood.LightHousing: return c.CraftingPriorities.LightHousing;
                 case CraftGood.HerdingTools: return c.CraftingPriorities.HerdingTools;
@@ -434,6 +515,7 @@ namespace Anthropocene.Simulation
         public static bool RecipeAvailable(WorldState w, Camp c, CraftRecipe recipe)
         {
             if (recipe == null) return false;
+            if (CopperEconomy.IsCopperRecipe(recipe.Good) && !CopperEconomy.Enabled(w, c)) return false;
             if (recipe.Good == CraftGood.WeirConstruction && !WeirEconomy.Enabled(w,c)) return false;
             if ((recipe.Good == CraftGood.KilnPots || recipe.Good == CraftGood.KilnConstruction) && !KilnEconomy.Enabled(w, c)) return false;
             if (IrrigationEconomy.InfrastructureGood(recipe.Good) && (!IrrigationEconomy.Enabled(w) || !c.People.HasTech(NeolithicTech.Irrigation))) return false;
@@ -449,8 +531,15 @@ namespace Anthropocene.Simulation
             if (recipe.FishingOnly && !NeolithicCapabilities.ResidentFishingEnabled(w, c)) return false;
             return true;
         }
-        // Schedule position: Housing Material sits immediately before the Housing assembly that consumes it.
-        internal static double ScheduleKey(CraftGood good) => good == CraftGood.HousingMaterial ? (int)CraftGood.Housing - .5 : (int)good;
+        internal static bool IsSupplyLayerGood(CraftGood good)
+            => good == CraftGood.HandTools || good == CraftGood.Tools
+               || good == CraftGood.CopperSmelting || good == CraftGood.CopperTools;
+        // Schedule position: CopperSmelting precedes CopperTools ahead of lithic toolmaking; Housing Material sits immediately before Housing.
+        internal static double ScheduleKey(CraftGood good)
+            => good == CraftGood.CopperSmelting ? -2
+            : good == CraftGood.CopperTools ? -1
+            : good == CraftGood.HousingMaterial ? (int)CraftGood.Housing - .5
+            : (int)good;
         // One Builder pool makes Housing Material and assembles it in the same turn.
         // Largest material amount m <= demand whose making plus the assembly of
         // min(m + stock, tool capacity) fits in `labor`. Both steps have the same
@@ -598,7 +687,22 @@ namespace Anthropocene.Simulation
             if (good == CraftGood.HousingMaterial)
                 return Math.Max(0, Demand(w, c, CraftGood.Housing, years, residentPopulation, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order) +
                     (w.Config.Agriculture == null ? 0 : IrrigationEconomy.Demand(order, CraftGood.CanalConstruction) * CanalConstructionMaterials(w.Config) + IrrigationEconomy.Demand(order, CraftGood.CanalMaintenance) * w.Config.Agriculture.UpkeepHousingMaterials) +
-                    CivicGovernance.InfrastructureHousingMaterials(w.Config, order) + (order?.KilnConstruction ?? 0) * (w.Config.Kilns?.HousingMaterials ?? 0) - (Math.Max(0, c.Inventory.HousingMaterial) - c.TradeExport(CraftGood.HousingMaterial)));
+                    CivicGovernance.InfrastructureHousingMaterials(w.Config, order) + (order?.KilnConstruction ?? 0) * (w.Config.Kilns?.HousingMaterials ?? 0) + (order?.SmelterConstruction ?? 0) * (w.Config.Chalcolithic?.SmelterHousingMaterials ?? 0) - (Math.Max(0, c.Inventory.HousingMaterial) - c.TradeExport(CraftGood.HousingMaterial)));
+            if (good == CraftGood.CopperTools)
+            {
+                if (!CopperEconomy.Enabled(w, c)) return 0;
+                if (order != null && order.HasCeilings) return Math.Max(0, order.Ceiling(CraftGood.CopperTools));
+                return Math.Max(0, CopperEconomy.TargetCopperTools(w, c, years, residents) - Math.Max(0, c.Inventory.CopperTools - c.TradeExport(CraftGood.CopperTools)));
+            }
+            if (good == CraftGood.CopperSmelting)
+            {
+                if (!CopperEconomy.Enabled(w, c)) return 0;
+                if (order != null && order.HasCeilings) return Math.Max(0, order.Ceiling(CraftGood.CopperSmelting));
+                double toolsMissing = Math.Max(0, CopperEconomy.TargetCopperTools(w, c, years, residents) - Math.Max(0, c.Inventory.CopperTools - c.TradeExport(CraftGood.CopperTools)));
+                double ingotNeed = toolsMissing * w.Config.Chalcolithic.IngotsPerCopperTool;
+                double freeIngots = Math.Max(0, c.Inventory.CopperIngots - c.TradeExport(CraftGood.CopperSmelting));
+                return Math.Min(CopperEconomy.SmelterService(w, c, years), Math.Max(0, ingotNeed - freeIngots));
+            }
             if (good == CraftGood.HandTools || good == CraftGood.Tools)
             {
                 var tools = ToolReplacementDemands(w, c, years, residents, fieldWorkAlreadyResolved, potsAlreadyDecayed, knownSources, order);
@@ -699,7 +803,8 @@ namespace Anthropocene.Simulation
             double plant = c.PlantFood, animalFood = c.AnimalFood, animalFabric = c.Inventory.AnimalFabric, housingMaterial = Math.Max(0, c.Inventory.HousingMaterial), useful = 0, copperOutput = 0;
             double generalistUseful = 0, generalistEffort = 0;
             double referenceIntervals = IntervalsForYears(w, years);
-            double copperLabor = c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools * referenceIntervals / n.ToolCoveragePerWorker : 0;
+            bool chalcolithic = CopperEconomy.Enabled(w.Config);
+            double copperLabor = !chalcolithic && c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools * referenceIntervals / n.ToolCoveragePerWorker : 0;
             var labor = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToDictionary(role => role, role => c.Workforce.Assignments.Where(a => a.Role == role).Sum(a => a.Population) * referenceIntervals);
             // Automation persists EquipmentTarget as the number of workers
             // reserved for the next feasible equipment plan.  A depleted camp
@@ -798,7 +903,7 @@ namespace Anthropocene.Simulation
                     if (recipe.Equipment) generalistUseful += amount;
                     generalistEffort += amount / rate;
                 }
-                if (recipe.Equipment)
+                if (!chalcolithic && recipe.Equipment)
                 {
                     double copperRate = rate * (recipe.Good == CraftGood.Housing || recipe.Good == CraftGood.LightHousing ? n.CopperToolsHousingMultiplier : 1);
                     double copperAmount = Math.Min(amount, copperLabor * copperRate);
@@ -821,10 +926,10 @@ namespace Anthropocene.Simulation
                 housingPlan.Settle(recipe, role);
             }
             double capacity = c.Inventory.HandTools + c.Inventory.Tools * ToolCoverageBudget.OutputsPerTool;
-            // Copper remains the legacy worker-time hook. Its contribution above
-            // follows each useful recipe's actual rate and Housing multiplier;
-            // there is no Copper output-capacity multiplier or wear.
-            capacity += copperOutput;
+            if (chalcolithic)
+                capacity += Math.Max(0, c.Inventory.CopperTools) * CopperEconomy.OutputsPerCopperTool(w, c);
+            else
+                capacity += copperOutput;
             double deficit = Math.Max(0, useful - capacity);
             var regularRecipe = Recipes(w.Config).Single(r => r.Good == CraftGood.Tools);
             // Regular Tools hold their place in the same access order: Wood that
@@ -1019,6 +1124,23 @@ namespace Anthropocene.Simulation
         public static double HousingMultiplier(WorldState w, Camp c, double workers)
         {
             var n = w.Config.Neolithic;
+            if (CopperEconomy.Enabled(w.Config))
+            {
+                double copperOut = Math.Max(0, c.Inventory.CopperTools) * CopperEconomy.OutputsPerCopperTool(w, c);
+                double toolOut = Math.Max(0, c.Inventory.Tools) * ToolCoverageBudget.OutputsPerTool;
+                double handOut = Math.Max(0, c.Inventory.HandTools);
+                double totalOut = copperOut + toolOut + handOut;
+                if (totalOut <= 0) return n.HandToolsHousingMultiplier;
+                double needOut = Math.Max(1.0, workers);
+                double useCopper = Math.Min(needOut, copperOut);
+                double useTool = Math.Min(needOut - useCopper, toolOut);
+                double useHand = Math.Min(needOut - useCopper - useTool, handOut);
+                double used = useCopper + useTool + useHand;
+                if (used <= 0) return n.HandToolsHousingMultiplier;
+                return (useCopper * w.Config.Chalcolithic.CopperBuilderMultiplier
+                    + useTool * n.ImprovedToolsHousingMultiplier
+                    + useHand * n.HandToolsHousingMultiplier) / used;
+            }
             double covered = Math.Min(workers, (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) / n.ToolCoveragePerWorker);
             if (covered <= 0) return n.HandToolsHousingMultiplier;
             double copper = c.People.HasTech(NeolithicTech.CopperWorking) ? Math.Min(covered, c.Inventory.CopperTools / n.ToolCoveragePerWorker) : 0;
@@ -1085,6 +1207,8 @@ namespace Anthropocene.Simulation
                 amount = Math.Min(amount, WeirEconomy.ConstructionLimit(w,c,order,record.StartDays+record.Duration));
             if (recipe.Good == CraftGood.KilnPots)
                 amount = Math.Min(amount, Math.Max(0, KilnEconomy.Service(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) - c.KilnServiceUsed));
+            if (recipe.Good == CraftGood.CopperSmelting)
+                amount = Math.Min(amount, Math.Max(0, CopperEconomy.SmelterService(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) - c.SmelterServiceUsed));
             if (w.Config.Kilns != null && (recipe.Good == CraftGood.Pots || recipe.Good == CraftGood.KilnPots))
                 amount = Math.Min(amount, PotDemandFromCurrentStock(w, c, intervals * w.Config.BaseDays / w.Config.DaysPerYear) + c.TradeOutstanding(CraftGood.Pots));
             double laborToolLimit = amount;
@@ -1092,6 +1216,7 @@ namespace Anthropocene.Simulation
             if (recipe.Stone > 0) amount = Math.Min(amount, inv.Stone / recipe.Stone);
             if (recipe.Clay > 0) amount = Math.Min(amount, inv.Clay / recipe.Clay);
             if (recipe.Wood > 0) amount = Math.Min(amount, inv.Wood / recipe.Wood);
+            if (recipe.CopperOre > 0) amount = Math.Min(amount, inv.CopperOre / recipe.CopperOre);
             double materialLimit = amount;
             double openingPlantFood = c.PlantFood, openingAnimalFood = c.AnimalFood;
             if (recipe.PlantFood > 0) amount = Math.Min(amount, c.PlantFood / recipe.PlantFood);
@@ -1101,6 +1226,7 @@ namespace Anthropocene.Simulation
             if (IsInfrastructureGood(recipe.Good)) amount = Math.Min(amount, InfrastructureDemand(order, recipe.Good));
             if (recipe.AnimalFabric > 0) amount = Math.Min(amount, Math.Max(0, inv.AnimalFabric - c.TradeHeldForExport(CraftGood.AnimalFabric)) / recipe.AnimalFabric);
             if (recipe.HousingMaterial > 0) amount = Math.Min(amount, Math.Max(0, inv.HousingMaterial - c.TradeHeldForExport(CraftGood.HousingMaterial)) / recipe.HousingMaterial);
+            if (recipe.CopperIngots > 0) amount = Math.Min(amount, Math.Max(0, inv.CopperIngots - c.TradeHeldForExport(CraftGood.CopperSmelting)) / recipe.CopperIngots);
             // A recipe ranked below Housing Material leaves the Wood/Clay its
             // unfinished claim needs, whichever role happens to run first.
             if (housing != null && recipe.ConstructionMaterial <= 0 && (recipe.Wood > 0 || recipe.Clay > 0))
@@ -1137,6 +1263,10 @@ namespace Anthropocene.Simulation
             }
             double handBeforeBudget = recipe.Equipment ? coverage.HandToolsConsumed : 0;
             double toolsBeforeBudget = recipe.Equipment ? coverage.ToolsConsumed : 0;
+            double copperBeforeBudget = recipe.Equipment ? coverage.CopperToolsConsumed : 0;
+            bool chalcolithic = CopperEconomy.Enabled(w.Config);
+            double lithicCov = chalcolithic && (recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools)
+                ? CopperEconomy.ToolmakingCoverage(w, c) : 0;
             double used = recipe.Equipment ? coverage.Spend(recipe.Good, rate, amount)
                 : recipe.Good == CraftGood.HousingMaterial
                     ? (order?.HasInfrastructure == true ? coverage.HousingMaterialTime(rate, amount) : coverage.Time(recipe.Good, rate, amount))
@@ -1145,19 +1275,44 @@ namespace Anthropocene.Simulation
             // delta while keeping the budget shared across all production calls.
             double consumedHand = recipe.Equipment ? coverage.HandToolsConsumed - handBeforeBudget : 0;
             double consumedTools = recipe.Equipment ? coverage.ToolsConsumed - toolsBeforeBudget : 0;
+            double consumedCopper = recipe.Equipment ? coverage.CopperToolsConsumed - copperBeforeBudget : 0;
             inv.HandTools -= consumedHand; inv.Tools -= consumedTools;
+            double actualCopperWorn = 0, recoveredIngots = 0;
+            if (chalcolithic)
+            {
+                if (consumedCopper > 0)
+                {
+                    recoveredIngots += CopperEconomy.ApplyToolWear(w, c, consumedCopper, out double eqWorn);
+                    actualCopperWorn += eqWorn;
+                }
+                if (lithicCov > 0)
+                {
+                    double outPerTool = CopperEconomy.OutputsPerCopperTool(w, c);
+                    if (outPerTool > 0)
+                    {
+                        double lithicWear = lithicCov * used / (outPerTool * 4.0);
+                        recoveredIngots += CopperEconomy.ApplyToolWear(w, c, lithicWear, out double lithWorn);
+                        actualCopperWorn += lithWorn;
+                        coverage.DebitCopperTools(lithWorn);
+                    }
+                }
+            }
+            double copperOreUsed = amount * recipe.CopperOre, copperIngotsUsed = amount * recipe.CopperIngots;
             inv.Stone -= amount * recipe.Stone; inv.Wood -= wood; inv.Clay -= clay; c.PlantFood -= amount * recipe.PlantFood; c.AnimalFood -= amount * recipe.AnimalFood; inv.AnimalFabric -= amount * recipe.AnimalFabric; inv.HousingMaterial -= amount * recipe.HousingMaterial;
+            if (copperOreUsed > 0) { inv.CopperOre -= copperOreUsed; if (inv.CopperOre < 0 && inv.CopperOre > -1e-12) inv.CopperOre = 0; }
+            if (copperIngotsUsed > 0) { inv.CopperIngots -= copperIngotsUsed; if (inv.CopperIngots < 0 && inv.CopperIngots > -1e-12) inv.CopperIngots = 0; }
             if (housing != null) housing.CompleteDirect(recipe, amount);
-            switch (recipe.Good) { case CraftGood.HandTools: inv.HandTools += amount; break; case CraftGood.Pots: inv.Pots += amount; break; case CraftGood.KilnPots: inv.Pots += amount; c.KilnServiceUsed += amount; break; case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: break; case CraftGood.Cloth: inv.Cloth += amount; break; case CraftGood.FarmTools: inv.FarmTools += amount; break; case CraftGood.Housing: AddFixedHousing(w, c, amount, record.Duration > 0 ? record.StartDays + record.Duration : w.Days + intervals * w.Config.BaseDays); break; case CraftGood.Tools: inv.Tools += amount; break; case CraftGood.AnimalFabric: inv.AnimalFabric += amount; break; case CraftGood.LightHousing: inv.LightHousingUnits += amount; break; case CraftGood.HerdingTools: inv.HerdingTools += amount; break; case CraftGood.HousingMaterial: inv.HousingMaterial += amount; break; case CraftGood.FishingTools: inv.FishingTools += amount; break; case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance: IrrigationEconomy.Produce(w, c, recipe.Good, amount, order, record.StartDays + record.Duration); break; case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance: case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: break; default: throw new ArgumentOutOfRangeException(nameof(recipe.Good), recipe.Good, "Unknown craft good."); }
+            switch (recipe.Good) { case CraftGood.HandTools: inv.HandTools += amount; break; case CraftGood.Pots: inv.Pots += amount; break; case CraftGood.KilnPots: inv.Pots += amount; c.KilnServiceUsed += amount; break; case CraftGood.KilnConstruction: case CraftGood.WeirConstruction: case CraftGood.SmelterConstruction: break; case CraftGood.CopperSmelting: inv.CopperIngots += amount; c.SmelterServiceUsed += amount; break; case CraftGood.CopperTools: inv.CopperTools += amount; break; case CraftGood.Cloth: inv.Cloth += amount; break; case CraftGood.FarmTools: inv.FarmTools += amount; break; case CraftGood.Housing: AddFixedHousing(w, c, amount, record.Duration > 0 ? record.StartDays + record.Duration : w.Days + intervals * w.Config.BaseDays); break; case CraftGood.Tools: inv.Tools += amount; break; case CraftGood.AnimalFabric: inv.AnimalFabric += amount; break; case CraftGood.LightHousing: inv.LightHousingUnits += amount; break; case CraftGood.HerdingTools: inv.HerdingTools += amount; break; case CraftGood.HousingMaterial: inv.HousingMaterial += amount; break; case CraftGood.FishingTools: inv.FishingTools += amount; break; case CraftGood.CanalConstruction: case CraftGood.CanalMaintenance: IrrigationEconomy.Produce(w, c, recipe.Good, amount, order, record.StartDays + record.Duration); break; case CraftGood.CivicConstruction: case CraftGood.CivicMaintenance: case CraftGood.SanitationConstruction: case CraftGood.SanitationMaintenance: break; default: throw new ArgumentOutOfRangeException(nameof(recipe.Good), recipe.Good, "Unknown craft good."); }
             // Output first fills what this camp still owes for export; Hand Tools made for export are not this turn's coverage.
             double forExport = c.TradeOwed == null ? 0 : Math.Min(amount, Math.Max(0, c.TradeOwed[(int)recipe.Good]));
             if (forExport > 0) c.TradeOwed[(int)recipe.Good] -= forExport;
             coverage.Credit(recipe.Good, amount - forExport);
-            record.Production.Add(new ProductionReceipt { Camp = c.Id, Good = recipe.Good, Role = role, Output = amount, WorkerIntervals = used, Stone = amount * recipe.Stone, Clay = clay, Wood = wood, PlantFood = amount * recipe.PlantFood, AnimalFood = amount * recipe.AnimalFood, AnimalFabric = amount * recipe.AnimalFabric, HousingMaterial = amount * recipe.HousingMaterial, EquipmentWorkerIntervals = recipe.Equipment ? used : 0, HandToolsConsumed = consumedHand, ToolsConsumed = consumedTools });
+            record.Production.Add(new ProductionReceipt { Camp = c.Id, Good = recipe.Good, Role = role, Output = amount, WorkerIntervals = used, Stone = amount * recipe.Stone, Clay = clay, Wood = wood, PlantFood = amount * recipe.PlantFood, AnimalFood = amount * recipe.AnimalFood, AnimalFabric = amount * recipe.AnimalFabric, HousingMaterial = amount * recipe.HousingMaterial, CopperOre = copperOreUsed, CopperIngots = copperIngotsUsed, CopperIngotsRecovered = recoveredIngots, EquipmentWorkerIntervals = recipe.Equipment ? used : 0, HandToolsConsumed = consumedHand, ToolsConsumed = consumedTools, CopperToolsConsumed = actualCopperWorn });
             var demographic = record.Demographics.FirstOrDefault(d => d.Camp == c.Id);
             if (demographic != null) demographic.ManufacturingFood += amount * (recipe.PlantFood + recipe.AnimalFood);
             double work = amount / recipe.Rate;
             KilnEconomy.Record(w, c, recipe, role, work);
+            CopperEconomy.RecordCraft(w, c, recipe, role, work);
             AgriculturalTechnology.RecordCraft(w, c, recipe, role, work);
             SubsistenceTechnology.RecordCraft(w, c, recipe, role, work);
             c.People.CraftExperience.TryGetValue(recipe.Track, out double experience); c.People.CraftExperience[recipe.Track] = experience + work;
@@ -1188,14 +1343,16 @@ namespace Anthropocene.Simulation
             c.TradeExports = (double[])needs?.Exports?.Clone(); c.TradeOwed = (double[])c.TradeExports?.Clone();
             DepreciateHousing(w, c, years, residents);
             DepreciatePots(w, c, years);
-            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0;
+            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0, smelterBuilt = 0;
             c.KilnServiceUsed = 0;
+            c.SmelterServiceUsed = 0;
             if (CultivationEconomy.EconomyEnabled(w, c))
             {
                 var recipes = Recipes(w.Config);
                 double equipment = (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) * intervals / w.Config.Neolithic.ToolCoveragePerWorker;
                 var coverage = new ToolCoverageBudget(w, c, intervals);
                 var housing = MaterialEconomy.Gather(w, c, recipes, intervals, years, gatheringWorkerIntervals, ref equipment, record, true, true, needs);
+                if (CopperEconomy.Enabled(w.Config)) coverage.SyncCopperTools(c.Inventory.CopperTools);
                 var produced = new Dictionary<CraftGood, double>();
                 var roles = WorkforceRoles.Specialists.Concat(new[] { WorkforceRoles.Craftsperson }).ToArray();
                 var laborByRole = roles.ToDictionary(role => role, role => CultivationEconomy.Workers(c, role) * intervals);
@@ -1216,7 +1373,7 @@ namespace Anthropocene.Simulation
                     if (c.TradeOwed != null)
                         foreach (var recipe in recipes)
                         {
-                            bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                            bool toolGood = IsSupplyLayerGood(recipe.Good);
                             if (toolGood != (balanceLayer == 0)) continue;
                             if (!RecipeAvailable(w, c, recipe)) continue;
                             foreach (var role in ExportRoles(c, recipe))
@@ -1233,7 +1390,7 @@ namespace Anthropocene.Simulation
                         }
                     foreach (var (role, recipe) in steps)
                     {
-                        bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                        bool toolInput = IsSupplyLayerGood(recipe.Good);
                         if (toolInput != (balanceLayer == 0)) continue;
                         if (!RecipeAvailable(w, c, recipe)) continue;
                         if (Priority(c, recipe.Good) <= 0) continue;
@@ -1251,6 +1408,7 @@ namespace Anthropocene.Simulation
                 }
                 produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
                 produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
+                produced.TryGetValue(CraftGood.SmelterConstruction, out smelterBuilt);
                 produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
                 produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
                 produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
@@ -1259,6 +1417,7 @@ namespace Anthropocene.Simulation
             // Atomic post-Layer-1 commit outside EconomyEnabled so existing CivicCapital still decays analytically.
             CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
             KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
+            CopperEconomy.CommitSmelter(w, c, smelterBuilt, record.StartDays + record.Duration);
             WeirEconomy.Commit(w,c,needs?.Order,weirBuilt,record.StartDays+record.Duration);
             c.TradeExports = null; c.TradeOwed = null;
             if (resolveNeeds) ResolveNeeds(w, c, years, residents);
@@ -1288,6 +1447,7 @@ namespace Anthropocene.Simulation
             DepreciateHousing(w, c, years, residents);
             DepreciatePots(w, c, years);
             c.KilnServiceUsed = 0;
+            c.SmelterServiceUsed = 0;
             var stage = new CampNeolithicStage
             {
                 Camp = c,
@@ -1301,6 +1461,7 @@ namespace Anthropocene.Simulation
                 double equipment = (c.Inventory.HandTools + c.Inventory.Tools + (c.People.HasTech(NeolithicTech.CopperWorking) ? c.Inventory.CopperTools : 0)) * intervals / w.Config.Neolithic.ToolCoveragePerWorker;
                 stage.Coverage = new ToolCoverageBudget(w, c, intervals);
                 stage.Housing = MaterialEconomy.Gather(w, c, stage.Recipes, intervals, years, gatheringWorkerIntervals, ref equipment, record, true, true, needs);
+                if (CopperEconomy.Enabled(w.Config)) stage.Coverage.SyncCopperTools(c.Inventory.CopperTools);
                 stage.Equipment = equipment;
             }
             return stage;
@@ -1314,12 +1475,13 @@ namespace Anthropocene.Simulation
             if (stage == null || stage.Camp == null || stage.Camp.Population <= 0) return;
             var c = stage.Camp;
             double intervals = horizon.ReferenceIntervals, years = horizon.Years;
-            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0;
+            double civicMaintPaid = 0, civicBuilt = 0, sanitMaintPaid = 0, sanitBuilt = 0, kilnBuilt = 0, weirBuilt = 0, smelterBuilt = 0;
             if (stage.EconomyEnabled)
             {
                 var recipes = stage.Recipes;
                 double equipment = stage.Equipment;
                 var coverage = stage.Coverage;
+                if (CopperEconomy.Enabled(w.Config)) coverage.SyncCopperTools(c.Inventory.CopperTools);
                 var needs = stage.Needs;
                 var order = needs?.Order;
                 var housing = stage.Housing;
@@ -1340,7 +1502,7 @@ namespace Anthropocene.Simulation
                     if (c.TradeOwed != null)
                         foreach (var recipe in recipes)
                         {
-                            bool toolGood = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                            bool toolGood = IsSupplyLayerGood(recipe.Good);
                             if (toolGood != (balanceLayer == 0)) continue;
                             if (!RecipeAvailable(w, c, recipe)) continue;
                             foreach (var role in ExportRoles(c, recipe))
@@ -1357,7 +1519,7 @@ namespace Anthropocene.Simulation
                         }
                     foreach (var (role, recipe) in steps)
                     {
-                        bool toolInput = recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools;
+                        bool toolInput = IsSupplyLayerGood(recipe.Good);
                         if (toolInput != (balanceLayer == 0)) continue;
                         if (!RecipeAvailable(w, c, recipe)) continue;
                         if (Priority(c, recipe.Good) <= 0) continue;
@@ -1375,6 +1537,7 @@ namespace Anthropocene.Simulation
                 }
                 produced.TryGetValue(CraftGood.KilnConstruction, out kilnBuilt);
                 produced.TryGetValue(CraftGood.WeirConstruction, out weirBuilt);
+                produced.TryGetValue(CraftGood.SmelterConstruction, out smelterBuilt);
                 produced.TryGetValue(CraftGood.CivicMaintenance, out civicMaintPaid);
                 produced.TryGetValue(CraftGood.CivicConstruction, out civicBuilt);
                 produced.TryGetValue(CraftGood.SanitationMaintenance, out sanitMaintPaid);
@@ -1382,6 +1545,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.CommitCapitals(w, c, years, civicMaintPaid, civicBuilt, sanitMaintPaid, sanitBuilt);
             KilnEconomy.Commit(w, c, kilnBuilt, record.StartDays + record.Duration);
+            CopperEconomy.CommitSmelter(w, c, smelterBuilt, record.StartDays + record.Duration);
             WeirEconomy.Commit(w, c, stage.Needs?.Order, weirBuilt, record.StartDays + record.Duration);
             c.TradeExports = null; c.TradeOwed = null;
             if (resolveNeeds) ResolveNeeds(w, c, years, stage.Residents);

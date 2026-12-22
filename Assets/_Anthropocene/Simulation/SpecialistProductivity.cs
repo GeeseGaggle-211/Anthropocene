@@ -17,16 +17,24 @@ namespace Anthropocene.Simulation
         public static double CraftRate(WorldState world, Camp camp, CraftRecipe recipe, string role, double residentPopulation = -1)
         {
             bool specialist = role == recipe.Specialist && camp.People.HasTech(recipe.Track);
+            double rate;
             if (specialist)
             {
-                double rate = recipe.Rate * Multiplier(world.Config.Neolithic, residentPopulation < 0 ? camp.Population : residentPopulation);
+                rate = recipe.Rate * Multiplier(world.Config.Neolithic, residentPopulation < 0 ? camp.Population : residentPopulation);
                 if (role == WorkforceRoles.Builder && NeolithicProduction.IsInfrastructureGood(recipe.Good) && CivicGovernance.Enabled(world.Config))
                     rate *= CivicGovernance.PublicWorksMobilizationMultiplier(world, camp);
-                return rate;
             }
-            return role == WorkforceRoles.Craftsperson && !recipe.SpecialistOnly
-                ? recipe.Rate * world.Config.Neolithic.GeneralistTaskEfficiency
-                : 0;
+            else if (role == WorkforceRoles.Craftsperson && !recipe.SpecialistOnly)
+            {
+                rate = recipe.Rate * world.Config.Neolithic.GeneralistTaskEfficiency;
+            }
+            else
+            {
+                return 0;
+            }
+            if (CopperEconomy.Enabled(world.Config) && (recipe.Good == CraftGood.HandTools || recipe.Good == CraftGood.Tools))
+                rate *= CopperEconomy.ToolmakingMultiplier(world, camp, residentPopulation);
+            return rate;
         }
 
         public static double ExtractionRate(WorldState world, Camp camp, MaterialId material, string role, double residentPopulation = -1)
@@ -34,11 +42,16 @@ namespace Anthropocene.Simulation
             var config = world.Config.Neolithic;
             bool specialist = role == MaterialEconomy.Specialist(material) &&
                 camp.People.HasTech(EconomicIntents.RequiredTechnology(role));
+            double rate;
             if (specialist)
-                return config.SpecialistMaterialExtractionRate * Multiplier(config, residentPopulation < 0 ? camp.Population : residentPopulation);
-            return role == WorkforceRoles.Gatherer
-                ? config.SpecialistMaterialExtractionRate * config.GeneralistTaskEfficiency
-                : 0;
+                rate = config.SpecialistMaterialExtractionRate * Multiplier(config, residentPopulation < 0 ? camp.Population : residentPopulation);
+            else if (role == WorkforceRoles.Gatherer)
+                rate = config.SpecialistMaterialExtractionRate * config.GeneralistTaskEfficiency;
+            else
+                return 0;
+            if (material == MaterialId.Wood && CopperEconomy.Enabled(world.Config))
+                rate *= CopperEconomy.WoodcuttingMultiplier(world, camp, residentPopulation);
+            return rate;
         }
 
         // Pure estimator form for a not-yet-founded daughter. The caller has

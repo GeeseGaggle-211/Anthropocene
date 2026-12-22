@@ -125,10 +125,12 @@ namespace Anthropocene.Presentation
             if (scenarioIndex == 0 && !int.TryParse(seedText, out seed)) { status = "Enter a whole-number seed."; return; }
             var config = new SimulationConfig();
             var args = System.Environment.GetCommandLineArgs();
-            var profile = Array.IndexOf(args, "--anthropocene-civic-governance") >= 0
-                ? "CivicGovernanceOpeningConfig"
-                : Array.IndexOf(args, "--anthropocene-agricultural-technology") >= 0
-                    ? "AgriculturalTechnologyOpeningConfig" : "OpeningConfig";
+            var profile = Array.IndexOf(args, "--anthropocene-chalcolithic") >= 0
+                ? "ChalcolithicOpeningConfig"
+                : Array.IndexOf(args, "--anthropocene-civic-governance") >= 0
+                    ? "CivicGovernanceOpeningConfig"
+                    : Array.IndexOf(args, "--anthropocene-agricultural-technology") >= 0
+                        ? "AgriculturalTechnologyOpeningConfig" : "OpeningConfig";
             var tuning = Resources.Load<TextAsset>(profile);
             if (tuning != null)
             {
@@ -140,10 +142,18 @@ namespace Anthropocene.Presentation
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"SmoothCalendar\"\\s*:\\s*\\{")) config.SmoothCalendar = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Civic\"\\s*:\\s*\\{")) config.Civic = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Expeditions\"\\s*:\\s*\\{")) config.Expeditions = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Chalcolithic\"\\s*:\\s*\\{")) config.Chalcolithic = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Preservation\"\\s*:\\s*\\{")) config.Preservation = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Kilns\"\\s*:\\s*\\{")) config.Kilns = null;
                 config.MigrateMissingPhysicalFoodHorizons();
             }
             if (Array.IndexOf(args, "--expeditions") >= 0 || Array.IndexOf(args, "--anthropocene-expeditions") >= 0)
                 config.Expeditions ??= new ExpeditionSettings();
+            if (Array.IndexOf(args, "--chalcolithic") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+            }
             if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
             {
                 var fishingProfile = Resources.Load<TextAsset>("FishingValidationConfig");

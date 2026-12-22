@@ -24,6 +24,7 @@ namespace Anthropocene.Simulation
         private readonly Dictionary<int,TractionReceipt[]> tractionReceipts;
         private readonly Dictionary<int,LivestockSavingsReceipt[]> livestockSavings;
         private readonly Dictionary<int, ExpeditionReport[]> expeditionReports;
+        private readonly Dictionary<int, TradeRecord[]> ownTradesByCamp;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
         internal readonly Dictionary<int, Camp> Camps;
@@ -35,6 +36,13 @@ namespace Anthropocene.Simulation
             livestockSavings=(w.History.LastOrDefault()?.LivestockSavings??new List<LivestockSavingsReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
             tractionReceipts=(w.History.LastOrDefault()?.Traction??new List<TractionReceipt>()).GroupBy(r=>r.Camp).ToDictionary(g=>g.Key,g=>g.ToArray());
             expeditionReports = (w.History.LastOrDefault()?.ExpeditionReports ?? new List<ExpeditionReport>()).GroupBy(r => r.Camp).ToDictionary(g => g.Key, g => g.ToArray());
+            ownTradesByCamp = (w.History.LastOrDefault()?.Trades ?? new List<TradeRecord>())
+                .Where(t => t != null)
+                .SelectMany(t => t.Requester == t.Responder
+                    ? new[] { (Camp: t.Requester, Record: t) }
+                    : new[] { (Camp: t.Requester, Record: t), (Camp: t.Responder, Record: t) })
+                .GroupBy(x => x.Camp)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Record).ToArray());
             world = w; Camps = w.Camps.ToDictionary(c => c.Id);
             pastureAgreements=(w.PastureAgreements??new List<PastureAgreement>()).SelectMany(a=>new[]{(Camp:a.Host,Agreement:a),(Camp:a.Visitor,Agreement:a)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Agreement).ToArray());
             pastureReports=(w.History.LastOrDefault()?.Pastures??new List<PastureReport>()).SelectMany(r=>new[]{(Camp:r.Host,Report:r),(Camp:r.Camp,Report:r)}).GroupBy(x=>x.Camp).ToDictionary(g=>g.Key,g=>g.Select(x=>x.Report).ToArray());
@@ -67,6 +75,7 @@ namespace Anthropocene.Simulation
         internal TractionReceipt[] TractionReceipts(int camp)=>At(tractionReceipts,camp);
         internal PastureReport[] PastureReports(int camp)=>At(pastureReports,camp);
         internal ExpeditionReport[] ExpeditionReports(int camp) => At(expeditionReports, camp);
+        internal TradeRecord[] OwnTrades(int camp) => At(ownTradesByCamp, camp);
         internal ManagedHerdReport[] ManagedReports(int camp) => At(managedReportsByCamp, camp);
         internal SubsistenceReceipt[] CampSubsistenceReceipts(int camp) => At(subsistenceByCamp, camp);
         internal Camp[] OwnCamps(int player) => At(campsByPlayer, player);
@@ -126,6 +135,8 @@ namespace Anthropocene.Simulation
     {
         public readonly int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
         public readonly double FishingTools, DairyFood, MilkingWorkerYears, KilnCapacity;
+        public readonly double CopperOre, CopperIngots, CopperTools, SmelterCapacity, CopperMastery;
+        public readonly TradeRecord[] OwnTrades;
         public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
         public readonly string[] LivestockSpecies;
         public readonly LivestockPolicy LivestockPolicy;
@@ -166,6 +177,17 @@ namespace Anthropocene.Simulation
         public readonly string[] CivicPrecedents;
         public readonly CivicPolicyOption[] CivicPolicyOptions;
         public readonly MaterialSourceObservation[] MaterialSources;
+        internal static TradeRecord CopyTrade(TradeRecord t) => t == null ? null : new TradeRecord
+        {
+            Turn = t.Turn, Requester = t.Requester, Responder = t.Responder,
+            RequesterSociety = t.RequesterSociety, ResponderSociety = t.ResponderSociety,
+            Distance = t.Distance, Want = t.Want, Give = t.Give,
+            WantQuantity = t.WantQuantity, GiveQuantity = t.GiveQuantity,
+            Ratio = t.Ratio, Affinity = t.Affinity,
+            RequesterGain = t.RequesterGain, ResponderGain = t.ResponderGain,
+            Delivered = t.Delivered, Countered = t.Countered,
+            GiveDelivered = t.GiveDelivered, WantMadeToOrder = t.WantMadeToOrder, GiveMadeToOrder = t.GiveMadeToOrder
+        };
         // forValidation (order validation only): MaterialSources is empty and FixedHousing 0; OrderRules.Validate reads neither.
         public SettlementObservation(Camp c, PlanningIndex index, bool recommendEconomy = false, bool forValidation = false)
         {
@@ -174,6 +196,12 @@ namespace Anthropocene.Simulation
             StewardPopulation = c.Workforce.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
             FishingTools = c.Inventory.FishingTools;
             KilnCapacity = KilnEconomy.Capacity(index.World, c, index.World.Days);
+            CopperOre = c.Inventory.CopperOre;
+            CopperIngots = c.Inventory.CopperIngots;
+            CopperTools = c.Inventory.CopperTools;
+            SmelterCapacity = CopperEconomy.SmelterCapacity(index.World, c, index.World.Days);
+            CopperMastery = CopperEconomy.Mastery(index.World, c);
+            OwnTrades = forValidation ? Array.Empty<TradeRecord>() : index.OwnTrades(c.Id).Select(CopyTrade).ToArray();
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
             SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);
