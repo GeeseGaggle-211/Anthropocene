@@ -314,7 +314,8 @@ namespace Anthropocene.Simulation
 
         private void ResolveEcology(WorldState w, List<Order> orders, HashSet<int> establishedHunters, TurnRecord record, Action<int> touch,
             Dictionary<int, TurnNeeds> needs, IReadOnlyCollection<int> abandoningVillages,
-            IReadOnlyDictionary<int, FishingPlan> fishingPlans)
+            IReadOnlyDictionary<int, FishingPlan> fishingPlans, IReadOnlyList<RaidPlan> raids = null,
+            PolitySettlement politySettlement = null, PolityPlan polityPlan = null)
         {
             var phaseClock = System.Diagnostics.Stopwatch.StartNew();
             var horizon = TurnHorizon.For(w, record);
@@ -324,13 +325,27 @@ namespace Anthropocene.Simulation
             var resources = new Dictionary<int, GenerationResource>();
             var foraged = new Dictionary<int, double>();
             var recovering = new HashSet<int>(w.Camps.Where(c => c.DeficitTurns > 0).Select(c => c.Id));
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            bool politiesEnabled = PolityEconomy.Enabled(w);
             var agriculturalLabor = w.Camps.OrderBy(c => c.Id).ToDictionary(c => c.Id, c =>
-                new AgriculturalLabor
+            {
+                int corveeDuty = 0;
+                if (politiesEnabled && c.PolityObligation != null && c.PolityObligation.CorveeWorkersRequested > 1e-9)
                 {
-                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)),
+                    if (needs != null && needs.TryGetValue(c.Id, out var cn) && cn?.Order != null)
+                        corveeDuty = Math.Max(0, cn.Order.CorveeWorkers);
+                    else if (c.FoodNeedsMetRatio >= 0.90)
+                        corveeDuty = (int)Math.Floor(c.PolityObligation.CorveeWorkersRequested + 1e-9);
+                }
+                return new AgriculturalLabor
+                {
+                    Gatherers = Math.Max(0, c.GathererPopulation + CultivationEconomy.Workers(c, WorkforceRoles.Gatherer) - ExpeditionEconomy.CommittedCrew(c)
+                        - (warfareEnabled ? WarfareEconomy.TotalMilitaryMilitiaLaborDuty(w, c) : 0)
+                        - corveeDuty),
                     Footprint = CultivationEconomy.Enabled(c) && !abandoningVillages.Contains(c.Id)
                         ? CultivationEconomy.Footprint(w, c) : Array.Empty<int>()
-                });
+                };
+            });
 
             GenerationResource Resource(int tile)
             {
@@ -386,7 +401,9 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
             {
                 var labor = agriculturalLabor[camp.Id];
-                double gatherers = labor.Gatherers;
+                // Resolve the shared pool to food-only labor once, before claims.
+                double gatherers = Math.Max(0, labor.Gatherers - (abandoningVillages.Contains(camp.Id)
+                    ? 0 : camp.EconomicLabor?.MaterialGatherers ?? 0));
                 if (CultivationEconomy.Enabled(camp) && !abandoningVillages.Contains(camp.Id))
                 {
                     // Field and nearby gathering tiles receive one turn-horizon
@@ -510,6 +527,8 @@ namespace Anthropocene.Simulation
             // Goods agreed for trade after production settle between every camp's production and every camp's
             // needs (Docs/Trade.md); without such goods the camps produce and meet needs in one pass as before.
             bool tradeAfterProduction = trade != null && trade.Plan.AfterProduction;
+            bool polityAfterProduction = politySettlement != null && politySettlement.Plan.HasAfterProductionSettlement;
+            bool settleAfterProduction = tradeAfterProduction || polityAfterProduction;
             var neolithicCamps = w.Camps.OrderBy(c => c.Id).ToArray();
             bool hasActiveExpeditions = ExpeditionEconomy.Enabled(w)
                 && neolithicCamps.Any(c => c.ExpeditionRuntime != null && c.ExpeditionRuntime.Crew > 0 && c.ExpeditionRuntime.Home == c.Tile && c.ExpeditionRuntime.RequestedGross > 1e-12);
@@ -520,7 +539,7 @@ namespace Anthropocene.Simulation
                     var labor = agriculturalLabor[camp.Id];
                     double gathered = gatheredFoodForMaterials.TryGetValue(camp.Id, out double amount) ? amount : 0;
                     labor.GatheringWorkerIntervals = Math.Min(labor.Gatherers * intervals, gathered / w.Config.GatherPerPerson);
-                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !tradeAfterProduction);
+                    NeolithicProduction.ResolveCampNeolithic(w, camp, horizon, record, Math.Max(0, labor.Gatherers * intervals - labor.GatheringWorkerIntervals), needs[camp.Id], !settleAfterProduction);
                     if (CultivationEconomy.Enabled(camp))
                     {
                         foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
@@ -548,7 +567,7 @@ namespace Anthropocene.Simulation
                 {
                     var labor = agriculturalLabor[camp.Id];
                     bool refreshHousing = delivered.TryGetValue(camp.Id, out var deliv) && (deliv.Clay > 1e-12 || deliv.Wood > 1e-12);
-                    NeolithicProduction.FinishCampNeolithic(w, stages[camp.Id], horizon, record, !tradeAfterProduction, refreshHousing);
+                    NeolithicProduction.FinishCampNeolithic(w, stages[camp.Id], horizon, record, !settleAfterProduction, refreshHousing);
                     if (CultivationEconomy.Enabled(camp))
                     {
                         foreach (int id in labor.Footprint) { LazyEcology.MaterializeEcology(w, id, record.StartDays + record.Duration); w.Tiles[id].Cultivation = (float)CultivationEconomy.Intensity(w.Config, w.Tiles[id].CultivationCapital); }
@@ -556,14 +575,36 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
-            if (tradeAfterProduction)
+            if (settleAfterProduction)
             {
-                Trade.SettleAfterProduction(w, trade, record);
+                if (tradeAfterProduction) Trade.SettleAfterProduction(w, trade, record);
+                if (polityAfterProduction)
+                    using (PhaseProfile.Scope("Polities.SettleAfterProduction"))
+                        PolityEconomy.SettleAfterProduction(w, politySettlement, record);
                 foreach (var camp in neolithicCamps)
                     if (camp.Population > 0) NeolithicProduction.ResolveNeeds(w, camp, horizon.Years, needs[camp.Id]?.Residents ?? camp.Population);
             }
             LastMetrics.ProductionMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
             LastMetrics.ProductionReceipts = record.Production.Count;
+            List<PendingCapture> pendingCaptures = null;
+            if (warfareEnabled)
+            {
+                var campsBeforeRaids = w.Camps.ToDictionary(c => c.Id);
+                var foodBeforeRaids = w.Camps.ToDictionary(c => c.Id, c => c.Food);
+                // WarfareEconomy books burned food into DiscardedInventory itself (contract §4.3.5); TradeFood
+                // carries only the loot transfers (and carcass meat), so the burn is excluded from the stock delta.
+                var discardedBeforeRaids = new Dictionary<DemographicReport, double>();
+                foreach (var d in record.Demographics) discardedBeforeRaids[d] = d.DiscardedInventory;
+                pendingCaptures = new List<PendingCapture>();
+                using (PhaseProfile.Scope("Warfare.Raids"))
+                    WarfareEconomy.ResolveRaids(w, raids, years, record, pendingCaptures, polityPlan ?? politySettlement?.Plan);
+                foreach (var d in record.Demographics)
+                    if (foodBeforeRaids.TryGetValue(d.Camp, out double before))
+                    {
+                        double burned = discardedBeforeRaids.TryGetValue(d, out double discardedBefore) ? d.DiscardedInventory - discardedBefore : 0;
+                        d.TradeFood += campsBeforeRaids[d.Camp].Food - before + burned;
+                    }
+            }
             if (PhysicalDemography.Enabled(w.Config))
             {
                 ReconcilePhysicalDemography(w, record, years, physicalCampFood, physicalHunterFood,
@@ -599,6 +640,27 @@ namespace Anthropocene.Simulation
             foreach (var camp in w.Camps.OrderBy(c => c.Id))
                 if (pendingBirths.TryGetValue(camp.Id, out var growth))
                     AddGrowth(w, camp, growth, record, record.Demographics.First(d => d.Camp == camp.Id));
+            if (!PhysicalDemography.Enabled(w.Config) && warfareEnabled)
+            {
+                foreach (var camp in w.Camps.OrderBy(c => c.Id))
+                {
+                    if (camp.Population <= 0 || !(camp.PendingWarfareMortalityRate > 0)) continue;
+                    double lossProb = -PhysicalDemography.Expm1(-camp.PendingWarfareMortalityRate * years);
+                    double prog = camp.DeathRemainder + camp.Population * lossProb;
+                    int losses = Math.Min(camp.Population, (int)Math.Floor(prog));
+                    camp.DeathRemainder = losses >= camp.Population ? 0 : Math.Max(0, prog - losses);
+                    if (losses <= 0) continue;
+                    int popBefore = camp.Population;
+                    camp.Workforce.ApplyCasualties(camp.Population, losses);
+                    camp.Population -= losses;
+                    camp.Workforce.Normalize(camp.Population);
+                    if (camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, losses);
+                    record.Deaths += losses;
+                    record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = camp.Id, Kind = "Combat", Count = -losses });
+                }
+            }
+            if (warfareEnabled)
+                WarfareEconomy.CommitPostDemography(w, pendingCaptures, years, record);
 
             w.Days += record.Duration;
             FinishDemographicReports(w, record, orders);
@@ -631,6 +693,8 @@ namespace Anthropocene.Simulation
         // The ordinary mobile-camp claim path is shared with read-only food
         // forecasts. In particular an accepted village departure uses this
         // path, with bridge-level access on its former fields and no farm work.
+        // gatherers is already food-only labor. Callers own material/authority
+        // reservations; debiting them here would charge a prepared pool twice.
         internal static void AddPassiveCampClaims(WorldState w, Camp camp, double gatherers,
             double startDays, double durationDays, double intervals, bool abandoning,
             Func<int, double> availability, List<Demand> claims)
@@ -1280,7 +1344,8 @@ namespace Anthropocene.Simulation
                 double housing = NeolithicProduction.HousingCapacity(w, camp, w.Days).Total;
                 var residentCohorts = new[]
                 {
-                    new DemographicCohortInput(Math.Max(0, camp.Population + camp.GrowthRemainder - camp.DeathRemainder), camp.FoodDeficitYears)
+                    new DemographicCohortInput(Math.Max(0, camp.Population + camp.GrowthRemainder - camp.DeathRemainder), camp.FoodDeficitYears,
+                        additionalMortality: WarfareEconomy.Enabled(w) ? Math.Max(0, camp.PendingWarfareMortalityRate) : 0)
                 }.Concat(linked.Select(h => new DemographicCohortInput(EffectivePopulation(h), h.FoodDeficitYears))).ToArray();
                 var pools = new List<DemographicServicePoolInput>
                 {
@@ -1528,11 +1593,13 @@ namespace Anthropocene.Simulation
         private static void ApplyCampPhysicalEvents(Camp camp, int births, int deaths,
             DemographicResult result, TurnRecord record)
         {
+            int popBefore = camp.Population;
             int net = births - deaths;
             if (camp.Population + net < 0)
                 throw new DemographicNumericalException("Gross event rounding exceeded a camp cohort's population.");
             if (net < 0) camp.Workforce.ApplyCasualties(camp.Population, -net);
             camp.Population += net; camp.Workforce.Normalize(camp.Population);
+            if (net < 0 && camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, -net);
             if (net != 0)
                 record.PopulationChanges.Add(new PopulationChange
                 { Camp = camp.Id, Entity = camp.Id, Kind = "Physical demography (net)", Count = net });
@@ -1670,12 +1737,14 @@ namespace Anthropocene.Simulation
 
         private static void ApplySharedDeaths(Camp camp, Hunter[] linked, int losses, TurnRecord record)
         {
+            int popBefore = camp.Population;
             int total = camp.Population + linked.Sum(h => h.Population); int[] counts = new[] { camp.Population }.Concat(linked.Select(h => h.Population)).ToArray();
             int[] deaths = counts.Select(n => total == 0 ? 0 : (int)((long)n * losses / total)).ToArray(); int remainder = losses - deaths.Sum();
             foreach (int i in Enumerable.Range(0, counts.Length).OrderByDescending(i => total == 0 ? 0 : (long)counts[i] * losses % total).ThenBy(i => i)) if (remainder > 0 && deaths[i] < counts[i]) { deaths[i]++; remainder--; }
             camp.Workforce.ApplyCasualties(camp.Population, deaths[0]);
             camp.Population -= deaths[0]; record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = camp.Id, Kind = "Starvation", Count = -deaths[0] });
             camp.Workforce.Normalize(camp.Population);
+            if (deaths[0] > 0 && camp.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(camp, popBefore, deaths[0]);
             for (int i = 0; i < linked.Length; i++) { linked[i].Population -= deaths[i + 1]; record.PopulationChanges.Add(new PopulationChange { Camp = camp.Id, Entity = linked[i].Id, Kind = "Starvation", Count = -deaths[i + 1] }); }
             record.Deaths += losses;
         }
@@ -1798,7 +1867,7 @@ namespace Anthropocene.Simulation
                 summary.EndingPopulation = w.LinkedPopulation(camp); summary.NetPercent = 100.0 * (summary.EndingPopulation - summary.StartingPopulation) / Math.Max(1, summary.StartingPopulation);
                 summary.FinalReserves = camp.Food + index.CampHunters[camp.Id].OrderBy(h => h.Id).Sum(h => h.CarriedFood);
                 summary.FractionalProgress = summary.Model == DemographicModel.PhysicalMortalityV1 ? camp.GrowthRemainder - camp.DeathRemainder : camp.GrowthRemainder;
-                double balanceDiff = summary.InitialReserves + summary.FoodReceived + summary.TradeFood - summary.FoodConsumed - summary.ManufacturingFood - summary.DiscardedInventory - summary.FinalReserves;
+                double balanceDiff = summary.InitialReserves + summary.FoodReceived + summary.TradeFood + summary.TributeFood - summary.FoodConsumed - summary.ManufacturingFood - summary.DiscardedInventory - summary.FinalReserves;
                 if (Math.Abs(balanceDiff) > 1e-5) throw new InvalidOperationException($"Unexplained food balance in demographic report for Camp {camp.Id}: Initial={summary.InitialReserves:F4}, Recv={summary.FoodReceived:F4}, Consumed={summary.FoodConsumed:F4}, Discarded={summary.DiscardedInventory:F4}, Final={summary.FinalReserves:F4}, Diff={balanceDiff:F6}");
                 summary.LimitingFactor = summary.Model == DemographicModel.PhysicalMortalityV1
                     ? summary.DeficitSteps > 0 ? "Physical food service was incomplete"

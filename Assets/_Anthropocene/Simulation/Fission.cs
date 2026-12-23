@@ -160,12 +160,15 @@ namespace Anthropocene.Simulation
             double shareNow = Share(residents, fixedPeople, portable), shareRelieved = Share(stay, fixedPeople, portable * (1 - f));
             double shareAfter = shareNow + relief * (shareRelieved - shareNow);
             bool civicEnabled = CivicGovernance.Enabled(cfg);
+            bool warfareEnabled = WarfareEconomy.Enabled(cfg);
             double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
+            if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(w, camp);
             double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+            if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(w, camp);
             double sNow = NeolithicProduction.SocialCohesion(n, shareNow, residents, civicMult), sAfter = NeolithicProduction.SocialCohesion(n, shareAfter, stay, civicMult);
             double qNow = b0 * Coverage(e, housingNow) * sNow;
             double qAfter = stayFood * Coverage(e, housingAfter) * sAfter;
-            if (civicEnabled)
+            if (civicEnabled || warfareEnabled)
             {
                 qNow = Numbers.Clamp(qNow * eqMult, 0, 1);
                 qAfter = Numbers.Clamp(qAfter * eqMult, 0, 1);
@@ -179,7 +182,10 @@ namespace Anthropocene.Simulation
                 ? e
                 : floor + (1 - floor) * Numbers.Clamp((cfg.TurnDays / cfg.DaysPerYear) / n.RudimentaryExpectationRampYears, 0, 1);
             var own = DaughterShelter(w, camp, nd);
-            double housingD = Housing(nd, own.Total), cohesionD = NeolithicProduction.SocialCohesion(n, Share(nd, own.Fixed, own.Light), nd, 1);
+            double daughterCohesionMult = warfareEnabled
+                ? Numbers.Clamp(1.0 - cfg.Chalcolithic.MartialCohesionSensitivity * Numbers.Clamp(cfg.Chalcolithic.DaughterMartialRetention * Numbers.Clamp(camp.CivicMartialEthos, -1, 1), -1, 1), 0.75, 1.12)
+                : 1;
+            double housingD = Housing(nd, own.Total), cohesionD = NeolithicProduction.SocialCohesion(n, Share(nd, own.Fixed, own.Light), nd, daughterCohesionMult);
             double qd = Numbers.Clamp(vetoFood, 0, 1) * Coverage(daughterExpectation, housingD) * cohesionD;
             double qdExpected = Numbers.Clamp(daughterFood, 0, 1) * Numbers.Clamp(daughterWater, 0, 1) * Coverage(e, housingD) * cohesionD;
             if (civicEnabled)
@@ -218,8 +224,18 @@ namespace Anthropocene.Simulation
             double Rate(double baseRate) => specialist
                 ? SpecialistProductivity.SpecialistRate(n, baseRate, daughter)
                 : baseRate * n.GeneralistTaskEfficiency;
-            double copper = parent.People.HasTech(NeolithicTech.CopperWorking) ? Math.Max(0, inv.CopperTools) * f * intervals / n.ToolCoveragePerWorker : 0;
-            var tools = new ToolCoverageBudget(n, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copper);
+            ToolCoverageBudget tools;
+            if (CopperEconomy.Enabled(cfg))
+            {
+                double outputsPerCopper = CopperEconomy.OutputsPerCopperTool(w, parent);
+                double copperOutputs = Math.Max(0, inv.CopperTools) * f * outputsPerCopper;
+                tools = new ToolCoverageBudget(cfg, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copperOutputs, outputsPerCopper);
+            }
+            else
+            {
+                double copper = parent.People.HasTech(NeolithicTech.CopperWorking) ? Math.Max(0, inv.CopperTools) * f * intervals / n.ToolCoveragePerWorker : 0;
+                tools = new ToolCoverageBudget(n, Math.Max(0, inv.HandTools) * f, Math.Max(0, inv.Tools) * f * ToolCoverageBudget.OutputsPerTool, copper);
+            }
             if (CultivationEconomy.Enabled(parent) || NeolithicCapabilities.FeatureFishingEnabled(w, parent))
             {
                 // Housing Material and its assembly share the Builder pool and the same step rate (2x the single-step rate), as in the resolver.
@@ -265,9 +281,13 @@ namespace Anthropocene.Simulation
                 expectation = camp.RudimentaryExpectation > 0 ? camp.RudimentaryExpectation : floor + (1 - floor) * Numbers.Clamp(camp.StationaryYears / n.RudimentaryExpectationRampYears, 0, 1);
                 shelter = NeolithicProduction.HousingCapacity(w, camp, w.Days);
                 b0 = camp.FoodNeedsMetRatio * camp.WaterNeedsMetRatio;
-                civicEnabled = CivicGovernance.Enabled(w.Config);
-                civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
-                eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+                bool civic = CivicGovernance.Enabled(w.Config);
+                bool warfare = WarfareEconomy.Enabled(w.Config);
+                civicEnabled = civic || warfare;
+                civicMult = civic ? CivicGovernance.CohesionMultiplier(w, camp) : 1;
+                if (warfare) civicMult *= WarfareEconomy.CohesionMultiplier(w, camp);
+                eqMult = civic ? CivicGovernance.QoLEqualityMultiplier(w, camp) : 1;
+                if (warfare) eqMult *= WarfareEconomy.AusterityQoLMultiplier(w, camp);
             }
             public double At(int people)
             {
@@ -340,6 +360,7 @@ namespace Anthropocene.Simulation
             public readonly HashSet<int> CampTiles;
             public readonly SocialRelocationForecastCache Forecasts;
             public readonly IEmploymentOpportunityProvider Opportunities;
+            public readonly MaterialAccessIndex Materials;
             private readonly Dictionary<long, SourceProjection> sourceProjections
                 = new Dictionary<long, SourceProjection>();
             private readonly Lazy<PlanningIndex> index;
@@ -350,6 +371,7 @@ namespace Anthropocene.Simulation
                 Opportunities = opportunities ?? NeutralEmploymentOpportunityProvider.Instance;
                 Forecasts = forecasts ?? (PhysicalDemography.Enabled(w.Config)
                     ? new SocialRelocationForecastCache(w, w.Camps) : null);
+                Materials = CopperEconomy.Enabled(w.Config) ? MaterialAccessIndex.For(w) : null;
                 index = new Lazy<PlanningIndex>(() => new PlanningIndex(w), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             }
             public void ClearSources(){sourceProjections.Clear();}
@@ -434,7 +456,7 @@ namespace Anthropocene.Simulation
         private sealed class SiteCandidate
         {
             public int Tile, Distance;
-            public double Desirability, Ratio;
+            public double Desirability, Ratio, CopperBonus;
             public SocialNewSiteCapacity Capacity;
         }
 
@@ -461,17 +483,22 @@ namespace Anthropocene.Simulation
         internal static void Resolve(WorldState w, TurnRecord record, PhaseExecution execution, ResolutionMetrics metrics,
             HashSet<int> excluded, IEmploymentOpportunityProvider opportunities, SocialRelocationForecastCache forecasts)
         {
-            if (!w.Config.FissionEnabled) return;
+            if (!w.Config.FissionEnabled)
+            {
+                for (int i = 0; i < w.Camps.Count; i++)
+                    if (w.Camps[i] != null) w.Camps[i].EmergencyExitFission = false;
+                return;
+            }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             bool legacyDecision = !PhysicalDemography.Enabled(w.Config);
             // Frozen post-demography snapshot: nothing below the parallel map writes to the world. Physical daughters mature
             // through the configured number of complete post-founding turns before they can enter this evaluation map.
-            var candidates = w.Camps.Where(c => c.Population > 0 && (excluded == null || !excluded.Contains(c.Id))).OrderBy(c => c.Id).ToArray();
-            if (!legacyDecision) metrics.FissionCooldownBlocked += candidates.LongCount(c => w.Turn < c.FissionEligibleTurn);
-            var camps = legacyDecision ? candidates : candidates.Where(c => w.Turn >= c.FissionEligibleTurn).ToArray();
+            var candidates = w.Camps.Where(c => c.Population > 0 && (c.EmergencyExitFission || excluded == null || !excluded.Contains(c.Id))).OrderBy(c => c.Id).ToArray();
+            if (!legacyDecision) metrics.FissionCooldownBlocked += candidates.LongCount(c => !c.EmergencyExitFission && w.Turn < c.FissionEligibleTurn);
+            var camps = legacyDecision ? candidates : candidates.Where(c => c.EmergencyExitFission || w.Turn >= c.FissionEligibleTurn).ToArray();
             if (Diagnostic != null)
             {
-                foreach (var c in w.Camps.Where(c => c.Population > 0 && excluded != null && excluded.Contains(c.Id))) Diagnostic[c.Id] = new Diag { Stage = "excluded-immigration" };
+                foreach (var c in w.Camps.Where(c => c.Population > 0 && !c.EmergencyExitFission && excluded != null && excluded.Contains(c.Id))) Diagnostic[c.Id] = new Diag { Stage = "excluded-immigration" };
                 foreach (var c in candidates.Except(camps)) Diagnostic[c.Id] = new Diag { Stage = "cooldown" };
             }
             var context = new Context(w, opportunities, forecasts);
@@ -565,6 +592,8 @@ namespace Anthropocene.Simulation
                 if (e.Decision != null) metrics.SocialMatchedOpportunities += e.Decision.Opportunity.Matched;
                 if (e.Trigger == FissionTrigger.Distress) { metrics.FissionDistressCommits++; metrics.FissionDistressDaughters += e.Daughter; } else metrics.FissionCrowdingCommits++;
             }
+            for (int i = 0; i < w.Camps.Count; i++)
+                if (w.Camps[i] != null) w.Camps[i].EmergencyExitFission = false;
             metrics.FissionMilliseconds = timer.Elapsed.TotalMilliseconds;
         }
 
@@ -594,8 +623,10 @@ namespace Anthropocene.Simulation
                 SocialRelocationDestination.NewDaughter, workforce.MoverComposition);
             var opportunity = EmploymentOpportunityMatcher.Match(context.Opportunities, request);
             var daughterAfter = context.Forecasts.Forecast(daughterState, opportunity);
-            var policy = new SocialRelocationPolicy(EffectiveMoverThreshold(w, parent), 0,
-                cfg.FissionDaughterMargin, cfg.FissionDaughterMargin);
+            var policy = parent.EmergencyExitFission
+                ? new SocialRelocationPolicy(-0.50, -0.50, 0.50, 0.50)
+                : new SocialRelocationPolicy(EffectiveMoverThreshold(w, parent), 0,
+                    cfg.FissionDaughterMargin, cfg.FissionDaughterMargin);
             return SocialRelocationEvaluator.Evaluate(SocialRelocationDestination.NewDaughter,
                 context.Baseline(parent), sourceForecast,
                 SocialServiceForecast.Empty(daughterState.View.Id, cfg.TurnDays / cfg.DaysPerYear),
@@ -610,19 +641,24 @@ namespace Anthropocene.Simulation
             var w = context.World; var cfg = w.Config; var e = new Evaluation { Camp = camp };
             var regime = RegimeOf(w, camp); var policy = camp.FissionPolicy; var cached = camp.FissionDestination;
             if (cached != null && cached.Regime != (int)regime) { e.ClearTarget = true; e.Invalidations++; cached = null; }
-            int residents = camp.Population, n0 = Kinship.DaughterSize(residents, policy), minimum = cfg.FissionMinimumDaughter;
+            int residents = camp.Population, minimum = cfg.FissionMinimumDaughter;
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            int freeResidents = warfareEnabled ? WarfareEconomy.FreePopulation(camp) : residents;
+            int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
+            if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
+            bool emergencyExit = camp.EmergencyExitFission;
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             double met = camp.FoodNeedsMetRatio * camp.WaterNeedsMetRatio;
             int short0 = met < 1 - 1e-9 ? (int)Math.Ceiling(residents * (1 - met) - 1e-9) : 0;
-            bool distressLegal = short0 > 0 && largest >= minimum;
+            bool distressLegal = (short0 > 0 || emergencyExit) && largest >= minimum;
             int n1 = distressLegal ? Math.Max(minimum, Math.Min(largest, Math.Max(n0, short0))) : n0;
             e.Daughter = crowdLegal ? n0 : n1;
             if (!crowdLegal && !distressLegal) return e;
             double threshold = EffectiveMoverThreshold(w, camp), screen = cfg.FissionSearchFraction * threshold;
             Estimate crowd = crowdLegal ? EstimateSplit(w, camp, n0, 1, 1) : default;
             Estimate optimistic = !distressLegal ? default : n1 == n0 && crowdLegal ? crowd : EstimateSplit(w, camp, n1, 1, 1);
-            bool crowdScreen = crowdLegal && crowd.Gain >= screen, distressScreen = distressLegal && optimistic.DaughterGain >= screen;
+            bool crowdScreen = crowdLegal && crowd.Gain >= screen, distressScreen = distressLegal && (emergencyExit || optimistic.DaughterGain >= screen);
             var shown = crowdLegal ? crowd : optimistic;
             e.Gain = shown.Gain; e.DaughterQoL = shown.DaughterQoL; e.DaughterGain = shown.DaughterGain;
             e.Push = Push(crowdLegal ? crowd.Gain : optimistic.DaughterGain, threshold);
@@ -669,7 +705,7 @@ namespace Anthropocene.Simulation
             if (distressLegal)
             {
                 var distress = EstimateSplit(w, camp, n1, foodD, 1, vetoFood);
-                if (distress.DaughterGain >= threshold) { chosen = distress; use = true; e.Trigger = FissionTrigger.Distress; }
+                if (emergencyExit || distress.DaughterGain >= threshold) { chosen = distress; use = true; e.Trigger = FissionTrigger.Distress; }
             }
             if (!use && crowdLegal && crowd.Gain >= threshold)
             { chosen = EstimateSplit(w, camp, n0, foodD, 1, vetoFood); use = true; e.Trigger = FissionTrigger.Crowding; }
@@ -678,8 +714,8 @@ namespace Anthropocene.Simulation
             e.DaughterGain = chosen.DaughterGain;
             e.Push = Push(e.Trigger == FissionTrigger.Distress ? chosen.DaughterGain : chosen.Gain, threshold);
             e.Score = e.Push * e.Desirability;
-            e.DaughterTested = true; e.DaughterBlocked = !chosen.DaughterAcceptable(cfg.FissionDaughterMargin);
-            bool stayersAcceptable = chosen.StayersAcceptable(cfg.FissionDaughterMargin);
+            e.DaughterTested = true; e.DaughterBlocked = !emergencyExit && !chosen.DaughterAcceptable(cfg.FissionDaughterMargin);
+            bool stayersAcceptable = emergencyExit || chosen.StayersAcceptable(cfg.FissionDaughterMargin);
             e.StayersBlocked = !e.DaughterBlocked && !stayersAcceptable;
             e.Propose = !e.DaughterBlocked && stayersAcceptable;
             return e;
@@ -695,15 +731,20 @@ namespace Anthropocene.Simulation
             var regime = RegimeOf(w, camp); var policy = camp.FissionPolicy; var cached = camp.FissionDestination;
             // A change of subsistence regime invalidates the cached destination regardless of the push.
             if (cached != null && cached.Regime != (int)regime) { e.ClearTarget = true; e.Invalidations++; cached = null; }
-            int residents = camp.Population, n0 = Kinship.DaughterSize(residents, policy), minimum = cfg.FissionMinimumDaughter;
+            int residents = camp.Population, minimum = cfg.FissionMinimumDaughter;
+            bool warfareEnabled = WarfareEconomy.Enabled(w);
+            int freeResidents = warfareEnabled ? WarfareEconomy.FreePopulation(camp) : residents;
+            int n0 = Kinship.DaughterSize(freeResidents, policy);
             int largest = Math.Min((residents - 1) / 2, residents - cfg.MinimumCamp);
+            if (warfareEnabled) largest = Math.Min(largest, Math.Max(0, freeResidents - cfg.MinimumCamp));
+            bool emergencyExit = camp.EmergencyExitFission;
             // The daughter is a smaller group than the parent that remains and meets the minimum viable population.
             bool crowdLegal = n0 >= minimum && n0 <= largest;
             if (!crowdLegal && largest < minimum) return e;
             var baseline = context.Baseline(camp);
             double met = baseline.Nutrition * baseline.WaterCoverage;
             int short0 = met < 1 - 1e-9 ? (int)Math.Ceiling(residents * (1 - met) - 1e-9) : 0;
-            bool distressLegal = short0 > 0 && largest >= minimum;
+            bool distressLegal = (short0 > 0 || emergencyExit) && largest >= minimum;
             int n1 = distressLegal ? Math.Max(minimum, Math.Min(largest, Math.Max(n0, short0))) : n0;
             e.Daughter = crowdLegal ? n0 : n1;
             e.DistressLegal = distressLegal; e.BaselineNutrition = met;
@@ -724,19 +765,23 @@ namespace Anthropocene.Simulation
             double baselineUtility = baseline.QoL - baseline.MortalityRisk;
             var candidateSizes = DistressSizes(n1, n0, minimum, largest, distressLegal);
             double bestSourceRelief = double.NegativeInfinity;
-            bool candidateCanPass = false;
+            bool candidateCanPass = emergencyExit;
+            if (emergencyExit) { e.MoverScreenPassed = true; e.SourceScreenPassed = true; }
             double years = cfg.TurnDays / cfg.DaysPerYear;
             bool civicEnabled = CivicGovernance.Enabled(cfg);
             var (daughterC, daughterP) = civicEnabled ? CivicGovernance.DaughterCoordinates(w, camp) : (0.0, 0.0);
             double daughterEqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplierFor(cfg, daughterC, daughterP, 0) : 1;
+            double daughterCohesionMult = warfareEnabled
+                ? Numbers.Clamp(1.0 - cfg.Chalcolithic.MartialCohesionSensitivity * Numbers.Clamp(cfg.Chalcolithic.DaughterMartialRetention * Numbers.Clamp(camp.CivicMartialEthos, -1, 1), -1, 1), 0.75, 1.12)
+                : 1;
             foreach (int candidateSize in candidateSizes)
             {
                 // Full F/C/H/W and zero linked-settlement density are the best
                 // physically possible new-site services at this headcount.
-                double daughterQoLUpper = civicEnabled
+                double daughterQoLUpper = civicEnabled || warfareEnabled
                     ? Numbers.Clamp(Math.Max(
-                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 0, candidateSize),
-                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize)) * daughterEqMult, 0, 1)
+                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 0, candidateSize, daughterCohesionMult),
+                        NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize, daughterCohesionMult)) * daughterEqMult, 0, 1)
                     : NeolithicProduction.SocialCohesion(cfg.Neolithic, 1, candidateSize);
                 var daughterRatesLower = PhysicalDemography.Rates(cfg, candidateSize, 1, 1,
                     candidateSize, false);
@@ -774,29 +819,78 @@ namespace Anthropocene.Simulation
             {
                 e.Searches++;
                 var known = new Known(context, camp);
-                int best = -1, bestDistance = 0; double bestScore = -1, bestRatio = -1, bestHuman = 0, bestHerd = double.PositiveInfinity;
+                int best = -1, bestDistance = 0; double bestDesirability = -1, bestRankScore = -1, bestRatio = -1, bestHuman = 0, bestHerd = double.PositiveInfinity;
                 bool shortlistMode = cfg.FissionSiteSelection != FissionSiteSelection.EcologicalSupport;
                 var ranked = shortlistMode ? new List<SiteCandidate>() : null;
-                // Order: D (capped at 1) descending, then the uncapped support ratio descending, then hex distance, then tile ID
+                Dictionary<int, double> copperBonusByTile = null;
+                if (CopperEconomy.Enabled(w, camp) && context.Materials != null && LocalCopperAvailable(w, context.Materials, camp) < 25.0)
+                {
+                    var societyKnown = context.Materials.KnownBySociety(camp.SocietyId);
+                    if (societyKnown.Count > 0)
+                    {
+                        var ch = cfg.Chalcolithic;
+                        int maxRadius = Math.Max(cfg.FissionRadius, ch.MiningOutpostFissionRadius);
+                        Dictionary<int, int> knownCopperBand = null;
+                        for (int i = 0; i < societyKnown.Count; i++)
+                        {
+                            var mk = societyKnown[i];
+                            if (mk == null || mk.ObservedBand <= 0 || ExpeditionEconomy.ResolveMaterial(mk) != MaterialId.Copper)
+                                continue;
+                            int band = Math.Min(4, mk.ObservedBand);
+                            if (knownCopperBand == null) knownCopperBand = new Dictionary<int, int>();
+                            if (!knownCopperBand.TryGetValue(mk.Tile, out int prevBand) || band > prevBand)
+                                knownCopperBand[mk.Tile] = band;
+                        }
+                        if (knownCopperBand != null)
+                        {
+                            copperBonusByTile = new Dictionary<int, double>();
+                            foreach (var pair in knownCopperBand)
+                            {
+                                double bonus = ch.MiningOutpostSiteBonus * (pair.Value / 4.0);
+                                foreach (int adj in w.Map.Radius(pair.Key, 1))
+                                {
+                                    if (w.Map.Distance(camp.Tile, adj) > maxRadius) continue;
+                                    if (!copperBonusByTile.TryGetValue(adj, out double prevBonus) || bonus > prevBonus)
+                                        copperBonusByTile[adj] = bonus;
+                                }
+                            }
+                        }
+                    }
+                }
+                IEnumerable<int> candidateTiles;
+                if (copperBonusByTile != null && copperBonusByTile.Count > 0)
+                {
+                    var tileSet = new HashSet<int>(w.Map.Radius(camp.Tile, cfg.FissionRadius));
+                    foreach (int ct in copperBonusByTile.Keys) tileSet.Add(ct);
+                    candidateTiles = tileSet.OrderBy(n => n);
+                }
+                else
+                {
+                    candidateTiles = w.Map.Radius(camp.Tile, cfg.FissionRadius).OrderBy(n => n);
+                }
+                // Order: D (capped at 1, plus bounded mining-outpost bonus when d >= 0.85) descending,
+                // then the uncapped support ratio descending, then hex distance, then tile ID
                 // (candidates arrive in tile order, so a full tie keeps the lowest ID).
-                foreach (int tile in w.Map.Radius(camp.Tile, cfg.FissionRadius).OrderBy(n => n))
+                foreach (int tile in candidateTiles)
                 {
                     if (!w.Tiles[tile].TraversableLand || !known.Contains(tile) || context.Blocked(tile)) continue;
                     e.Candidates++;
                     double d = Desirability(context, camp, tile, size, regime, projections, e, out double ratio, out var candidateCapacity);
                     int distance = w.Map.Distance(camp.Tile, tile);
+                    double copperBonus = d >= 0.85 && copperBonusByTile != null && copperBonusByTile.TryGetValue(tile, out double cb) ? cb : 0;
+                    double rankScore = d + copperBonus;
                     if (shortlistMode && d > 0 && ratio > 0)
                         ranked.Add(new SiteCandidate { Tile = tile, Distance = distance,
-                            Desirability = d, Ratio = ratio, Capacity = candidateCapacity });
-                    if (best < 0 || d > bestScore || d == bestScore && (ratio > bestRatio || ratio == bestRatio && distance < bestDistance)) { best = tile; bestScore = d; bestRatio = ratio; bestDistance = distance; bestHuman = e.SiteHuman; bestHerd = e.SiteHerd; siteCapacity = candidateCapacity; }
+                            Desirability = d, Ratio = ratio, CopperBonus = copperBonus, Capacity = candidateCapacity });
+                    if (best < 0 || rankScore > bestRankScore || rankScore == bestRankScore && (ratio > bestRatio || ratio == bestRatio && distance < bestDistance)) { best = tile; bestDesirability = d; bestRankScore = rankScore; bestRatio = ratio; bestDistance = distance; bestHuman = e.SiteHuman; bestHerd = e.SiteHerd; siteCapacity = candidateCapacity; }
                 }
-                if (best >= 0 && bestScore > 0 && bestRatio > 0)
+                if (best >= 0 && bestDesirability > 0 && bestRatio > 0)
                 {
                     e.NewTarget = new FissionTarget { Tile = best, Regime = (int)regime, Turn = w.Turn }; e.ClearTarget = false;
-                    e.Desirability = bestScore; siteRatio = bestRatio; siteHuman = bestHuman; siteHerd = bestHerd; cached = e.NewTarget;
+                    e.Desirability = bestDesirability; siteRatio = bestRatio; siteHuman = bestHuman; siteHerd = bestHerd; cached = e.NewTarget;
                     if (shortlistMode)
                     {
-                        shortlist = ranked.OrderByDescending(c => c.Desirability)
+                        shortlist = ranked.OrderByDescending(c => c.Desirability + c.CopperBonus)
                             .ThenByDescending(c => c.Ratio).ThenBy(c => c.Distance).ThenBy(c => c.Tile)
                             .Take(SiteShortlistLimit).ToList();
                         e.Shortlists = 1; e.ShortlistedSites = shortlist.Count;
@@ -869,10 +963,10 @@ namespace Anthropocene.Simulation
                     if (accepted.Count == 0) continue;
                     IOrderedEnumerable<EvaluatedSite> ordered = cfg.FissionSiteSelection
                         == FissionSiteSelection.AcceptedAggregateWelfare
-                        ? accepted.OrderByDescending(c => c.Decision.AggregateWelfareChange)
+                        ? accepted.OrderByDescending(c => c.Decision.AggregateWelfareChange + c.Site.CopperBonus)
                             .ThenByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio)
                             .ThenByDescending(c => c.Decision.MoverUtilityChange)
-                        : accepted.OrderByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio)
+                        : accepted.OrderByDescending(c => c.Decision.DestinationAfter.RenewableFoodRatio + c.Site.CopperBonus)
                             .ThenByDescending(c => c.Decision.MoverUtilityChange)
                             .ThenByDescending(c => c.Decision.AggregateWelfareChange);
                     var selected = ordered.ThenBy(c => c.Site.Distance).ThenBy(c => c.Site.Tile).First();
@@ -897,6 +991,38 @@ namespace Anthropocene.Simulation
             e.Workforce = chosenWorkforce;
             e.Propose = chosenDecision.Accepted;
             return e;
+        }
+
+        private static double LocalCopperAvailable(WorldState w, MaterialAccessIndex matIndex, Camp camp)
+        {
+            var r = w.Resources;
+            if (r == null || matIndex == null) return 0;
+            double sum = 0;
+            foreach (int tile in w.Map.Radius(camp.Tile, 1))
+            {
+                if (!w.Tiles[tile].TraversableLand) continue;
+                double surf = r.SurfaceAccessible(tile, MaterialId.Copper);
+                if (surf > 0)
+                {
+                    var sState = matIndex.State("surface:" + tile + ":" + (int)MaterialId.Copper);
+                    sum += Math.Max(0, sState == null ? surf : sState.Remaining);
+                }
+                var sites = matIndex.Sites(tile);
+                for (int i = 0; i < sites.Length; i++)
+                {
+                    var body = sites[i].Body;
+                    var site = sites[i].Site;
+                    double local = r.AccessibleAt(body, site, MaterialId.Copper);
+                    double total = matIndex.Total(body, MaterialId.Copper);
+                    if (local > 0 && total > 0)
+                    {
+                        var bState = matIndex.State("body:" + body.Id + ":" + (int)MaterialId.Copper);
+                        double remaining = bState == null ? total : bState.Remaining;
+                        sum += Math.Max(0, remaining * (local / total));
+                    }
+                }
+            }
+            return sum;
         }
 
         private static void UpdateDecision(Evaluation e, SocialRelocationEvaluation chosenDecision, double threshold)
@@ -1110,6 +1236,7 @@ namespace Anthropocene.Simulation
             }
             else SplitWorkforce(parent, camp, before, n);
             parent.Population = before - n;
+            if (parent.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(parent, before, 0);
             // Same economic settings; automation continuous so the AI economy runs. Fission policy Neutral, no destination.
             camp.CraftingPriorities = new CraftingPriorities { HandTools = parent.CraftingPriorities.HandTools, Pots = parent.CraftingPriorities.Pots, Cloth = parent.CraftingPriorities.Cloth, FarmTools = parent.CraftingPriorities.FarmTools, Housing = parent.CraftingPriorities.Housing, Tools = parent.CraftingPriorities.Tools, AnimalFabric = parent.CraftingPriorities.AnimalFabric, LightHousing = parent.CraftingPriorities.LightHousing, HerdingTools = parent.CraftingPriorities.HerdingTools, FishingTools = parent.CraftingPriorities.FishingTools };
             camp.StonePriority = parent.StonePriority; camp.ClayPriority = parent.ClayPriority; camp.WoodPriority = parent.WoodPriority;
@@ -1118,6 +1245,8 @@ namespace Anthropocene.Simulation
             camp.CultivationFocusTile = -1; camp.EconomyAutomationTurns = -1;
             camp.FissionPolicy = FissionPolicy.Neutral; camp.FissionDestination = null; parent.FissionDestination = null;
             CivicGovernance.InitializeDaughterView(w, parent, camp);
+            WarfareEconomy.InitializeDaughterView(w, parent, camp);
+            PolityEconomy.InitializeDaughterCamp(camp);
             // Domestic herds move in the same fraction (whole animals, rounded down; the parent keeps the remainder).
             int animals = 0;
             // Animal textile need: a herding parent's daughter leaves with at least one animal of a herd that keeps

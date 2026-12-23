@@ -64,7 +64,7 @@ namespace Anthropocene.Simulation
         public static string RequiredTechnology(string role) => role == WorkforceRoles.Toolmaker || role == WorkforceRoles.Stonecutter ? NeolithicTech.Toolmaking : role == WorkforceRoles.Potter || role == WorkforceRoles.ClayMiner ? NeolithicTech.Pottery : role == WorkforceRoles.Weaver ? NeolithicTech.Weaving : role == WorkforceRoles.Carpenter || role == WorkforceRoles.Woodcutter ? NeolithicTech.Carpentry : role == WorkforceRoles.Builder ? NeolithicTech.Construction : null;
         public static string Validate(AgentObservation o, SettlementObservation c, EconomicIntent e)
             => Validate(Constraints(o, c), e);
-        public static EconomicConstraints Constraints(AgentObservation o, SettlementObservation c) => c == null ? null : new EconomicConstraints { ExpeditionEnabled = c.ExpeditionEnabled, MaxExpeditionCrewPercent = c.MaxExpeditionCrewPercent, ExpeditionSites = c.ExpeditionEnabled ? c.ExpeditionSites.Select(s => s.Copy()).ToArray() : Array.Empty<ExpeditionSite>(), LivestockEnabled=c.LivestockEnabled,LivestockSpecies=c.LivestockSpecies, PastureEnabled=c.PastureEnabled, PastureTiles=c.PastureEnabled?PastureEconomy.KnownDestinations(o,c):Array.Empty<int>(), SubsistenceEnabled = c.SubsistenceEnabled, Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, Population = c.Population, Technologies = c.Technologies.ToArray(), FocusTiles = o.Tiles.Values.Where(t => t.Cultivable && o.Map.Distance(c.Tile, t.Id) <= 1).Select(t => t.Id).OrderBy(id => id).ToArray() };
+        public static EconomicConstraints Constraints(AgentObservation o, SettlementObservation c) => c == null ? null : new EconomicConstraints { ExpeditionEnabled = c.ExpeditionEnabled, MaxExpeditionCrewPercent = c.MaxExpeditionCrewPercent, ExpeditionSites = c.ExpeditionEnabled ? c.ExpeditionSites.Select(s => s.Copy()).ToArray() : Array.Empty<ExpeditionSite>(), LivestockEnabled=c.LivestockEnabled,LivestockSpecies=c.LivestockSpecies, PastureEnabled=c.PastureEnabled, PastureTiles=c.PastureEnabled?PastureEconomy.KnownDestinations(o,c):Array.Empty<int>(), SubsistenceEnabled = c.SubsistenceEnabled, Agriculture = c.Agriculture, Husbandry = c.Husbandry, FishingEnabled = c.FishingEnabled, StewardEnabled = c.StewardEnabled, WarfareEnabled = o.WarfareEnabled, Population = c.Population, Captives = c.Captives, Technologies = c.Technologies.ToArray(), FocusTiles = o.Tiles.Values.Where(t => t.Cultivable && o.Map.Distance(c.Tile, t.Id) <= 1).Select(t => t.Id).OrderBy(id => id).ToArray() };
         public static string Validate(EconomicConstraints c, EconomicIntent e)
         {
             if (c == null) return "Economic capability information is unavailable.";
@@ -83,6 +83,14 @@ namespace Anthropocene.Simulation
             if (!c.Husbandry && e.Assignments.Any(a => a.Role == WorkforceRoles.Herder)) return "Herder assignments require Animal Husbandry.";
             if (!c.FishingEnabled && e.Assignments.Any(a => a.Role == WorkforceRoles.Fisher)) return "Fisher assignments require feature-enabled Watercraft Fishing.";
             if (!c.StewardEnabled && e.Assignments.Any(a => a.Role == WorkforceRoles.Steward)) return "Steward assignments require Ceremonial Integration with Civic Governance enabled.";
+            int retinue = e.Assignments.Where(a => a.Role == WorkforceRoles.Retinue).Sum(a => a.Population);
+            if (retinue > 0 && !c.WarfareEnabled) return "Retinue assignments require Chalcolithic warfare to be enabled.";
+            if (c.Captives > 0)
+            {
+                int freePopulation = Math.Max(0, c.Population - c.Captives);
+                int freeOnly = retinue + e.Assignments.Where(a => a.Role == WorkforceRoles.Steward).Sum(a => a.Population);
+                if (freeOnly > freePopulation) return "Free-only workforce roles cannot exceed free population.";
+            }
             if(e.Livestock!=null&&(!c.LivestockEnabled||!e.Livestock.Valid||!c.LivestockSpecies.Contains(e.Livestock.Species)))return "Livestock exchange or traction is unavailable, or its policy is invalid.";
             if(e.Pasture!=null&&(!c.PastureEnabled||!e.Pasture.Valid))return "Seasonal pasture is unavailable or its policy is invalid.";
             if(e.Pasture?.Mode==PastureMode.Destination&&(!c.Husbandry||!c.PastureTiles.Contains(e.Pasture.Destination)))return "Pasture destination must be known reachable land within the local travel range.";
@@ -124,12 +132,14 @@ namespace Anthropocene.Simulation
         public bool Husbandry;
         public bool FishingEnabled;
         public bool StewardEnabled;
+        public bool WarfareEnabled;
         public bool SubsistenceEnabled, PastureEnabled, LivestockEnabled, ExpeditionEnabled;
         public int MaxExpeditionCrewPercent;
         public ExpeditionSite[] ExpeditionSites = Array.Empty<ExpeditionSite>();
         public string[] LivestockSpecies=Array.Empty<string>();
         public int[] PastureTiles=Array.Empty<int>();
         public int Population;
+        public int Captives;
         public string[] Technologies = Array.Empty<string>();
         public int[] FocusTiles = Array.Empty<int>();
     }

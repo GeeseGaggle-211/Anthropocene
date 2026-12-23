@@ -95,6 +95,16 @@ namespace Anthropocene.Simulation
         public static int MaxGroup(SimulationConfig config, int residents)
             => Math.Min((int)Math.Floor(residents * config.ImmigrationMaxFraction + 1e-9), residents - config.ImmigrationSourceFloor);
 
+        // Captives cannot voluntarily emigrate: cap the leaving group by the source's free population.
+        public static int MaxGroup(SimulationConfig config, Camp source)
+        {
+            if (source == null) return 0;
+            int max = MaxGroup(config, source.Population);
+            if (WarfareEconomy.Enabled(config) && source.Captives > 0)
+                max = Math.Min(max, WarfareEconomy.FreePopulation(source));
+            return Math.Max(0, max);
+        }
+
         // Return penalty: a flow from `source` to `destination` within ImmigrationReturnCooldownTurns of the destination having sent people
         // to the source pays ImmigrationReturnPenalty * (cooldown - age + 1) / cooldown for age = turns since that flow (1..cooldown), else 0.
         public static double ReturnPenalty(WorldState w, Camp source, Camp destination)
@@ -177,6 +187,8 @@ namespace Anthropocene.Simulation
                         Destination=new Lazy<SocialServiceForecast>(()=>Forecasts.Forecast(b))};
                 }
             }
+            public readonly Dictionary<int, (int ConfId, double Cohesion)> ConfByCamp;
+            public readonly Dictionary<int, int> VoluntaryOverlordBySub;
             private readonly Lazy<PlanningIndex> index;
             public PlanningIndex Index => index.Value;
             public Context(WorldState w, IEmploymentOpportunityProvider opportunities, SocialRelocationForecastCache forecasts)
@@ -185,6 +197,48 @@ namespace Anthropocene.Simulation
                 Forecasts = forecasts ?? (PhysicalDemography.Enabled(w.Config)
                     ? new SocialRelocationForecastCache(w, w.Camps) : null);
                 index = new Lazy<PlanningIndex>(() => new PlanningIndex(w), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+                if (PolityEconomy.Enabled(w) && w.Polities != null)
+                {
+                    if (w.Polities.Confederacies != null && w.Polities.Confederacies.Count > 0)
+                    {
+                        ConfByCamp = new Dictionary<int, (int, double)>();
+                        for (int i = 0; i < w.Polities.Confederacies.Count; i++)
+                        {
+                            var league = w.Polities.Confederacies[i];
+                            if (league?.Members == null) continue;
+                            double coh = Numbers.Clamp(league.Cohesion, 0, 1);
+                            for (int m = 0; m < league.Members.Count; m++)
+                                ConfByCamp[league.Members[m]] = (league.Id, coh);
+                        }
+                    }
+                    if (w.Polities.Pacts != null && w.Polities.Pacts.Count > 0)
+                    {
+                        VoluntaryOverlordBySub = new Dictionary<int, int>();
+                        for (int i = 0; i < w.Polities.Pacts.Count; i++)
+                        {
+                            var p = w.Polities.Pacts[i];
+                            if (p != null && p.Kind != PactKind.CoercedVassal)
+                                VoluntaryOverlordBySub[p.SubordinateCamp] = p.OverlordCamp;
+                        }
+                    }
+                }
+            }
+            public double PolityDiscount(int sourceId, int destinationId)
+            {
+                if (sourceId == destinationId) return 0;
+                if (ConfByCamp != null
+                    && ConfByCamp.TryGetValue(sourceId, out var cSrc)
+                    && ConfByCamp.TryGetValue(destinationId, out var cDst)
+                    && cSrc.ConfId == cDst.ConfId)
+                    return 0.025 * cSrc.Cohesion;
+                if (VoluntaryOverlordBySub != null)
+                {
+                    if (VoluntaryOverlordBySub.TryGetValue(sourceId, out int ovSrc) && ovSrc == destinationId)
+                        return 0.025;
+                    if (VoluntaryOverlordBySub.TryGetValue(destinationId, out int ovDst) && ovDst == sourceId)
+                        return 0.025;
+                }
+                return 0;
             }
             public SocialServiceForecast Baseline(Camp camp) => Forecasts.Baseline(camp);
             public SourceProjection Source(Camp source, int movers)
@@ -214,8 +268,11 @@ namespace Anthropocene.Simulation
         // authoritative.  `preferred` is the legacy ramp's target and is included
         // exactly so the neutral Neolithic path retains its calibrated group scale.
         public static int[] CandidateSizes(SimulationConfig config, int residents, int preferred = 0)
+            => CandidateSizes(config, residents, preferred, MaxGroup(config, residents));
+
+        private static int[] CandidateSizes(SimulationConfig config, int residents, int preferred, int max)
         {
-            int max = MaxGroup(config, residents), minimum = config.ImmigrationMinimumGroup;
+            int minimum = config.ImmigrationMinimumGroup;
             if (max < minimum) return Array.Empty<int>();
             var sizes = new HashSet<int> { minimum, max };
             foreach (double fraction in new[] { .025, .05, .075, .10 })
@@ -231,13 +288,40 @@ namespace Anthropocene.Simulation
             => config.ImmigrationDistanceCost * distance + config.ImmigrationAttachmentCost
                 + LifestyleCost(config, source, destination) + penalty;
 
+        private static double PolityImmigrationDiscount(WorldState w, Camp source, Camp destination)
+        {
+            if (!PolityEconomy.Enabled(w) || source == null || destination == null || source.Id == destination.Id)
+                return 0;
+            var league = PolityEconomy.ConfederacyOf(w, source.Id);
+            if (league != null && league.Members != null && league.Members.Contains(destination.Id))
+                return 0.025 * Numbers.Clamp(league.Cohesion, 0, 1);
+            var pSrc = PolityEconomy.OverlordPactOf(w, source.Id);
+            if (pSrc != null && pSrc.OverlordCamp == destination.Id && pSrc.Kind != PactKind.CoercedVassal)
+                return 0.025;
+            var pDst = PolityEconomy.OverlordPactOf(w, destination.Id);
+            if (pDst != null && pDst.OverlordCamp == source.Id && pDst.Kind != PactKind.CoercedVassal)
+                return 0.025;
+            return 0;
+        }
+
         internal static SocialRelocationPolicy PolicyFor(WorldState w, Camp source, Camp destination, int distance, double penalty)
+            => PolicyFor(w, source, destination, distance, penalty, null);
+
+        private static SocialRelocationPolicy PolicyFor(WorldState w, Camp source, Camp destination, int distance, double penalty, Context context)
         {
             var cfg = w.Config;
             double baseCost = PrivateCost(cfg, distance, source, destination, penalty);
+            bool warfare = WarfareEconomy.Enabled(cfg);
+            double warfareCost = warfare ? WarfareEconomy.ImmigrationCostDelta(cfg, destination) : 0;
+            bool polities = PolityEconomy.Enabled(w);
+            double polityDiscount = polities
+                ? (context != null && source != null && destination != null
+                    ? context.PolityDiscount(source.Id, destination.Id)
+                    : PolityImmigrationDiscount(w, source, destination))
+                : 0;
             if (!CivicGovernance.Enabled(cfg))
                 return new SocialRelocationPolicy(cfg.ImmigrationDeadband, 0, cfg.FissionDaughterMargin,
-                    cfg.FissionDaughterMargin, 1, 0, baseCost, 0, cfg.ImmigrationQualityWeight);
+                    cfg.FissionDaughterMargin, 1, 0, (warfare || polities) ? Math.Max(0, baseCost + warfareCost - polityDiscount) : baseCost, 0, cfg.ImmigrationQualityWeight);
             var cs = cfg.Civic;
             double deltaKPol = 0, incTol = cfg.FissionDaughterMargin;
             if (destination.ImmigrationPolicy == ImmigrationPolicy.Open)
@@ -258,7 +342,7 @@ namespace Anthropocene.Simulation
                     * covDest
                 : 0;
             double deltaKExit = -cs.ExitMismatchImmigrationReduction * CivicGovernance.ExitMismatch(source);
-            double privateCost = Math.Max(0, baseCost + deltaKPol + deltaKP + deltaKExit);
+            double privateCost = Math.Max(0, baseCost + deltaKPol + deltaKP + deltaKExit + warfareCost - polityDiscount);
             return new SocialRelocationPolicy(cfg.ImmigrationDeadband, 0, cfg.FissionDaughterMargin,
                 incTol, 1, 0, privateCost, 0, cfg.ImmigrationQualityWeight);
         }
@@ -323,7 +407,7 @@ namespace Anthropocene.Simulation
             var destinationOpportunity = EmploymentOpportunityMatch.Combine(pendingOpportunity, opportunity);
             var policy = PolicyFor(context.World, source, destination,
                 context.World.Map.Distance(source.Tile, destination.Tile),
-                ReturnPenalty(context.World, source, destination));
+                ReturnPenalty(context.World, source, destination), context);
 
             // Exact mover-gate screen: the destination's utility cannot exceed
             // its food-stage bound, so a pair whose bound already misses the
@@ -571,7 +655,7 @@ namespace Anthropocene.Simulation
                 var destinationNoMove = Forecast(intent.Destination, intent);
                 var destinationAfter = Forecast(intent.Destination, null);
                 var policy = PolicyFor(context.World, intent.Source, intent.Destination,
-                    intent.Distance, intent.Penalty);
+                    intent.Distance, intent.Penalty, context);
                 return SocialRelocationEvaluator.Evaluate(SocialRelocationDestination.ExistingSettlement,
                     sourceNoMove, sourceAfter, destinationNoMove, destinationAfter, policy, Match(intent));
             }
@@ -712,7 +796,7 @@ namespace Anthropocene.Simulation
                             : e.Candidates == 0 ? "no-known-destination" : e.Intent == null ? "no-accepted-destination" : "intent",
                         Candidates = e.Candidates, Evaluations = e.SocialEvaluations, MoverRejected = e.MoverRejected,
                         AggregateRejected = e.AggregateRejected, SourceRejected = e.SourceRejected, IncumbentRejected = e.IncumbentRejected,
-                        MaxGroup = MaxGroup(cfg, e.Camp.Population), IntentSize = e.Intent?.Size ?? 0
+                        MaxGroup = MaxGroup(cfg, e.Camp), IntentSize = e.Intent?.Size ?? 0
                     };
                 if (e.Camp.Population >= cfg.ImmigrationSourceFloor + cfg.ImmigrationMinimumGroup) metrics.ImmigrationCampsEvaluated++;
                 metrics.ImmigrationCandidatesScored += e.Candidates;
@@ -769,7 +853,7 @@ namespace Anthropocene.Simulation
                     }
                 }
                 else
-                    foreach (int size in CandidateSizes(cfg, intent.Residents, intent.Size).Where(n => n <= intent.Size).OrderByDescending(n => n))
+                    foreach (int size in CandidateSizes(cfg, intent.Residents, intent.Size, MaxGroup(cfg, intent.Source)).Where(n => n <= intent.Size).OrderByDescending(n => n))
                     {
                         var decision = Decide(context, intent.Source, destination, size, already, pendingPlant,
                             pendingAnimal, pendingAquatic, pendingWorkers, deficitExposureAlready, reservations,
@@ -839,6 +923,7 @@ namespace Anthropocene.Simulation
                     if (legacyDecision) source.Workforce.ApplyCasualties(intent.Residents, m);
                     else source.Workforce = intent.Workforce.Stayers;
                     source.Population -= m;
+                    if (source.Captives > 0) WarfareEconomy.ReconcileCaptiveCasualties(source, intent.Residents, 0);
                     source.PlantFood -= intent.Plant * f; source.AnimalFood -= intent.Animal * f; source.AquaticFood -= intent.Aquatic * f;
                     if (PhysicalDemography.Enabled(w.Config))
                     {
@@ -963,7 +1048,7 @@ namespace Anthropocene.Simulation
             var visible = context.Index.VisibleCached(camp.Player);
             var memory = ContactKnowledge.Remembers(camp.People) ? camp.People.Memory : null;
             double qi = context.Quality[camp.Id]; Camp best = null; double bestUtility = 0, bestQuality = 0, bestPenalty = 0; int bestDistance = 0;
-            int maxGroup = MaxGroup(cfg, camp.Population); if (maxGroup < cfg.ImmigrationMinimumGroup) return e;
+            int maxGroup = MaxGroup(cfg, camp); if (maxGroup < cfg.ImmigrationMinimumGroup) return e;
             var sourceModel = context.Models[camp.Id]; double perPerson = CarriedPerPerson(cfg, camp);
             foreach (int tile in w.Map.Radius(camp.Tile, cfg.ImmigrationRadius).OrderBy(n => n))
             {
@@ -984,7 +1069,7 @@ namespace Anthropocene.Simulation
                 }
             }
             if (best == null) return e;
-            int size = Size(cfg, camp.Population, bestUtility); if (size <= 0) return e;
+            int size = Math.Min(maxGroup, Size(cfg, camp.Population, bestUtility)); if (size < cfg.ImmigrationMinimumGroup) return e;
             double final = ForwardUtility(cfg, sourceModel, context.Models[best.Id], size, 0,
                 size * perPerson, bestDistance, camp, best, bestPenalty);
             if (!(final > cfg.ImmigrationDeadband)) return e;
@@ -1021,7 +1106,7 @@ namespace Anthropocene.Simulation
             // evaluator at a bounded deterministic group-size shortlist.  The
             // legacy ramp target is included exactly; scoring every shortlist
             // member removes the obsolete monotonicity assumption.
-            int maxGroup = MaxGroup(cfg, camp.Population); if (maxGroup < cfg.ImmigrationMinimumGroup) return e;
+            int maxGroup = MaxGroup(cfg, camp); if (maxGroup < cfg.ImmigrationMinimumGroup) return e;
             double perPerson = CarriedPerPerson(cfg, camp);
             foreach (int tile in w.Map.Radius(camp.Tile, cfg.ImmigrationRadius).OrderBy(n => n))
             {
@@ -1039,9 +1124,9 @@ namespace Anthropocene.Simulation
                     var maxDecision = Decide(context, camp, c, maxGroup, 0, 0, 0, 0, null, 0, null,
                         null, out var maxTransfer);
                     Record(maxDecision);
-                    int preferred = Size(cfg, camp.Population, maxDecision.MoverUtilityChange);
+                    int preferred = Math.Min(maxGroup, Size(cfg, camp.Population, maxDecision.MoverUtilityChange));
                     SocialRelocationEvaluation chosen = null; WorkforceTransfer chosenTransfer = null; int chosenSize = 0;
-                    var candidates = CandidateSizes(cfg, camp.Population, preferred);
+                    var candidates = CandidateSizes(cfg, camp.Population, preferred, maxGroup);
                     foreach (int size in candidates)
                     {
                         SocialRelocationEvaluation decision; WorkforceTransfer transfer;

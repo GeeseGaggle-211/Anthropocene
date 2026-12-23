@@ -28,7 +28,9 @@ namespace Anthropocene.Presentation
         private readonly Dictionary<int, Order> planned = new Dictionary<int, Order>();
         private readonly Dictionary<PolicyOrderKey, Order> plannedPolicies = new Dictionary<PolicyOrderKey, Order>();
         private static bool IsPolicyOrder(OrderKind kind)
-            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus;
+            => kind == OrderKind.FissionPolicy || kind == OrderKind.ImmigrationPolicy || kind == OrderKind.CivicFocus
+            || kind == OrderKind.MartialFocus || kind == OrderKind.SecurityPosture
+            || kind == OrderKind.TributePosture;
         private IEnumerable<Order> AllPlannedOrders()
             => planned.Values.Concat(plannedPolicies.Values).OrderBy(o => o.Entity).ThenBy(o => (int)o.Kind);
         private void ClearPlanned()
@@ -125,10 +127,12 @@ namespace Anthropocene.Presentation
             if (scenarioIndex == 0 && !int.TryParse(seedText, out seed)) { status = "Enter a whole-number seed."; return; }
             var config = new SimulationConfig();
             var args = System.Environment.GetCommandLineArgs();
-            var profile = Array.IndexOf(args, "--anthropocene-civic-governance") >= 0
-                ? "CivicGovernanceOpeningConfig"
-                : Array.IndexOf(args, "--anthropocene-agricultural-technology") >= 0
-                    ? "AgriculturalTechnologyOpeningConfig" : "OpeningConfig";
+            var profile = Array.IndexOf(args, "--anthropocene-chalcolithic") >= 0
+                ? "ChalcolithicOpeningConfig"
+                : Array.IndexOf(args, "--anthropocene-civic-governance") >= 0
+                    ? "CivicGovernanceOpeningConfig"
+                    : Array.IndexOf(args, "--anthropocene-agricultural-technology") >= 0
+                        ? "AgriculturalTechnologyOpeningConfig" : "OpeningConfig";
             var tuning = Resources.Load<TextAsset>(profile);
             if (tuning != null)
             {
@@ -140,10 +144,45 @@ namespace Anthropocene.Presentation
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"SmoothCalendar\"\\s*:\\s*\\{")) config.SmoothCalendar = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Civic\"\\s*:\\s*\\{")) config.Civic = null;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Expeditions\"\\s*:\\s*\\{")) config.Expeditions = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Chalcolithic\"\\s*:\\s*\\{")) config.Chalcolithic = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Preservation\"\\s*:\\s*\\{")) config.Preservation = null;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(tuning.text, "\"Kilns\"\\s*:\\s*\\{")) config.Kilns = null;
                 config.MigrateMissingPhysicalFoodHorizons();
             }
             if (Array.IndexOf(args, "--expeditions") >= 0 || Array.IndexOf(args, "--anthropocene-expeditions") >= 0)
                 config.Expeditions ??= new ExpeditionSettings();
+            if (Array.IndexOf(args, "--chalcolithic") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+            }
+            if (Array.IndexOf(args, "--warfare") >= 0 || Array.IndexOf(args, "--anthropocene-warfare") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
+            }
+            if (Array.IndexOf(args, "--polities") >= 0 || Array.IndexOf(args, "--anthropocene-polities") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
+                config.Chalcolithic.PolitiesEnabled = true;
+            }
+            if (Array.IndexOf(args, "--governance") >= 0 || Array.IndexOf(args, "--anthropocene-governance") >= 0)
+            {
+                config.Chalcolithic ??= new ChalcolithicSettings();
+                config.Chalcolithic.Enabled = true;
+                config.Chalcolithic.WarfareEnabled = true;
+                config.Chalcolithic.PolitiesEnabled = true;
+                config.Chalcolithic.GovernanceEnabled = true;
+            }
+            if (fishingValidation || Array.IndexOf(args, "--anthropocene-fishing-validation") >= 0)
+            {
+                var fishingProfile = Resources.Load<TextAsset>("FishingValidationConfig");
+                if (fishingProfile == null) { status = "Fishing validation profile is missing."; return; }
+                JsonUtility.FromJsonOverwrite(fishingProfile.text, config);
+            }
             var resourceOptions = new ResourceGenerationOptions();
             try
             {
@@ -316,7 +355,9 @@ namespace Anthropocene.Presentation
             if (Button(new Rect(14, y, width, 36), mode == "Move" ? "◆ MOVE [M]  ·  choose a green tile" : "◇ MOVE [M]  ·  preview range", mode == "Move")) BeginMode("Move"); y += 42;
             if (selected == camp.Id)
             {
-                int maximum = Math.Max(0, Math.Min(camp.GathererPopulation, camp.Population - world.Config.MinimumCamp));
+                int maxGatherers = WarfareEconomy.Enabled(world) || camp.Captives > 0 ? WarfareEconomy.FreeGatherers(camp) : camp.GathererPopulation;
+                int availPop = WarfareEconomy.Enabled(world) || camp.Captives > 0 ? WarfareEconomy.FreePopulation(camp) : camp.Population;
+                int maximum = Math.Max(0, Math.Min(maxGatherers, availPop - world.Config.MinimumCamp));
                 dispatch = Mathf.Clamp(dispatch, 1, Math.Max(1, maximum));
                 bool controls = GUI.enabled; GUI.enabled = controls && maximum > 0;
                 if (Button(new Rect(14, y, 38, 32), "−")) dispatch = Math.Max(1, dispatch - 1);
@@ -754,6 +795,30 @@ namespace Anthropocene.Presentation
             if (order.Kind == OrderKind.FissionPolicy) return "Fission policy: " + (FissionPolicy)order.Target;
             if (order.Kind == OrderKind.ImmigrationPolicy) return "Immigration policy: " + (ImmigrationPolicy)order.Target;
             if (order.Kind == OrderKind.CivicFocus) return "Civic focus: " + (CivicFocus)order.Target;
+            if (order.Kind == OrderKind.MartialFocus) return "Martial focus: " + (MartialFocus)order.Target;
+            if (order.Kind == OrderKind.SecurityPosture) return "Security posture: " + (SecurityPosture)order.Target;
+            if (order.Kind == OrderKind.LaunchRaid) return "Launch raid on camp " + order.Target;
+            if (order.Kind == OrderKind.TributePosture) return "Tribute posture: " + (TributeResponsePosture)order.Target + (order.Population == 1 ? " (mutual consent)" : "");
+            if (order.Kind == OrderKind.ProposeConfederacy) return "Propose Confederacy with camp " + order.Target + (order.Population == 1 ? " (crisis aid)" : "");
+            if (order.Kind == OrderKind.ProposePatronage) return order.Population == 2
+                ? "Request patronage from camp " + order.Target
+                : "Offer patronage to camp " + order.Target + (order.Population == 1 ? " (+copper)" : "");
+            if (order.Kind == OrderKind.DemandTribute) return "Demand " + (TributeForm)(order.Population / 3) + " tribute (tier " + (order.Population % 3) + ") from camp " + order.Target;
+            if (order.Kind == OrderKind.RenegotiateOrSecede) return order.Population == 0
+                ? "Secede / leave / release polity with camp " + order.Target
+                : order.Population == 1
+                    ? "Renegotiate / ease pact with camp " + order.Target
+                    : "Enforce tribute on subordinate camp " + order.Target;
+            if (order.Kind == OrderKind.IssueDirective) return order.Population == (int)SubordinateDirective.None
+                ? "Clear directive on subordinate camp " + order.Target
+                : "Issue " + (SubordinateDirective)order.Population + " directive to subordinate camp " + order.Target;
+            if (order.Kind == OrderKind.AnnexOrSubjugate) return order.Population == (int)ConquestMode.PeacefulAnnex
+                ? "Peacefully integrate subordinate camp " + order.Target
+                : order.Population == (int)ConquestMode.ConquerAnnex
+                    ? "Conquer and directly annex camp " + order.Target
+                    : order.Population == (int)ConquestMode.ConquerNucleate
+                        ? "Conquer and nucleate camp " + order.Target
+                        : "Conquer and harshly subjugate camp " + order.Target;
             return "Hold position";
         }
         private static string TechName(Technology tech) => tech == Technology.AnimalHusbandry ? "Animal Husbandry" : tech == Technology.Cultivation ? "Agriculture / Cultivation" : "Watercraft";

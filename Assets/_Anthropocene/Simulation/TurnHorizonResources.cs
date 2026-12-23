@@ -67,7 +67,7 @@ namespace Anthropocene.Simulation
                 {
                     activeTiles.Add(ground.TileId);
                     affectedSites.Add(ground.TileId);
-                    if (plan.Departing || !plan.OperatorEligible ||
+                    if (ground.Offshore || plan.Departing || !plan.OperatorEligible ||
                         ground.AssignedFisherYears <= 1e-12 ||
                         ground.KnowledgeSource == FishingKnowledgeSource.ConservativePrior ||
                         !camps.TryGetValue(plan.CampId, out camp) ||
@@ -462,6 +462,16 @@ namespace Anthropocene.Simulation
                             Math.Max(0, plan.FishingToolsAtOpen));
                         fisherCamp.Inventory.FishingTools = Math.Max(0,
                             fisherCamp.Inventory.FishingTools - Math.Min(available, plannedUse));
+                        if (CopperEconomy.Enabled(w.Config) && coveredWork > 0)
+                        {
+                            double cov = CopperEconomy.FishingCoverage(w, fisherCamp, plan.Residents);
+                            double outPerTool = CopperEconomy.OutputsPerCopperTool(w, fisherCamp);
+                            if (cov > 0 && outPerTool > 0)
+                            {
+                                double worn = cov * coveredWork / (outPerTool * w.Config.Chalcolithic.CopperFishingWorkerYearsPerOutput);
+                                CopperEconomy.ApplyToolWear(w, fisherCamp, worn);
+                            }
+                        }
                     }
 
             foreach (var camp in agriculturalCamps)

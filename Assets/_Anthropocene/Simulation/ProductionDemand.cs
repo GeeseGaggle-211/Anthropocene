@@ -663,7 +663,7 @@ namespace Anthropocene.Simulation
             double clothingNeed = d.Preview.Population * n.FabricConsumptionPerPersonTurn * years / n.ReferenceTurnYears;
             // Agreed exports leave after production (Docs/Trade.md): the position falls by them, so the units that
             // fill the delivery sit at the top of the curve and are staffed first.
-            double clothingStock = Math.Max(0, c.Inventory.Cloth) + Math.Max(0, c.Inventory.AnimalFabric) - c.TradeExport(CraftGood.Cloth) - c.TradeExport(CraftGood.AnimalFabric);
+            double clothingStock = Math.Max(0, c.Inventory.Cloth) + Math.Max(0, c.Inventory.AnimalFabric) - c.TradeExport(CraftGood.Cloth) - c.TradeExport(CraftGood.AnimalFabric) - c.TributeExport(CraftGood.Cloth) - c.TributeExport(CraftGood.AnimalFabric);
             if (toolsPhase)
             {
                 if (!value) return;
@@ -690,7 +690,7 @@ namespace Anthropocene.Simulation
                     // Pots: the reserve the desired storage needs beyond natural storage, less the pots
                     // that survive this turn's decay; Quantity is the existing gap.
                     double potNeed = NeolithicProduction.TargetPots(w, d.Preview, years);
-                    double potValue = PotValue(n, ExpansionValuation.FoodValue(cfg, c)) * PriorityMultiplier(claim);
+                    double potValue = PotValue(n, ExpansionValuation.FoodValue(cfg, c)) * FoodPreservation.StorageMultiplier(w, c) * PriorityMultiplier(claim);
                     if (!(potNeed > 0) || !(potValue > 0)) continue;
                     double potLabour = Labour(claim.Recipe);
                     if (!(potLabour > 0)) continue;
@@ -835,6 +835,8 @@ namespace Anthropocene.Simulation
                 * (n.RudimentaryWeightClothing * clothing + n.RudimentaryWeightHousing * housing);
             if (CivicGovernance.Enabled(w.Config))
                 q = Numbers.Clamp(q * CivicGovernance.QoLEqualityMultiplier(w, c), 0, 1);
+            if (WarfareEconomy.Enabled(w))
+                q = Numbers.Clamp(q * WarfareEconomy.AusterityQoLMultiplier(w, c), 0, 1);
             return population * q;
         }
         public static double MarginalWelfare(WorldState w, Camp c)
@@ -1007,8 +1009,14 @@ namespace Anthropocene.Simulation
         internal CivicOrder Sanitation;
         internal double KilnConstruction;
         internal double WeirConstruction;
+        internal double SmelterConstruction;
+        internal double FortificationConstruction;
+        internal double FortificationMaintenance;
+        internal bool FortificationUpgradeToTier2;
+        internal double ExportCopperOreTarget;
         internal int WeirTile = -1;
-        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0;
+        internal int CorveeWorkers;
+        internal bool HasInfrastructure => Irrigation != null || Civic != null || Sanitation != null || KilnConstruction > 0 || WeirConstruction > 0 || SmelterConstruction > 0 || FortificationConstruction > 0 || FortificationMaintenance > 0;
         internal ProductionOrder CopyForPreparation()
         {
             var copy = ceilings == null
@@ -1017,6 +1025,12 @@ namespace Anthropocene.Simulation
             copy.ProtectedClothingUnits = ProtectedClothingUnits;
             copy.KilnConstruction = KilnConstruction;
             copy.WeirConstruction = WeirConstruction; copy.WeirTile = WeirTile;
+            copy.SmelterConstruction = SmelterConstruction;
+            copy.FortificationConstruction = FortificationConstruction;
+            copy.FortificationMaintenance = FortificationMaintenance;
+            copy.FortificationUpgradeToTier2 = FortificationUpgradeToTier2;
+            copy.ExportCopperOreTarget = ExportCopperOreTarget;
+            copy.CorveeWorkers = CorveeWorkers;
             if (Irrigation != null) copy.Irrigation = new IrrigationOrder {
                 Project = Irrigation.Project, Construction = Irrigation.Construction, Upkeep = Irrigation.Upkeep };
             if (Civic != null) copy.Civic = new CivicOrder {

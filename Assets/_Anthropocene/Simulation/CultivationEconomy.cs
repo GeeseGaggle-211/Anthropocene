@@ -161,19 +161,28 @@ namespace Anthropocene.Simulation
             build = !Vegetation.IsWooded(t) ? n.OpenBuild : t.CurrentVegetation == VegetationTier.High ? n.ForestBuild : n.WoodlandBuild;
             maintenance = !Vegetation.IsWooded(t) ? n.OpenMaintenance : t.CurrentVegetation == VegetationTier.High ? n.ForestMaintenance : n.WoodlandMaintenance;
         }
+        private static bool IsWooded(Tile t, VegetationTier vegetation)
+            => t.Land && vegetation >= VegetationTier.Medium &&
+               (t.Environment == EnvironmentKind.Temperate || t.Environment == EnvironmentKind.Tropical || t.Environment == EnvironmentKind.Cold);
         private static double BuildMultiplier(SimulationConfig c, Tile t, VegetationTier vegetation)
         {
             var n = c.Neolithic;
-            bool wooded = t.Land && vegetation >= VegetationTier.Medium &&
-                (t.Environment == EnvironmentKind.Temperate || t.Environment == EnvironmentKind.Tropical || t.Environment == EnvironmentKind.Cold);
-            return !wooded ? n.OpenBuild : vegetation == VegetationTier.High ? n.ForestBuild : n.WoodlandBuild;
+            return !IsWooded(t, vegetation) ? n.OpenBuild : vegetation == VegetationTier.High ? n.ForestBuild : n.WoodlandBuild;
+        }
+        private static double BuildMultiplier(WorldState w, Camp camp, Tile t, VegetationTier vegetation)
+        {
+            var n = w.Config.Neolithic;
+            if (!IsWooded(t, vegetation)) return n.OpenBuild;
+            double baseBuild = vegetation == VegetationTier.High ? n.ForestBuild : n.WoodlandBuild;
+            if (!CopperEconomy.Enabled(w.Config) || camp == null) return baseBuild;
+            double cov = CopperEconomy.ClearingCoverage(w, camp);
+            if (!(cov > 0)) return baseBuild;
+            return n.OpenBuild + (baseBuild - n.OpenBuild) * (1.0 - w.Config.Chalcolithic.CopperForestClearingReduction * cov);
         }
         private static double MaintenanceMultiplier(SimulationConfig c, Tile t, VegetationTier vegetation)
         {
             var n = c.Neolithic;
-            bool wooded = t.Land && vegetation >= VegetationTier.Medium &&
-                (t.Environment == EnvironmentKind.Temperate || t.Environment == EnvironmentKind.Tropical || t.Environment == EnvironmentKind.Cold);
-            return !wooded ? n.OpenMaintenance : vegetation == VegetationTier.High ? n.ForestMaintenance : n.WoodlandMaintenance;
+            return !IsWooded(t, vegetation) ? n.OpenMaintenance : vegetation == VegetationTier.High ? n.ForestMaintenance : n.WoodlandMaintenance;
         }
         public static int Workers(Camp camp, string role) => camp.Workforce.Assignments.Where(a => a.Role == role).Sum(a => a.Population);
         internal static bool Cultivable(Tile tile) => tile.TraversableLand && tile.Environment != EnvironmentKind.Ice && tile.Seasons.Any(s => s.MaxPotentialFood > 0);
@@ -419,7 +428,7 @@ namespace Anthropocene.Simulation
                 double openRoom = AdditionalEffort(w.Config, e, Math.Max(e, bridgeCeiling));
                 double woodedRoom = AdditionalEffort(w.Config, Math.Max(e, bridgeCeiling), ceiling);
                 total += w.Config.Neolithic.BuildWorkerYearsPerTileE *
-                    (openRoom * w.Config.Neolithic.OpenBuild + woodedRoom * BuildMultiplier(w.Config, t, projected.CurrentVegetation));
+                    (openRoom * w.Config.Neolithic.OpenBuild + woodedRoom * BuildMultiplier(w, camp, t, projected.CurrentVegetation));
             }
             return total;
         }
@@ -702,7 +711,7 @@ namespace Anthropocene.Simulation
                     if (!cached[i])
                     {
                         cached[i] = true;
-                        NextStep(w, field, bridge, years, out scores[i], out steps[i], out costsPerEffort[i], out gains[i], cache);
+                        NextStep(w, camp, field, bridge, years, out scores[i], out steps[i], out costsPerEffort[i], out gains[i], cache);
                     }
                     double score = scores[i];
                     bool focused = field.Tile == camp.CultivationFocusTile;
@@ -743,7 +752,7 @@ namespace Anthropocene.Simulation
         // charged): the single definition the allocator and the planner's
         // expansion ladder share. score is 0 when the field cannot step;
         // annualGain is the step's annualised retained food (for that score).
-        private static void NextStep(WorldState w, HorizonCandidate field, bool bridge, double years,
+        private static void NextStep(WorldState w, Camp camp, HorizonCandidate field, bool bridge, double years,
             out double score, out double step, out double costPerEffort, out double annualGain, PlanningKernelCache cache = null)
         {
             score = 0; step = 0; costPerEffort = 0; annualGain = 0;
@@ -761,7 +770,7 @@ namespace Anthropocene.Simulation
             if (de <= 1e-12) return;
             var tile = w.Tiles[field.Tile];
             double build = bridge || q < c.GathererBridgeCeiling
-                ? n.OpenBuild : BuildMultiplier(c, tile, field.Ecology.CurrentVegetation);
+                ? n.OpenBuild : BuildMultiplier(w, camp, tile, field.Ecology.CurrentVegetation);
             double cost = n.BuildWorkerYearsPerTileE * build;
             if (cost <= 0) return;
             double maintenance = MaintenanceMultiplier(c, tile, field.Ecology.CurrentVegetation);
@@ -810,6 +819,9 @@ namespace Anthropocene.Simulation
                 if (actual + 1e-8 < covered) throw new InvalidOperationException("Farm tool horizon budget changed after planning.");
                 toolBudget.HorizonCommitted = true;
             }
+            double clearingCov = CopperEconomy.Enabled(w.Config) ? CopperEconomy.ClearingCoverage(w, camp) : 0;
+            double bridgeCeiling = Math.Pow(w.Config.GathererBridgeCeiling / w.Config.ReferenceIntensity, 2);
+            double woodedAdditionalEffort = 0;
             Dictionary<int, EcologyBalance> balances = null;
             for (int i = 0; i < plan.Tiles.Length; i++)
             {
@@ -825,6 +837,14 @@ namespace Anthropocene.Simulation
                 if (tile.CultivationOperator >= 0 && tile.CultivationOperator != camp.Id &&
                     plan.StartOperators[i] != camp.Id && endpoint <= plan.StartCapital[i] + 1e-12)
                     continue;
+                if (clearingCov > 0 && endpoint > plan.StartCapital[i] + 1e-12 && IsWooded(tile, plan.StartEcology[i].CurrentVegetation))
+                {
+                    double woodedFrom = Math.Max(Math.Max(0, plan.StartCapital[i]), bridgeCeiling);
+                    if (endpoint > woodedFrom + 1e-12)
+                        woodedAdditionalEffort += w.Config.Neolithic.CultivationMarginalEffortMultiplierPerTenth <= 1
+                            ? (endpoint - woodedFrom)
+                            : AdditionalEffort(w.Config, woodedFrom, endpoint);
+                }
                 double beforeCapital = Math.Max(0, tile.CultivationCapital);
                 if (preclaim != null && Math.Abs(beforeCapital - preclaim.EndCapital[i]) > 1e-7)
                     throw new InvalidOperationException("Horizon ecology did not integrate the planned field endpoint.");
@@ -870,6 +890,11 @@ namespace Anthropocene.Simulation
                     });
                 }
             }
+            if (clearingCov > 0 && woodedAdditionalEffort > 1e-12)
+            {
+                double worn = clearingCov * woodedAdditionalEffort / w.Config.Chalcolithic.CopperClearingEffortPerTool;
+                CopperEconomy.ApplyToolWear(w, camp, worn);
+            }
         }
         private struct CandidateScoreCache
         {
@@ -892,6 +917,8 @@ namespace Anthropocene.Simulation
             double efficiency = !bridge ? FarmToolFieldWorkEfficiency(n) : 1;
             double remaining = bridge ? workerYears * c.GathererBridgeEfficiency : workerYears - coveredWorkerYears + coveredWorkerYears * efficiency;
             double ceiling = Math.Pow((bridge ? c.GathererBridgeCeiling : 1) / c.ReferenceIntensity, 2);
+            double clearingCov = !bridge && CopperEconomy.Enabled(c) ? CopperEconomy.ClearingCoverage(w, camp) : 0;
+            double woodedAdditionalEffort = 0;
             var candidates = (cachedFootprint ?? Footprint(w, camp)).Where(id => w.Tiles[id].CultivationOperator < 0 || w.Tiles[id].CultivationOperator == camp.Id).ToArray();
             var scores = new CandidateScoreCache[candidates.Length];
             while (remaining > 1e-10)
@@ -909,7 +936,7 @@ namespace Anthropocene.Simulation
                     cache.HasEcology = true;
                     double e = ecology.CultivationCapital;
                     if (e >= ceiling - 1e-12) continue;
-                    double vb = BuildMultiplier(c, t, ecology.CurrentVegetation);
+                    double vb = BuildMultiplier(w, camp, t, ecology.CurrentVegetation);
                     double vm = MaintenanceMultiplier(c, t, ecology.CurrentVegetation);
                     if (bridge || Intensity(c, e) < c.GathererBridgeCeiling) vb = n.OpenBuild;
                     double affordableE = n.CultivationMarginalEffortMultiplierPerTenth <= 1
@@ -968,6 +995,9 @@ namespace Anthropocene.Simulation
                 double oldQ = Intensity(c, beforeEcology.CultivationCapital);
                 double oldRetention = EcologyMath.CultivationVegetationRetention(c, oldQ);
                 target.CultivationOperator = camp.Id; target.CultivationCapital = beforeEcology.CultivationCapital + step;
+                if (clearingCov > 0 && oldQ >= c.GathererBridgeCeiling && IsWooded(target, beforeEcology.CurrentVegetation))
+                    woodedAdditionalEffort += n.CultivationMarginalEffortMultiplierPerTenth <= 1
+                        ? step : AdditionalEffort(c, beforeEcology.CultivationCapital, target.CultivationCapital);
                 double newQ = Intensity(c, target.CultivationCapital);
                 target.Cultivation = (float)newQ; target.Cultivated = target.CultivationCapital > 0;
                 double newRetention = EcologyMath.CultivationVegetationRetention(c, newQ);
@@ -983,6 +1013,11 @@ namespace Anthropocene.Simulation
                 }
                 remaining -= cost;
                 if (bestIndex >= 0) { scores[bestIndex].HasEcology = false; scores[bestIndex].HasScore = false; }
+            }
+            if (clearingCov > 0 && woodedAdditionalEffort > 1e-12)
+            {
+                double worn = clearingCov * woodedAdditionalEffort / c.Chalcolithic.CopperClearingEffortPerTool;
+                CopperEconomy.ApplyToolWear(w, camp, worn);
             }
             double effectiveUsed = (bridge ? workerYears * c.GathererBridgeEfficiency : workerYears - coveredWorkerYears + coveredWorkerYears * efficiency) - remaining;
             if (!bridge && toolBudget != null && effectiveUsed > 0)

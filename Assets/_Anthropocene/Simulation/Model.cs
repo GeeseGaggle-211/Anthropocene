@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede, IssueDirective, AnnexOrSubjugate }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }
@@ -35,6 +35,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public LivestockSettings Livestock;
         [System.Runtime.Serialization.OptionalField] public ExpeditionSettings Expeditions;
         [System.Runtime.Serialization.OptionalField] public bool SharedRelocationFoodEnabled;
+        [System.Runtime.Serialization.OptionalField] public FoodPreservationSettings Preservation;
+        [System.Runtime.Serialization.OptionalField] public ChalcolithicSettings Chalcolithic;
         // Experimental annual-mean land flow. Absent/false preserves legacy harvest-first saves.
         [System.Runtime.Serialization.OptionalField] public bool AnnualLandFoodEnabled;
         public SimulationConfig()
@@ -51,6 +53,7 @@ namespace Anthropocene.Simulation
             SmoothCalendar = null;
             Civic = null;
             Expeditions = null;
+            Chalcolithic = null;
             AnnualLandFoodEnabled = false;
             // Older saves retain abstract altitude calibration and their stored climate.
             ElevationMetersPerUnit = 0; LapseRateCPerKm = defaults.LapseRateCPerKm;
@@ -100,7 +103,7 @@ namespace Anthropocene.Simulation
             AnimalTextileNeedFirst = false; HerdCullLimitPerTurn = 1;
             // Resident Fishing and the aquatic-pressure correction are separate opt-in
             // compatibility gates. Saves that predate either feature stay feature-off.
-            NeolithicFishingEnabled = false; CorrectedAquaticSeasonalPressureEnabled = false;
+            NeolithicFishingEnabled = false; CorrectedAquaticSeasonalPressureEnabled = false; NeolithicSailingEnabled = false;
             LandBiomassMultiplier = 1;
             LandSafeUseRatio = 1;
             LandFoodRegenerationInitialized = false;
@@ -238,6 +241,7 @@ namespace Anthropocene.Simulation
         // several turns instead of slaughtering it at once. Absent in older saves: 1 (no limit).
         [System.Runtime.Serialization.OptionalField] public double HerdCullLimitPerTurn = .5;
         [System.Runtime.Serialization.OptionalField] public bool NeolithicFishingEnabled;
+        [System.Runtime.Serialization.OptionalField] public bool NeolithicSailingEnabled;
         [System.Runtime.Serialization.OptionalField] public bool CorrectedAquaticSeasonalPressureEnabled;
         public int StartSeparation = 12, StarvationGraceTurns = 2;
         public double StartingFood = 48, StartingReserveGenerations = 1, Consumption = 1, Mortality = .18;
@@ -323,8 +327,10 @@ namespace Anthropocene.Simulation
             Neolithic.Validate();
             Agriculture?.Validate();
             Civic?.Validate();
-            Subsistence?.Validate();Pastures?.Validate();Livestock?.Validate();Expeditions?.Validate();
+            Subsistence?.Validate(); Pastures?.Validate(); Livestock?.Validate(); Expeditions?.Validate();
             Kilns?.Validate(); Weirs?.Validate();
+            Preservation?.Validate();
+            Chalcolithic?.Validate(this);
             if (AnnualLandFoodEnabled && DemographicModel != DemographicModel.PhysicalMortalityV1)
                 throw new ArgumentException("Annual land food requires physical person-year demography.");
             if (double.IsNaN(LandFoodRegeneration) || double.IsInfinity(LandFoodRegeneration)
@@ -358,6 +364,8 @@ namespace Anthropocene.Simulation
                 throw new ArgumentException("Invalid physical demographic calibration or numerical controls.");
             if (MinimumHerdHerders < 0 || MinimumHerdHerders > 1000)
                 throw new ArgumentException("Invalid herd-labour configuration: MinimumHerdHerders must be between 0 and 1000.");
+            if (NeolithicSailingEnabled && !NeolithicFishingEnabled)
+                throw new ArgumentException("Sailing requires resident Fishing.");
             if (NeolithicFishingEnabled && !CorrectedAquaticSeasonalPressureEnabled)
                 throw new ArgumentException("Neolithic Fishing requires corrected aquatic seasonal pressure.");
             if (NeolithicFishingEnabled && EconomicAllocation != EconomicAllocationStrategy.DemandControl)
@@ -451,6 +459,9 @@ namespace Anthropocene.Simulation
         public double HandTools;
         public double Tools;
         [System.Runtime.Serialization.OptionalField] public double CopperTools;
+        [System.Runtime.Serialization.OptionalField] public double CopperOre;
+        [System.Runtime.Serialization.OptionalField] public double CopperIngots;
+        [System.Runtime.Serialization.OptionalField] public double CopperWeapons;
         public double Pots;
         public double Cloth;
         public double FarmTools;
@@ -525,6 +536,7 @@ namespace Anthropocene.Simulation
             QoL = FoodNeedsMetRatio = WaterNeedsMetRatio = ClothPerCapita = HousingPerCapita = 1;
             DemographicGrowthMultiplier = 1;
             LastSelectedFishingGrounds = null;
+            NegotiateTributeCap = 0.15;
         }
         public int Id, Player, SocietyId, Tile, Population, DeficitTurns;
         public double PlantFood, AnimalFood, AquaticFood;
@@ -549,6 +561,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public CampInventory Inventory = new CampInventory();
         [System.Runtime.Serialization.OptionalField] public CraftingPriorities CraftingPriorities = new CraftingPriorities();
         [NonSerialized] internal double KilnServiceUsed;
+        [NonSerialized] internal double SmelterServiceUsed;
         [System.Runtime.Serialization.OptionalField] public int CultivationFocusTile = -1;
         [System.Runtime.Serialization.OptionalField] public double QoL = 1.0, FoodNeedsMetRatio = 1.0, ClothPerCapita = 1.0, HousingPerCapita = 1.0;
         [System.Runtime.Serialization.OptionalField] public double StationaryYears, RudimentaryExpectation, WaterNeedsMetRatio = 1;
@@ -606,6 +619,38 @@ namespace Anthropocene.Simulation
         [NonSerialized] internal double SanitationWaterDelivered;
         [NonSerialized] internal double ActiveSanitationCapital;
         [NonSerialized] internal bool UseActiveSanitationCapital;
+        // Chalcolithic Slice B warfare, captives & martial ethos (Docs/ChalcolithicSliceBContract.md §3.3-3.4).
+        // Stored directly on Camp (never CampInventory) so Fission.InventoryFields never splits captives or ethos.
+        [System.Runtime.Serialization.OptionalField] public double CivicMartialEthos;
+        [System.Runtime.Serialization.OptionalField] public double LastEnvironmentalMartialEthos;
+        [System.Runtime.Serialization.OptionalField] public MartialFocus MartialFocus;
+        [System.Runtime.Serialization.OptionalField] public SecurityPosture SecurityPosture;
+        [System.Runtime.Serialization.OptionalField] public double RecentRaidExposure;
+        [System.Runtime.Serialization.OptionalField] public double RecentMilitaryOutcome;
+        [System.Runtime.Serialization.OptionalField] public int Captives;
+        [System.Runtime.Serialization.OptionalField] public double CaptiveAssimilationRemainder;
+        [System.Runtime.Serialization.OptionalField] public double CaptiveEscapeRemainder;
+        [System.Runtime.Serialization.OptionalField] public List<CaptiveOrigin> CaptiveOrigins;
+        [System.Runtime.Serialization.OptionalField] public double PredatorReputation;
+        [System.Runtime.Serialization.OptionalField] public double PatronReputation;
+        [NonSerialized] internal double PendingWarfareMortalityRate;
+        [NonSerialized] internal double ActiveFortificationCapital;
+        [NonSerialized] internal int ActiveFortificationTier;
+        [NonSerialized] internal bool UseActiveFortification;
+        [NonSerialized] internal int MobilizedMilitia;
+        // Chalcolithic Slice C standing polity posture & transient per-turn obligations (Docs/ChalcolithicSliceCContract.md §3.3).
+        // Stored directly on Camp (never CampInventory) so Fission.InventoryFields never splits political state onto daughters.
+        [System.Runtime.Serialization.OptionalField] public TributeResponsePosture TributePosture;
+        [System.Runtime.Serialization.OptionalField] public bool RequireMutualPolityConsent;
+        [System.Runtime.Serialization.OptionalField] public double NegotiateTributeCap = 0.15;
+        [NonSerialized] internal double[] TributeExports;
+        [NonSerialized] internal double[] TributeOwed;
+        [NonSerialized] internal PolityTurnObligation PolityObligation;
+        [NonSerialized] internal double CorveeBuilderYears;
+        [NonSerialized] internal bool EmergencyExitFission;
+        internal double TributeExport(CraftGood good) => TributeExports == null ? 0 : TributeExports[(int)good];
+        internal double TributeOutstanding(CraftGood good) => TributeOwed == null ? TributeExport(good) : TributeOwed[(int)good];
+        internal double TributeHeldForExport(CraftGood good) => Math.Max(0, TributeExport(good) - TributeOutstanding(good));
         [NonSerialized] private Society people = new Society();
         public Society People => people ?? (people = new Society());
         internal void Bind(Society owner) { people = owner; SocietyId = owner.Id; Player = owner.Player; }
@@ -618,13 +663,25 @@ namespace Anthropocene.Simulation
             view.SubsistencePolicy = SubsistencePolicy?.Copy();
             view.PasturePolicy = PasturePolicy?.Copy();view.LivestockPolicy=LivestockPolicy?.Copy();view.ExpeditionPolicy=ExpeditionPolicy?.Copy();view.DraftRuntime=DraftRuntime;view.ExpeditionRuntime=ExpeditionRuntime;
             view.SubsistenceGrievances = SubsistenceGrievances?.Select(g => g.Copy()).ToList();
+            view.CaptiveOrigins = CaptiveOrigins?.Select(o => o.Copy()).ToList();
             view.TradeExports = (double[])TradeExports?.Clone();
             view.TradeImports = (double[])TradeImports?.Clone();
             view.TradeOwed = null;
             view.GoodsStorage = null;
+            view.SmelterServiceUsed = 0;
             view.SanitationWaterDelivered = 0;
             view.ActiveSanitationCapital = 0;
             view.UseActiveSanitationCapital = false;
+            view.PendingWarfareMortalityRate = 0;
+            view.ActiveFortificationCapital = 0;
+            view.ActiveFortificationTier = 0;
+            view.UseActiveFortification = false;
+            view.MobilizedMilitia = 0;
+            view.TributeExports = null;
+            view.TributeOwed = null;
+            view.PolityObligation = null;
+            view.CorveeBuilderYears = 0;
+            view.EmergencyExitFission = false;
             return view;
         }
         // Docs/Trade.md: the made-to-order part of goods this camp has agreed to deliver this turn after its
@@ -809,6 +866,8 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<TractionReceipt> Traction;
         [System.Runtime.Serialization.OptionalField] public List<LivestockSavingsReceipt> LivestockSavings;
         [System.Runtime.Serialization.OptionalField] public List<ExpeditionReport> ExpeditionReports;
+        [System.Runtime.Serialization.OptionalField] public List<RaidReport> Raids;
+        [System.Runtime.Serialization.OptionalField] public List<PolityReport> PolityReports;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]
@@ -860,8 +919,10 @@ namespace Anthropocene.Simulation
             {
                 camp.LastSelectedFishingGrounds ??= new List<int>();
                 if (camp.LastSelectedFishingGrounds.Count > 3 || camp.LastSelectedFishingGrounds.Any(t => t < 0 || world.Tiles == null || t >= world.Tiles.Length ||
-                    !(world.Tiles[t].Environment == EnvironmentKind.Shallows || world.Tiles[t].Environment == EnvironmentKind.Lake)) ||
-                    camp.LastSelectedFishingGrounds.Distinct().Count() != camp.LastSelectedFishingGrounds.Count)
+                    !(world.Tiles[t].Environment == EnvironmentKind.Shallows || world.Tiles[t].Environment == EnvironmentKind.Lake ||
+                        world.Config.NeolithicSailingEnabled && world.Tiles[t].Environment == EnvironmentKind.Ocean)) ||
+                    camp.LastSelectedFishingGrounds.Distinct().Count() != camp.LastSelectedFishingGrounds.Count ||
+                    camp.LastSelectedFishingGrounds.Count(t => world.Tiles[t].Environment == EnvironmentKind.Ocean) > 1)
                     throw new InvalidOperationException("Invalid last-selected Fishing grounds.");
                 camp.LastSelectedFishingGrounds.Sort();
             }
@@ -869,7 +930,9 @@ namespace Anthropocene.Simulation
             {
                 society.FishingGroundKnowledge ??= new List<FishingGroundSnapshot>();
                 if (society.FishingGroundKnowledge.Any(s => s == null || s.TileId < 0 || world.Tiles == null || s.TileId >= world.Tiles.Length ||
-                    !(world.Tiles[s.TileId].Environment == EnvironmentKind.Shallows || world.Tiles[s.TileId].Environment == EnvironmentKind.Lake) ||
+                    !(world.Tiles[s.TileId].Environment == EnvironmentKind.Shallows || world.Tiles[s.TileId].Environment == EnvironmentKind.Lake ||
+                        world.Config.NeolithicSailingEnabled && world.Tiles[s.TileId].Environment == EnvironmentKind.Ocean &&
+                        s.Capital == 0 && s.OperationFraction == 0 && s.OperatorCampId == -1) ||
                     s.OperatorCampId < -1 || s.OperatorCampId >= 0 && !campIds.Contains(s.OperatorCampId) ||
                     !Finite(s.AccessibleFood) || s.AccessibleFood < 0 || !Finite(s.Biomass) || s.Biomass < 0 ||
                     !Finite(s.Condition) || s.Condition < 0 || s.Condition > 1 || !Finite(s.Capital) || s.Capital < 0 ||
@@ -917,6 +980,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<MaterialSourceState> MaterialSources = new List<MaterialSourceState>();
         [NonSerialized] internal MaterialAccessIndex MaterialIndex;
         [NonSerialized] internal FixedHousingIndex HousingIndex;
+        [NonSerialized] internal TradeCorridorIndex TradeCorridors;
         [NonSerialized] internal TurnDiagnostics Diagnostics;
         // Immutable derived geography. It is rebuilt from saved Tile.Elevation and never
         // participates in authoritative state, turn resolution or fingerprints.
@@ -944,6 +1008,9 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public int NextPastureAgreement;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, KilnSite> Kilns;
         [System.Runtime.Serialization.OptionalField] public Dictionary<int, WeirSite> Weirs;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, SmelterSite> Smelters;
+        [System.Runtime.Serialization.OptionalField] public Dictionary<int, FortificationSite> Fortifications;
+        [System.Runtime.Serialization.OptionalField] public PolityGraph Polities;
         [System.Runtime.Serialization.OptionalField] public List<CanalSegment> Canals;
         [System.Runtime.Serialization.OptionalField] public List<IrrigatedField> IrrigatedFields;
         // Explicit provenance only. Loading an old save never appends this list or changes Config.DemographicModel.
