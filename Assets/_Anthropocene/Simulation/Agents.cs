@@ -1329,18 +1329,7 @@ namespace Anthropocene.Simulation
             return ImmigrationPolicy.Neutral;
         }
         private static int EstimateOwnMilitaryBand(SettlementObservation s)
-        {
-            if (s == null || s.Population <= 0) return 0;
-            int retinue = s.RetinuePopulation;
-            double retFrac = retinue / Math.Max(1.0, (double)s.Population);
-            if ((s.FortificationTier >= 2 && s.FortificationCoverage >= 0.5 && retinue >= 10) || (retinue >= 20 && retFrac >= 0.08))
-                return 4;
-            if ((retinue >= 8 && retFrac >= 0.05) || s.FortificationTier >= 2)
-                return 3;
-            if (retinue >= 2 || s.FortificationTier >= 1)
-                return 2;
-            return 1;
-        }
+            => EstimatePolityOwnMilitaryBand(s);
         private static double ComputeThreatScore(AgentObservation o, SettlementObservation s)
         {
             if (o == null || s == null || s.Population <= 0) return 0;
@@ -1510,20 +1499,7 @@ namespace Anthropocene.Simulation
                 double projEst = Math.Exp(-dEst / 5.5);
                 double projOffEst = ownBaseOffPower * projEst;
 
-                double sizeWeight = k.SizeBand == 1 ? 7.0
-                    : k.SizeBand == 2 ? 16.0
-                    : k.SizeBand == 3 ? 42.0
-                    : k.SizeBand >= 4 ? 95.0 : 22.0;
-                double milWeight = k.MilitaryBand == 1 ? 1.00
-                    : k.MilitaryBand == 2 ? 1.55
-                    : k.MilitaryBand == 3 ? 2.35
-                    : k.MilitaryBand >= 4 ? 3.50 : 1.45;
-                double copperWeight = k.CopperArmingBand >= 2 ? 1.45
-                    : k.CopperArmingBand == 1 ? 1.20 : 1.00;
-                double fortWeight = k.FortificationBand >= 2 ? 2.70
-                    : k.FortificationBand == 1 ? 1.60 : 1.00;
-
-                double targetDefEst = sizeWeight * milWeight * copperWeight * fortWeight;
+                double targetDefEst = EstimateContactBaseDefense(k);
                 if (o.PolitiesEnabled)
                 {
                     targetDefEst *= 1.0 + 0.25 * Math.Max(0, k.ObservedConfederacySizeBand);
@@ -1550,8 +1526,15 @@ namespace Anthropocene.Simulation
                 double sizeAppeal = k.SizeBand == 1 ? 0.85
                     : k.SizeBand == 2 ? 1.05
                     : k.SizeBand == 3 ? 1.25
-                    : k.SizeBand >= 4 ? 1.40 : 0.90;
+                    : k.SizeBand == 4 ? 1.40
+                    : k.SizeBand == 5 ? 1.55
+                    : k.SizeBand == 6 ? 1.70
+                    : k.SizeBand >= 7 ? 1.85 : 0.90;
                 double lootAppeal = wealthAppeal * sizeAppeal * (k.RiverCorridor || k.SailingCorridor ? 1.20 : 1.0);
+                double copperWeight = k.CopperArmingBand >= 2 ? 1.45
+                    : k.CopperArmingBand == 1 ? 1.20 : 1.00;
+                double fortWeight = k.FortificationBand >= 2 ? 2.70
+                    : k.FortificationBand == 1 ? 1.60 : 1.00;
                 double casualtyRisk = 0.35 * fortWeight * copperWeight;
                 double kinPenalty = 0;
                 if (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(k.Owner, out double kinAff))
@@ -1627,6 +1610,9 @@ namespace Anthropocene.Simulation
             double fortFloor = s.FortificationTier >= 2 ? 30.0 * fortCov
                 : s.FortificationTier == 1 ? 12.0 * fortCov : 0.0;
             double estDef = Math.Max(fortFloor, (ownOff + Math.Max(0, s.FreePopulation - retinue) * 0.18) * fortMult);
+            if (estDef >= 3000.0) return 7;
+            if (estDef >= 1100.0) return 6;
+            if (estDef >= 400.0) return 5;
             if (estDef >= 140.0 || (s.FortificationTier >= 2 && fortCov >= 0.5 && retinue >= 10) || (retinue >= 20 && retFrac >= 0.08))
                 return 4;
             if (estDef >= 65.0 || (retinue >= 8 && retFrac >= 0.05) || s.FortificationTier >= 2)
@@ -1636,47 +1622,72 @@ namespace Anthropocene.Simulation
             return 1;
         }
 
+        internal static int InferMilitaryBandFromCoarse(int sizeBand, int fortificationBand)
+        {
+            int sizeBase = sizeBand >= 7 ? 6
+                : sizeBand == 6 ? 5
+                : sizeBand == 5 ? 4
+                : sizeBand == 4 ? 3
+                : sizeBand == 3 ? 2
+                : 1;
+            int fortFloor = fortificationBand >= 2 ? 3 : fortificationBand == 1 ? 2 : 1;
+            return Math.Max(sizeBase, fortFloor);
+        }
+
         private static int EffectiveContactMilBand(SettlementContactObservation k)
         {
             if (k == null) return 0;
             if (k.MilitaryBand > 0) return k.MilitaryBand;
-            if (k.FortificationBand >= 2) return 3;
-            if (k.FortificationBand == 1) return 2;
-            if (k.SizeBand >= 4) return 3;
-            if (k.SizeBand >= 3) return 2;
-            return 1;
+            return InferMilitaryBandFromCoarse(k.SizeBand, k.FortificationBand);
+        }
+
+        private static double EstimateContactBaseDefense(SettlementContactObservation k)
+        {
+            if (k == null) return 20.0;
+            if (k.MilitaryBand > 0)
+            {
+                // Enforce the physical minimum MilitaryBand implied by visible fortifications
+                // (Tier-2 walls carry +2.0x defense and garrison floor 30 => Band >= 3) without double-counting fresh high-band intel.
+                int fortFloorBand = k.FortificationBand >= 2 ? 3 : k.FortificationBand == 1 ? 2 : 1;
+                int effMil = Math.Max(k.MilitaryBand, fortFloorBand);
+                double bandMid = effMil == 1 ? 12.0
+                    : effMil == 2 ? 36.0
+                    : effMil == 3 ? 90.0
+                    : effMil == 4 ? 230.0
+                    : effMil == 5 ? 650.0
+                    : effMil == 6 ? 1750.0 : 3800.0;
+                double fortRefine = k.FortificationBand >= 2 ? 1.12
+                    : k.FortificationBand == 1 ? 1.00 : 0.90;
+                double copperRefine = k.CopperArmingBand >= 2 ? 1.08
+                    : k.CopperArmingBand == 1 ? 1.00 : 0.95;
+                return bandMid * fortRefine * copperRefine;
+            }
+            double militiaBase = k.SizeBand == 1 ? 6.0
+                : k.SizeBand == 2 ? 20.0
+                : k.SizeBand == 3 ? 65.0
+                : k.SizeBand == 4 ? 200.0
+                : k.SizeBand == 5 ? 550.0
+                : k.SizeBand == 6 ? 1350.0
+                : k.SizeBand >= 7 ? 2800.0 : 20.0;
+            double fortWeight = k.FortificationBand >= 2 ? 2.70
+                : k.FortificationBand == 1 ? 1.65 : 1.00;
+            double copperWeight = k.CopperArmingBand >= 2 ? 1.35
+                : k.CopperArmingBand == 1 ? 1.15 : 1.00;
+            return militiaBase * fortWeight * copperWeight;
         }
 
         private static double EstimatePatronDeterrence(int overlordCamp, double targetBaseDef, Dictionary<int, SettlementContactObservation> contactsByCamp)
         {
             if (overlordCamp <= 0) return 0.0;
             if (contactsByCamp != null && contactsByCamp.TryGetValue(overlordCamp, out var patron) && patron != null && !patron.Moved)
-            {
-                double pSize = patron.SizeBand >= 4 ? 95.0 : patron.SizeBand == 3 ? 42.0 : patron.SizeBand == 2 ? 16.0 : 10.0;
-                double pMil = patron.MilitaryBand >= 4 ? 3.50 : patron.MilitaryBand == 3 ? 2.35 : patron.MilitaryBand == 2 ? 1.55 : 1.15;
-                double pCopper = patron.CopperArmingBand >= 2 ? 1.35 : patron.CopperArmingBand == 1 ? 1.15 : 1.00;
-                return 0.65 * pSize * pMil * pCopper;
-            }
+                return 0.65 * EstimateContactBaseDefense(patron);
             return Math.Max(25.0, targetBaseDef * 0.85);
         }
 
         private static double EstimatePolityTargetDefense(SettlementContactObservation t, Dictionary<int, SettlementContactObservation> contactsByCamp)
         {
             if (t == null) return 20.0;
-            double sizeWeight = t.SizeBand == 1 ? 7.0
-                : t.SizeBand == 2 ? 16.0
-                : t.SizeBand == 3 ? 42.0
-                : t.SizeBand >= 4 ? 95.0 : 20.0;
-            int effMil = EffectiveContactMilBand(t);
-            double milWeight = effMil == 1 ? 1.00
-                : effMil == 2 ? 1.55
-                : effMil == 3 ? 2.35
-                : effMil >= 4 ? 3.50 : 1.35;
-            double copperWeight = t.CopperArmingBand >= 2 ? 1.45
-                : t.CopperArmingBand == 1 ? 1.20 : 1.00;
-            double fortWeight = t.FortificationBand >= 2 ? 2.70
-                : t.FortificationBand == 1 ? 1.60 : 1.00;
-            double baseDef = sizeWeight * milWeight * copperWeight * fortWeight;
+            double baseDef = EstimateContactBaseDefense(t);
             double confMult = 1.0 + 0.40 * Math.Max(0, t.ObservedConfederacySizeBand);
             double patronDet = t.ObservedOverlordCamp > 0
                 ? EstimatePatronDeterrence(t.ObservedOverlordCamp, baseDef, contactsByCamp)
@@ -1825,8 +1836,8 @@ namespace Anthropocene.Simulation
                     if (subordinateSet != null && subordinateSet.Contains(k.Camp)) continue;
                     if (truceSet != null && truceSet.Contains(k.Camp)) continue;
                     int d = o.Map.Distance(s.Tile, k.Tile);
-                    int maxReach = k.SailingCorridor ? o.WealthOverlandRange + 6
-                        : k.RiverCorridor ? o.WealthOverlandRange + 4
+                    int maxReach = k.SailingCorridor ? o.WealthOverlandRange + 8
+                        : k.RiverCorridor ? o.WealthOverlandRange + 6
                         : o.WealthOverlandRange;
                     if (d > maxReach) continue;
                     int kMil = EffectiveContactMilBand(k);
@@ -1936,7 +1947,8 @@ namespace Anthropocene.Simulation
             double minCoercionProj = Math.Max(4.0, o.MinCoercionProjectionPower);
             bool warlordProfile = M >= 0.25 && p >= 0.10;
             bool canOfferPatronage = ownMilBand >= 2 && s.Population >= 120 && M < 0.30
-                && subCount < Math.Min(4, o.MaxTributariesPerOverlord)
+                && subCount < Math.Min(8, o.MaxTributariesPerOverlord)
+                && (!o.GovernanceEnabled || s.OverextensionRatio < 0.85)
                 && !warlordProfile && s.PredatorReputation < 0.50;
 
             if (o.GovernanceEnabled
@@ -2034,8 +2046,13 @@ namespace Anthropocene.Simulation
                     if (subordinateSet != null && subordinateSet.Contains(targetId)) continue;
                     if (!contactsByCamp.TryGetValue(targetId, out var k)) continue;
                     if (k.Moved || k.Tile < 0 || k.Owner == o.Player || k.PredatorBand > 1) continue;
-                    if (k.ObservedOverlordCamp != 0 || k.PolityId != 0 || k.ObservedConfederacySizeBand > 0) continue;
                     int kMil = EffectiveContactMilBand(k);
+                    if (k.ObservedOverlordCamp != 0) continue;
+                    bool canPeelSmallLeague = s.ConfederacyId == 0
+                        && k.ObservedConfederacySizeBand == 1
+                        && ownMilBand >= kMil + 2
+                        && s.PredatorReputation < 0.30;
+                    if (k.ObservedConfederacySizeBand > 0 ? !canPeelSmallLeague : k.PolityId != 0) continue;
                     if (kMil >= ownMilBand) continue;
 
                     bool hasReq = incomingClientRequests != null && incomingClientRequests.Contains(targetId);
@@ -2079,9 +2096,9 @@ namespace Anthropocene.Simulation
             if (canOfferPatronage && !underAcuteThreat && TryEmitPatronageOffer())
                 return emitted;
 
-            // ---- Pathway 3: Ad-Hoc Greek-Style Confederacy Formation & Joining ----
+            // ---- Pathway 3: Ad-Hoc Greek-Style Confederacy Formation, Joining & Merging ----
             bool canExpandConf = s.ConfederacyId == 0
-                || (s.ConfederacyMembers != null && s.ConfederacyMembers.Length < Math.Min(5, o.MaxConfederacyMembers));
+                || (s.ConfederacyMembers != null && s.ConfederacyMembers.Length < Math.Min(10, o.MaxConfederacyMembers));
             if (canExpandConf && s.PolityConfederacyTargets != null && s.PolityConfederacyTargets.Length > 0)
             {
                 double threatUrgency = Numbers.Clamp(Math.Max(threatLevel, s.RecentRaidExposure), 0.0, 1.0);
@@ -2096,8 +2113,9 @@ namespace Anthropocene.Simulation
                     if (!contactsByCamp.TryGetValue(targetId, out var k)) continue;
                     if (k.Moved || k.Tile < 0 || k.Owner == o.Player || k.PredatorBand > 1 || k.ObservedOverlordCamp > 0) continue;
                     int kMil = EffectiveContactMilBand(k);
-                    if (Math.Abs(kMil - ownMilBand) > 1) continue;
                     bool hasInvite = incomingConfInvites != null && incomingConfInvites.Contains(targetId);
+                    int maxMilGap = (s.ConfederacyId != 0 || k.ObservedConfederacySizeBand > 0 || hasInvite) ? 2 : 1;
+                    if (Math.Abs(kMil - ownMilBand) > maxMilGap) continue;
                     // Preserve peer-equality semantics: strong non-predatory hubs patronize weaker independent targets (Pathway 4b)
                     // rather than flattening them into peer leagues, and non-egalitarian weak villages seek a stronger Patron (Pathway 4a).
                     if (!hasInvite && patronageHubProfile && kMil < ownMilBand) continue;
@@ -2106,20 +2124,29 @@ namespace Anthropocene.Simulation
 
                     double kinAff = (kinAffinityByPlayer != null && kinAffinityByPlayer.TryGetValue(k.Owner, out double ka)) ? ka : 0.0;
                     double tradeSignal = (tradePartners != null && tradePartners.Contains(targetId)) ? 1.0 : 0.0;
-                    // Require a meaningful shared catalyst so quiet fission daughters and unthreatened peaceful pairs stay independent.
+                    bool regionalLeagueTie = (s.ConfederacyId != 0 || k.ObservedConfederacySizeBand > 0)
+                        && k.PredatorBand == 0 && p <= 0.25 && M <= 0.25
+                        && (k.RiverCorridor || k.SailingCorridor || o.Map.Distance(s.Tile, k.Tile) <= 9 || threatUrgency >= 0.10);
+                    // Allow shared threat, regional trade, kin ties, or neighboring non-predatory league ties to catalyze peer leagues and merges.
                     bool hasSharedCatalyst = threatUrgency >= 0.25
+                        || (tradeSignal > 0.0 && (p <= 0.15 || M <= 0.15))
                         || (p < -0.25 && M > 0.10 && (tradeSignal > 0.0 || threatUrgency >= 0.12))
-                        || (kinAff >= 0.50 && (threatUrgency >= 0.12 || tradeSignal > 0.0));
+                        || kinAff >= 0.35
+                        || regionalLeagueTie;
                     if (!hasInvite && !hasSharedCatalyst) continue;
 
+                    double mergeOrJoinBonus = (s.ConfederacyId != 0 && k.ObservedConfederacySizeBand > 0) ? 0.28
+                        : (k.ObservedConfederacySizeBand > 0 || s.ConfederacyId != 0) ? 0.20 : 0.0;
                     double score = 0.55 * threatUrgency
                         + 0.28 * kinAff
                         + 0.22 * tradeSignal
+                        + mergeOrJoinBonus
+                        + (k.RiverCorridor || k.SailingCorridor ? 0.12 : 0.0)
                         + 0.12 * Math.Max(0.0, -p)
                         + 0.10 * Math.Max(0.0, -M)
                         + (p < 0.0 && M > 0.0 ? 0.24 : 0.0)
                         - 0.35 * Math.Max(0.0, p) * Math.Max(0.0, M);
-                    double threshold = hasInvite ? 0.40 : 0.52;
+                    double threshold = hasInvite ? 0.40 : 0.48;
                     if (score < threshold) continue;
 
                     uint tieHash = Numbers.Hash(o.PolicySeed, PolityEconomy.PolityPolicyStream, targetId, o.Turn);
@@ -2211,6 +2238,7 @@ namespace Anthropocene.Simulation
             bool canDemandTribute = isVillage && (s.Population >= 120 || p >= -0.10);
             if (!suppressOffense && canDemandTribute && s.CanProjectCoercion && s.FreePopulation >= o.MinimumCamp
                 && s.Nutrition >= 0.85 - 1e-9
+                && (!o.GovernanceEnabled || s.OverextensionRatio < 0.90)
                 && subCount < o.MaxTributariesPerOverlord
                 && s.PolityTributeTargets != null && s.PolityTributeTargets.Length > 0
                 && ownOffPower > 1e-6)
@@ -2386,16 +2414,21 @@ namespace Anthropocene.Simulation
         }
 
         private static int OwnSizeBand(int population)
-            => population >= 500 ? 4 : population >= 150 ? 3 : population >= 40 ? 2 : 1;
+            => population >= 10000 ? 7
+                : population >= 4000 ? 6
+                : population >= 1500 ? 5
+                : population >= 500 ? 4
+                : population >= 150 ? 3
+                : population >= 40 ? 2 : 1;
 
         private static double EstimateDirectiveBandwidth(SubordinateDirective directive, double effectiveDistance, bool directlyIntegrated)
         {
-            double bDir = directive == SubordinateDirective.FortifyPriority ? 1.40
-                : directive == SubordinateDirective.TributeFocus ? 1.60
-                : directive == SubordinateDirective.ExportCopperOrCraft ? 1.80
-                : directive == SubordinateDirective.LevyMobilization ? 2.00 : 0.0;
+            double bDir = directive == SubordinateDirective.FortifyPriority ? 1.10
+                : directive == SubordinateDirective.TributeFocus ? 1.30
+                : directive == SubordinateDirective.ExportCopperOrCraft ? 1.45
+                : directive == SubordinateDirective.LevyMobilization ? 1.60 : 0.0;
             if (bDir <= 0.0) return 0.0;
-            return bDir * (1.0 + 0.30 * Math.Max(0.0, effectiveDistance)) * (directlyIntegrated ? 0.65 : 1.0);
+            return bDir * (1.0 + 0.22 * Math.Max(0.0, effectiveDistance)) * (directlyIntegrated ? 0.65 : 1.0);
         }
 
         private static bool TryDecideGovernanceCoreOrder(
@@ -2752,10 +2785,10 @@ namespace Anthropocene.Simulation
                 }
             }
 
-            // ---- 3. Civic-Gated Peaceful Direct Annexation (mode = 0, Compact Core < 4; Contract §7.3) ----
+            // ---- 3. Civic-Gated Peaceful Direct Annexation (mode = 0, Compact Core < 6; Contract §7.3) ----
             if (s.CanDirectAnnexCivicGate
                 && s.OverextensionRatio < 0.85
-                && integratedCount < 4
+                && integratedCount < 6
                 && s.GovernancePeacefulAnnexTargets != null
                 && s.GovernancePeacefulAnnexTargets.Length > 0)
             {
@@ -2779,7 +2812,7 @@ namespace Anthropocene.Simulation
                     }
                     double dEff = EstimateSubEffectiveDistance(targetId, out bool corridor);
                     double priorCost = sub != null ? sub.BandwidthCost : 0.0;
-                    double baseAnnex = 3.20 * (1.0 + 0.30 * dEff + 0.04 * dEff * dEff);
+                    double baseAnnex = 2.20 * (1.0 + 0.22 * dEff + 0.025 * dEff * dEff);
                     double dirAdd = sub != null && sub.DirectiveKind != (int)SubordinateDirective.None
                         ? EstimateDirectiveBandwidth((SubordinateDirective)sub.DirectiveKind, dEff, true) : 0.0;
                     double projOmega = (Math.Max(0.0, s.BandwidthLoad - priorCost) + baseAnnex + dirAdd) / bwCap;
@@ -3055,7 +3088,7 @@ namespace Anthropocene.Simulation
 
             // 5A: Mature Stratified-Martial Proto-State (mode = 1, ConquerAnnex into compact inner core).
             // Falls through cleanly to 5B outer-ring ConquerHarshSubjugate when no inner-core ConquerAnnex target matches!
-            if (s.CanDirectAnnexCivicGate && M >= 0.15 && s.OverextensionRatio < 0.80 && integratedCount < 4)
+            if (s.CanDirectAnnexCivicGate && M >= 0.15 && s.OverextensionRatio < 0.80 && integratedCount < 6)
             {
                 int bestTarget = -1;
                 double bestScore = double.NegativeInfinity;
@@ -3073,7 +3106,7 @@ namespace Anthropocene.Simulation
                     double dEst = EstimatePolityTargetDefense(t, contactsByCamp);
                     if (perceivedOff < 1.55 * dEst) continue;
 
-                    double annexCost = 3.20 * (1.0 + 0.30 * ct.EffectiveDistance + 0.04 * ct.EffectiveDistance * ct.EffectiveDistance);
+                    double annexCost = 2.20 * (1.0 + 0.22 * ct.EffectiveDistance + 0.025 * ct.EffectiveDistance * ct.EffectiveDistance);
                     double projOmega = (s.BandwidthLoad + annexCost) / bwCap;
                     if (projOmega >= 0.98) continue;
 
@@ -3168,7 +3201,7 @@ namespace Anthropocene.Simulation
                     if (s.CanDirectAnnexCivicGate
                         && ct.EffectiveDistance <= annexMaxDist + 1e-9
                         && s.OverextensionRatio < 0.70
-                        && integratedCount < 4
+                        && integratedCount < 6
                         && (ct.AllowedModeMask & (1 << (int)ConquestMode.ConquerAnnex)) != 0)
                         continue;
                     if (contactsByCamp == null || !contactsByCamp.TryGetValue(ct.Camp, out var t)) continue;

@@ -2031,7 +2031,7 @@ internal static class ChalcolithicSliceBChecks
             "mutating target's raw CivicMartialEthos, exact Population, CopperWeapons, Captives, and stocks leaks ZERO bytes into foreign observation");
 
         // Even WITH a fresh live PopulateIntel where qualitative bands remain unchanged, flipping raw M (-0.9 -> +0.9) leaks ZERO bytes!
-        tgtCamp.Workforce.Assign(WorkforceRoles.Retinue, 35, tgtCamp.Population); // DefPower >> 140 so MilitaryBand stays 4 regardless of M
+        tgtCamp.Workforce.Assign(WorkforceRoles.Retinue, 2, tgtCamp.Population); // 14 + 2 = 16 total Retinue: DefPower stays solidly inside MilitaryBand 5 ([400, 1100)) across M = -0.90..+0.90
         tgtCamp.CivicMartialEthos = -0.90;
         WarfareEconomy.PopulateIntel(w, contact, tgtCamp, w.Turn);
         string jsonMLow = ObservationContract.Serialize(builder.Build(w, 0), obsCamp.Mandate);

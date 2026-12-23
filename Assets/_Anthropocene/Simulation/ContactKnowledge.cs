@@ -19,16 +19,16 @@ namespace Anthropocene.Simulation
         public bool Moved;
 #pragma warning disable SYSLIB0050
         [OptionalField] public int IntelTurn;
-        [OptionalField] public int SizeBand;          // 0=unknown, 1:<40, 2:40..149, 3:150..499, 4:500+
+        [OptionalField] public int SizeBand;          // 0=unknown, 1:<40, 2:40..149, 3:150..499, 4:500..1499, 5:1500..3999, 6:4000..9999, 7:10000+
         [OptionalField] public int FortificationBand; // 0=none/unknown, 1=Palisade, 2=Ramparts
-        [OptionalField] public int MilitaryBand;      // 0=unknown, 1=Light/Militia, 2=Guarded, 3=Strong Retinue, 4=Formidable
+        [OptionalField] public int MilitaryBand;      // 0=unknown, 1:<25, 2:25..64, 3:65..139, 4:140..399, 5:400..1099, 6:1100..2999, 7:3000+
         [OptionalField] public int CopperArmingBand;  // 0=none/unknown, 1=Sparse, 2=Copper-Armed
         [OptionalField] public int WealthBand;        // 0=unknown, 1=Lean, 2=Modest, 3=Rich, 4=Prosperous
         [OptionalField] public int PredatorBand;      // 0=peaceful/unknown, 1=Opportunist, 2=Predator, 3=Chronic Raider
         [OptionalField] public int PatronBand;        // 0=none/unknown, 1=Fair Partner, 2=Reliable Patron (Slice C seam)
         [OptionalField] public int PolityId;          // 0=independent (Slice C seam)
         [OptionalField] public int ObservedOverlordCamp;       // 0=independent/unknown, >0=Overlord Camp.Id (Slice C)
-        [OptionalField] public int ObservedConfederacySizeBand; // 0=none, 1=Small(2-3), 2=Medium(4-5), 3=Large(6+) (Slice C)
+        [OptionalField] public int ObservedConfederacySizeBand; // 0=none, 1=Small(2-3), 2=Medium(4-6), 3=Large(7+) (Slice C)
 #pragma warning restore SYSLIB0050
         public SettlementContact Copy() => (SettlementContact)MemberwiseClone();
     }
@@ -447,6 +447,20 @@ namespace Anthropocene.Simulation
                     }
                 if (chalcolithic && activeCampsBySociety.TryGetValue(s.Id, out var myCamps))
                 {
+                    HashSet<int> coarseTiles = null;
+                    foreach (int tile in explore)
+                    {
+                        if (vision.Contains(tile)) continue;
+                        if (campsByTile.TryGetValue(tile, out var here))
+                        {
+                            foreach (var c in here)
+                                if (c.SocietyId != s.Id && c.IsVillage)
+                                {
+                                    seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile, Source = ContactSource.Sighting, DirectVision = false });
+                                    (coarseTiles ??= new HashSet<int>()).Add(tile);
+                                }
+                        }
+                    }
                     HashSet<int> corridorTiles = null;
                     for (int i = 0; i < myCamps.Count; i++)
                     {
@@ -465,7 +479,7 @@ namespace Anthropocene.Simulation
                     if (corridorTiles != null)
                         foreach (int tile in corridorTiles)
                         {
-                            if (vision.Contains(tile)) continue;
+                            if (vision.Contains(tile) || (coarseTiles != null && coarseTiles.Contains(tile))) continue;
                             if (campsByTile.TryGetValue(tile, out var here))
                                 foreach (var c in here)
                                     if (c.SocietyId != s.Id)
@@ -490,8 +504,9 @@ namespace Anthropocene.Simulation
                         continue;
                     }
                     var existing = memory.Find(s.Camp);
-                    var source = existing != null && existing.Turn == turn && existing.Source == ContactSource.Raid
-                        ? ContactSource.Raid
+                    var source = existing != null && existing.Turn == turn
+                        && (existing.Source == ContactSource.Raid || (!s.DirectVision && existing.Source == ContactSource.Trade))
+                        ? existing.Source
                         : s.Source;
                     var contact = memory.UpsertAndGet(s.Camp, s.Owner, s.Tile, turn, source);
                     if (campsById.TryGetValue(s.Camp, out var targetCamp) && targetCamp.Population > 0)
@@ -513,7 +528,7 @@ namespace Anthropocene.Simulation
                             continue;
                         var existing = memory.Find(partnerId);
                         if (existing != null && existing.Turn == turn
-                            && (existing.Source == ContactSource.Sighting || existing.Source == ContactSource.Scout || existing.Source == ContactSource.Raid))
+                            && (existing.Source == ContactSource.Sighting || existing.Source == ContactSource.Scout || existing.Source == ContactSource.Raid || existing.Source == ContactSource.Trade))
                         {
                             UpsertPolityIntelIndexed(existing, partnerCamp, polityTagByCamp, overlordByCamp, confSizeBandByCamp);
                             continue;
@@ -532,6 +547,126 @@ namespace Anthropocene.Simulation
                     if (c.Turn != turn && !c.Moved && u.Vision.Contains(c.Tile)) { c.Moved = true; c.Tile = -1; }
                 memory.Contacts.RemoveAll(c => turn - c.Turn >= expiry);
                 memory.Explored.Forget(turn, forget);
+            }
+
+            if (polities && chalcolithic && activeCampsBySociety != null)
+            {
+                const int maxRelaysPerPartner = 4;
+                var preRelayContactsBySociety = new Dictionary<int, List<(int Camp, int Tile, int Owner)>>(societies.Length);
+                var tradePartnersBySociety = new Dictionary<int, List<int>>();
+                for (int si = 0; si < societies.Length; si++)
+                {
+                    var soc = societies[si];
+                    if (soc?.Memory?.Contacts == null || soc.Memory.Contacts.Count == 0) continue;
+                    var snap = new List<(int Camp, int Tile, int Owner)>(soc.Memory.Contacts.Count);
+                    List<int> tradePartners = null;
+                    for (int ci = 0; ci < soc.Memory.Contacts.Count; ci++)
+                    {
+                        var kc = soc.Memory.Contacts[ci];
+                        if (kc == null || kc.Moved || kc.Tile < 0) continue;
+                        snap.Add((kc.Camp, kc.Tile, kc.Owner));
+                        if (kc.Turn == turn && kc.Source == ContactSource.Trade)
+                        {
+                            tradePartners ??= new List<int>(4);
+                            tradePartners.Add(kc.Camp);
+                        }
+                    }
+                    if (snap.Count > 0)
+                    {
+                        snap.Sort((a, b) => a.Camp.CompareTo(b.Camp));
+                        preRelayContactsBySociety[soc.Id] = snap;
+                    }
+                    if (tradePartners != null && tradePartners.Count > 0)
+                    {
+                        tradePartners.Sort();
+                        tradePartnersBySociety[soc.Id] = tradePartners;
+                    }
+                }
+
+                var orderedSocieties = societies.OrderBy(soc => soc.Id).ToArray();
+                var candidateRelays = new List<(int Dist, int Camp, Camp Target)>(8);
+                var partnerSet = new HashSet<int>();
+                var partnerList = new List<int>(8);
+                for (int si = 0; si < orderedSocieties.Length; si++)
+                {
+                    var soc = orderedSocieties[si];
+                    if (!activeCampsBySociety.TryGetValue(soc.Id, out var myCamps) || myCamps.Count == 0) continue;
+                    partnerSet.Clear();
+                    partnerList.Clear();
+                    if (diplomaticPartnersBySociety != null && diplomaticPartnersBySociety.TryGetValue(soc.Id, out var dipPartners))
+                        for (int i = 0; i < dipPartners.Count; i++)
+                            if (partnerSet.Add(dipPartners[i])) partnerList.Add(dipPartners[i]);
+                    if (tradePartnersBySociety.TryGetValue(soc.Id, out var trPartners))
+                        for (int i = 0; i < trPartners.Count; i++)
+                            if (partnerSet.Add(trPartners[i])) partnerList.Add(trPartners[i]);
+                    if (partnerList.Count == 0) continue;
+                    partnerList.Sort();
+
+                    var memory = MemoryOf(w, soc);
+                    bool anyMySailing = false;
+                    for (int mc = 0; mc < myCamps.Count; mc++)
+                        if (FishingEconomy.SailingEnabled(w, myCamps[mc])) { anyMySailing = true; break; }
+
+                    for (int pi = 0; pi < partnerList.Count; pi++)
+                    {
+                        int partnerId = partnerList[pi];
+                        if (!campsById.TryGetValue(partnerId, out var partnerCamp) || partnerCamp.Population <= 0 || partnerCamp.SocietyId == soc.Id)
+                            continue;
+                        if (!preRelayContactsBySociety.TryGetValue(partnerCamp.SocietyId, out var pContacts))
+                            continue;
+                        candidateRelays.Clear();
+                        for (int ri = 0; ri < pContacts.Count; ri++)
+                        {
+                            var rk = pContacts[ri];
+                            if (rk.Owner == soc.Player) continue;
+                            if (!campsById.TryGetValue(rk.Camp, out var targetCamp) || targetCamp.Population <= 0
+                                || targetCamp.SocietyId == soc.Id || targetCamp.Tile != rk.Tile)
+                                continue;
+                            var existing = memory.Find(rk.Camp);
+                            if (existing != null && existing.Turn == turn && !existing.Moved)
+                                continue;
+
+                            int bestDist = int.MaxValue;
+                            bool inRange = false;
+                            for (int mc = 0; mc < myCamps.Count; mc++)
+                            {
+                                var myCamp = myCamps[mc];
+                                if (myCamp.Id == rk.Camp) { inRange = false; break; }
+                                int d = map.Distance(myCamp.Tile, rk.Tile);
+                                bool sr = corridors != null && corridors.SameRiverBasin(myCamp.Tile, rk.Tile);
+                                bool ss = anyMySailing && corridors != null && FishingEconomy.SailingEnabled(w, myCamp)
+                                    && corridors.SharesSeaComponent(myCamp.Tile, rk.Tile);
+                                int maxR = Math.Max(PolityEconomy.WealthTributeRange(w.Config, sr, ss),
+                                    PolityEconomy.ConfederacyRange(w.Config, sr, ss));
+                                if (d <= maxR)
+                                {
+                                    inRange = true;
+                                    if (d < bestDist) bestDist = d;
+                                }
+                            }
+                            if (inRange)
+                                candidateRelays.Add((bestDist, rk.Camp, targetCamp));
+                        }
+                        if (candidateRelays.Count == 0) continue;
+                        if (candidateRelays.Count > 1)
+                            candidateRelays.Sort((a, b) => a.Dist != b.Dist ? a.Dist.CompareTo(b.Dist) : a.Camp.CompareTo(b.Camp));
+                        int take = Math.Min(maxRelaysPerPartner, candidateRelays.Count);
+                        for (int k = 0; k < take; k++)
+                        {
+                            var targetCamp = candidateRelays[k].Target;
+                            var existing = memory.Find(targetCamp.Id);
+                            if (existing != null && existing.Turn == turn && !existing.Moved)
+                                continue;
+                            var contact = memory.UpsertAndGet(targetCamp.Id, targetCamp.Player, targetCamp.Tile, turn, ContactSource.Diplomacy);
+                            domesticAnimalsByCamp.TryGetValue(targetCamp.Id, out int animals);
+                            WarfareEconomy.PopulateIntel(w, contact, targetCamp, turn,
+                                includeMilitary: false,
+                                includeFortificationAndCopper: false,
+                                domesticAnimals: animals);
+                            UpsertPolityIntelIndexed(contact, targetCamp, polityTagByCamp, overlordByCamp, confSizeBandByCamp);
+                        }
+                    }
+                }
             }
         }
 

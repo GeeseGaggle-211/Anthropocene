@@ -2312,7 +2312,10 @@ namespace Anthropocene.Simulation
             if (c.Population < 40) return 1;
             if (c.Population < 150) return 2;
             if (c.Population < 500) return 3;
-            return 4;
+            if (c.Population < 1500) return 4;
+            if (c.Population < 4000) return 5;
+            if (c.Population < 10000) return 6;
+            return 7;
         }
 
         public static int ComputeFortificationBand(WorldState w, Camp c)
@@ -2330,6 +2333,9 @@ namespace Anthropocene.Simulation
             int retinue = c.Workforce != null ? Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Retinue)) : 0;
             double retFrac = retinue / Math.Max(1.0, (double)c.Population);
             double defPower = Enabled(w) ? DefensivePower(w, c) : 0;
+            if (defPower >= 3000.0) return 7;
+            if (defPower >= 1100.0) return 6;
+            if (defPower >= 400.0) return 5;
             if (defPower >= 140.0 || (retinue >= 20 && retFrac >= 0.08)) return 4;
             if (defPower >= 65.0 || (retinue >= 8 && retFrac >= 0.05)) return 3;
             if (defPower >= 25.0 || retinue >= 2 || ComputeFortificationBand(w, c) >= 1) return 2;
@@ -2525,9 +2531,9 @@ namespace Anthropocene.Simulation
                     var k = contacts[i];
                     if (k == null) continue;
                     if (k.IntelTurn < 0
-                        || k.SizeBand < 0 || k.SizeBand > 4
+                        || k.SizeBand < 0 || k.SizeBand > 7
                         || k.FortificationBand < 0 || k.FortificationBand > 2
-                        || k.MilitaryBand < 0 || k.MilitaryBand > 4
+                        || k.MilitaryBand < 0 || k.MilitaryBand > 7
                         || k.CopperArmingBand < 0 || k.CopperArmingBand > 2
                         || k.WealthBand < 0 || k.WealthBand > 4
                         || k.PredatorBand < 0 || k.PredatorBand > 3

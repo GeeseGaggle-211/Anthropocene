@@ -98,12 +98,12 @@ Defined in `Assets/_Anthropocene/Simulation/CopperEconomy.cs` (`[Serializable] p
 | `WoodFuelSafetyReserveFraction` | `0.40` | Max fraction of spare local accessible `Wood` (after domestic needs) that export smelting may burn in one turn. | `[0, 1.0]` |
 | **Trade Reach, Parity & Arbitrage** | | | |
 | `PlayerZeroTradeEnabled` | `true` | Enables Human Player 0 participation in `Trade.Eligible` (`Trade.cs:659`). | bool |
-| `RiverTradeRangeBonus` | `4` | Extra hex range for partners sharing a connected river basin (`6 -> 10`). | `0..16` |
+| `RiverTradeRangeBonus` | `6` | Extra hex range for partners sharing a connected river basin (`6 -> 12`). | `0..16` |
 | `RiverTransportCostMultiplier` | `0.50` | Multiplier on `TradeDistanceCostPerHex * distance` along shared river corridors. | `(0, 1.0]` |
-| `RiverContactRange` | `10` | Bounded river-edge walk steps for river corridor sightings in `ContactKnowledge.EndTurn`. | `0..20` |
-| `SailingTradeRangeBonus` | `6` | Extra hex range for coastal partners sharing a sea component when `FishingEconomy.SailingEnabled` (`6 -> 12`). | `0..16` |
+| `RiverContactRange` | `14` | Bounded river-edge walk steps for river corridor sightings in `ContactKnowledge.EndTurn`. | `0..20` |
+| `SailingTradeRangeBonus` | `8` | Extra hex range for coastal partners sharing a sea component when `FishingEconomy.SailingEnabled` (`6 -> 14`). | `0..16` |
 | `SailingTransportCostMultiplier` | `0.45` | Multiplier on `TradeDistanceCostPerHex * distance` along Sailing coastal corridors. | `(0, 1.0]` |
-| `SailingContactRange` | `10` | Max hex range for bounded coastal BFS sightings (`MaxCoastalVisit = 96`) in `ContactKnowledge.EndTurn`. | `0..20` |
+| `SailingContactRange` | `14` | Max hex range for bounded coastal BFS sightings (`MaxCoastalVisit = 96`) in `ContactKnowledge.EndTurn`. | `0..20` |
 | `RelayArbitrageEnabled` | `true` | Enables bounded multi-hop intermediary hub arbitrage on `CopperIngots`. | bool |
 | `RelayMaxHops` | `2` | Max relay signal propagation sweeps in `Trade.PlanOrdinary` (supports up to 3-hop `A -> B1 -> B2 -> C` corridors). | `1..4` |
 | `RelayBufferMax` | `12.0` | Max relay `CopperIngots` buffer above `ownFloor` held by a hub camp (scaled by `Clamp(pop / 40.0, 0.25, 1.0)`). | `>= 0`, finite |
@@ -427,9 +427,9 @@ $$\text{cov}(w, c, N_{\text{rel}}) = \text{Clamp}\!\left(\frac{\max(0, c.\text{I
        ```
        *(Carry `bool RiverCorridor, SailingCorridor;` on private `Requisition` struct at `Trade.cs:861`.)*
 2. **Bounded Corridor Contact Sightings (`ContactKnowledge.EndTurn`, `ContactKnowledge.cs:218-243`, ONLY when `CopperEconomy.Enabled(w)`):**
-   - So river neighbors (up to `10` hexes) and Archipelago Sailing islands (up to `10` hexes across water) actually enter `ContactMemory` without `O(camps²)` scans or fog-of-war terrain leaks:
-     - **River walk (`O(RiverContactRange)`):** If `c.Tile` borders a `RiverEdge`, walk up to `ch.RiverContactRange` (`10`) connected river edges upstream/downstream via vertex adjacency (strictly bounded at `<= 40` edges visited), recording `Sighting` for any foreign camp found in `campsByTile` on `edge.TileA` or `edge.TileB`.
-     - **Coastal Sailing walk (`O(MaxCoastalVisit)`):** If `FishingEconomy.SailingEnabled(w, c)` and `c.Tile` borders `Shallows`, run a bounded BFS over `Shallows` and `Ocean` within `hexDist <= ch.SailingContactRange` (`10`), hard-capped at `MaxCoastalVisit = 96` water tiles visited, checking adjacent land tiles in `campsByTile` for foreign camps.
+   - So river neighbors (up to `14` hexes) and Archipelago Sailing islands (up to `14` hexes across water) actually enter `ContactMemory` without `O(camps²)` scans or fog-of-war terrain leaks:
+     - **River walk (`O(RiverContactRange)`):** If `c.Tile` borders a `RiverEdge`, walk up to `ch.RiverContactRange` (`14`) connected river edges upstream/downstream via vertex adjacency (strictly bounded at `<= 40` edges visited), recording `Sighting` for any foreign camp found in `campsByTile` on `edge.TileA` or `edge.TileB`.
+     - **Coastal Sailing walk (`O(MaxCoastalVisit)`):** If `FishingEconomy.SailingEnabled(w, c)` and `c.Tile` borders `Shallows`, run a bounded BFS over `Shallows` and `Ocean` within `hexDist <= ch.SailingContactRange` (`14`), hard-capped at `MaxCoastalVisit = 96` water tiles visited, checking adjacent land tiles in `campsByTile` for foreign camps.
    - Records ONLY `SettlementContact` (ID, owner, tile, turn — identical to existing `Sighting`); NEVER reveals hidden terrain, ecology, or private stocks.
 
 ### 7.4 Bounded Multi-Hop Intermediary Hub Arbitrage (`Trade.PlanOrdinary`, `O(camps)`)

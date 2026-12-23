@@ -416,9 +416,9 @@ For each `RaidPlan` in canonical `(TargetCamp, AttackerCamp)` order:
 - Append `[OptionalField]` dated qualitative intel bands to `SettlementContact` (`ContactKnowledge.cs:14`):
   ```csharp
   [OptionalField] public int IntelTurn;
-  [OptionalField] public int SizeBand;          // 0=unknown, 1:<40, 2:40..149, 3:150..499, 4:500+
+  [OptionalField] public int SizeBand;          // 0=unknown, 1:<40, 2:40..149, 3:150..499, 4:500..1499, 5:1500..3999, 6:4000..9999, 7:10000+
   [OptionalField] public int FortificationBand; // 0=none/unknown, 1=Palisade, 2=Ramparts
-  [OptionalField] public int MilitaryBand;      // 0=unknown, 1=Light/Militia, 2=Guarded, 3=Strong Retinue, 4=Formidable
+  [OptionalField] public int MilitaryBand;      // 0=unknown, 1:<25, 2:25..64, 3:65..139, 4:140..399, 5:400..1099, 6:1100..2999, 7:3000+
   [OptionalField] public int CopperArmingBand;  // 0=none/unknown, 1=Sparse, 2=Copper-Armed
   [OptionalField] public int WealthBand;        // 0=unknown, 1=Lean, 2=Modest, 3=Rich, 4=Prosperous
   [OptionalField] public int PredatorBand;      // 0=peaceful/unknown, 1=Opportunist, 2=Predator, 3=Chronic Raider
@@ -495,7 +495,7 @@ Keep `AgentObservation.SchemaVersion = 32` (asserted across 8+ existing test sui
      - Pacifistic restraint: if `M < -0.25`, skips aggressive raiding (retaliates ONLY against `PredatorBand >= 2` when `RecentRaidExposure > 0.30` and overwhelming advantage `r_est >= 2.1`).
      - Trade-partner restraint: skips settlements present in `settlement.OwnTrades` unless `M > 0.50 && PredatorReputation > 0.40`.
      - Kin restraint: subtracts `0.60 * kinAffinity` from raid utility for kin owners.
-     - Target scoring from dated `o.KnownSettlements`: `targetDefEst = sizeWeight * milWeight * copperWeight * fortWeight` (`FortificationBand 1 -> 1.6×`, `2 -> 2.7×`); requires `r_est >= 1.65 - 0.45 * M`; net utility = `lootAppeal(WealthBand, SizeBand) * projEst - casualtyRisk / r_est - 0.45 * ownSunkExposure - kinPenalty`. Launches raid only if `bestUtility > 0.25`.
+     - Target scoring from dated `o.KnownSettlements`: `targetDefEst = EstimateContactBaseDefense(k)` (uses direct `MilitaryBand` midpoint with bounded within-band refinement and physical fortification-band floor `Tier-1 >= 2`, `Tier-2 >= 3` without double-counting population/walls; falls back to coarse `SizeBand` militia base × `fortWeight` × `copperWeight` when `MilitaryBand == 0`); requires `r_est >= 1.65 - 0.45 * M`; net utility = `lootAppeal(WealthBand, SizeBand) * projEst - casualtyRisk / r_est - 0.45 * ownSunkExposure - kinPenalty`. Launches raid only if `bestUtility > 0.25`.
    - **Result:** Produces stable, historically authentic coexistence of predatory frontier/pastoral raiders, fortified peaceful trade hubs, armed egalitarian villages, and copper-armed stratified centers without universal mutual annihilation.
 
 ---

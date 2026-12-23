@@ -65,18 +65,18 @@ Appended to `ChalcolithicSettings` (`CopperEconomy.cs`) with `[System.Runtime.Se
 | `GovernanceAccountingMultiplier` | `1.65` | Throughput multiplier when capital holds PR #51 Tier 3A `TokensAndAccounting`. | `[1.0, 4.0]` |
 | `MaxPoliticalStewardFraction` | `0.08` | Cap on extra political `Stewards` requested by `DemandControl` as a share of `FreePopulation`. | `[0, 0.25]` |
 | **Bandwidth Cost Hierarchy** | | | |
-| `BandwidthCostConfederacy` | `0.60` | Light base bandwidth cost of peer Confederacy membership (`+0.08` per peer beyond 2). | `> 0`, finite |
-| `BandwidthCostPatronClient` | `0.85` | Light base bandwidth cost of an indirect voluntary `PatronClient` tie. | `> 0`, finite |
-| `BandwidthCostHegemonicClient` | `1.05` | Light base bandwidth cost of an indirect `HegemonicClient` tie. | `> 0`, finite |
-| `BandwidthCostCoercedVassal` | `1.25` | Base bandwidth cost of an indirect `CoercedVassal` subject. | `> 0`, finite |
-| `BandwidthCostDirectAnnexed` | `3.20` | Heavy base bandwidth cost of a `DirectlyIntegrated` core settlement. | `> BandwidthCostCoercedVassal`, finite |
-| `BandwidthIndirectDistanceSlope` | `0.08` | Gentle effective-distance overhead slope for indirect pacts (`1 + slope * d_eff`). | `[0, 0.50]` |
-| `BandwidthDirectDistanceSlope` | `0.30` | Steep effective-distance overhead slope for direct annexation & directives (`1 + slope * d_eff + quad * d_eff^2`). | `[BandwidthIndirectDistanceSlope, 1.0]` |
-| `BandwidthDirectDistanceQuad` | `0.04` | Quadratic distance friction on `DirectAnnexed` (enforces compact cores!). | `[0, 0.25]` |
-| `BandwidthDirectiveFortify` | `1.40` | Base surcharge for `SubordinateDirective.FortifyPriority`. | `> 0`, finite |
-| `BandwidthDirectiveExport` | `1.80` | Base surcharge for `SubordinateDirective.ExportCopperOrCraft`. | `> 0`, finite |
-| `BandwidthDirectiveLevy` | `2.00` | Base surcharge for `SubordinateDirective.LevyMobilization`. | `> 0`, finite |
-| `BandwidthDirectiveTribute` | `1.60` | Base surcharge for `SubordinateDirective.TributeFocus`. | `> 0`, finite |
+| `BandwidthCostConfederacy` | `0.15` | Lowest base bandwidth cost of peer Confederacy membership (`+0.04` per peer beyond 2 -> `0.15..0.21` at `12` members). | `> 0`, finite |
+| `BandwidthCostPatronClient` | `0.45` | Light base bandwidth cost of an indirect voluntary `PatronClient` tie. | `> 0`, finite |
+| `BandwidthCostHegemonicClient` | `0.75` | Moderate base bandwidth cost of an indirect `HegemonicClient` tie. | `> 0`, finite |
+| `BandwidthCostCoercedVassal` | `1.10` | Base bandwidth cost of an indirect `CoercedVassal` subject. | `> 0`, finite |
+| `BandwidthCostDirectAnnexed` | `2.20` | Heavy base bandwidth cost of a `DirectlyIntegrated` core settlement. | `> BandwidthCostCoercedVassal`, finite |
+| `BandwidthIndirectDistanceSlope` | `0.06` | Gentle effective-distance overhead slope for indirect pacts (`1 + slope * d_eff`). | `[0, 0.50]` |
+| `BandwidthDirectDistanceSlope` | `0.22` | Steep effective-distance overhead slope for direct annexation & directives (`1 + slope * d_eff + quad * d_eff^2`). | `[BandwidthIndirectDistanceSlope, 1.0]` |
+| `BandwidthDirectDistanceQuad` | `0.025` | Quadratic distance friction on `DirectAnnexed` (enforces compact cores!). | `[0, 0.25]` |
+| `BandwidthDirectiveFortify` | `1.10` | Base surcharge for `SubordinateDirective.FortifyPriority`. | `> 0`, finite |
+| `BandwidthDirectiveExport` | `1.45` | Base surcharge for `SubordinateDirective.ExportCopperOrCraft`. | `> 0`, finite |
+| `BandwidthDirectiveLevy` | `1.60` | Base surcharge for `SubordinateDirective.LevyMobilization`. | `> 0`, finite |
+| `BandwidthDirectiveTribute` | `1.30` | Base surcharge for `SubordinateDirective.TributeFocus`. | `> 0`, finite |
 | `IntegratedDirectiveDiscount` | `0.65` | Directive surcharge multiplier for `DirectlyIntegrated` towns (shared accounting/offices). | `(0.20, 1.0]` |
 | **Overextension Feedback** | | | |
 | `OverextensionEnforcementExponent` | `1.15` | Smooth enforcement degradation exponent $\eta_{\text{enf}} = \operatorname{clamp}(\Omega^{-p}, 0.25, 1)$. | `[0.5, 3.0]` |
@@ -86,7 +86,7 @@ Appended to `ChalcolithicSettings` (`CopperEconomy.cs`) with `[System.Runtime.Se
 | **Conquest, Forced Nucleation & Civic-Gated Annexation** | | | |
 | `AnnexMinComplexity` | `0.45` | Minimum capital `CivicComplexity (C)` required for civic-gated Direct Annexation. | `[0.10, 0.95]` |
 | `AnnexMinStewards` | `4` | Minimum staffed `Stewards` at the capital required for Direct Annexation. | `1..50` |
-| `AnnexMaxEffectiveDistance` | `4.0` | Max corridor-discounted effective distance $d_{\text{eff}}$ for Direct Annexation (`4` overland, `8` river, `8` Sailing!). | `[1.5, 10.0]` |
+| `AnnexMaxEffectiveDistance` | `5.0` | Max corridor-discounted effective distance $d_{\text{eff}}$ for Direct Annexation (`5` overland, `10` river, `10` Sailing!). | `[1.5, 10.0]` |
 | `AnnexMaxProjectedOverextension` | `1.15` | Max post-annexation $\Omega_{\text{after}}$ permitted to execute Direct Annexation. | `[0.80, 1.80]` |
 | `PeacefulAnnexMinLoyalty` | `0.72` | Minimum existing subordinate `Loyalty` required for peaceful `AnnexOrSubjugate(mode: 0)`. | `[0.50, 0.98]` |
 | `IntegratedExtractionFrictionFactor` | `0.55` | Extraction-resistance multiplier (`-45%` friction) on `DirectlyIntegrated` towns. | `(0.10, 1.0]` |
@@ -289,7 +289,7 @@ When a capital lacks the civic gate (`!CanDirectAnnex`) — or explicitly select
    - `capital.CivicComplexity >= ch.AnnexMinComplexity (0.45)`.
    - `CultivationEconomy.Workers(capital, WorkforceRoles.Steward) >= ch.AnnexMinStewards (4)`.
    - `capital` is independent (`OverlordCamp < 0`) and has `< MaxTributariesPerOverlord` subordinates (or `target` is already its subordinate).
-   - **Corridor-Aware Core Reach:** `effectiveDist(capital, target) <= ch.AnnexMaxEffectiveDistance (4.0)` (`<= 4` overland, `<= 8` along shared river basin, `<= 8` across shared Sailing sea!).
+   - **Corridor-Aware Core Reach:** `effectiveDist(capital, target) <= ch.AnnexMaxEffectiveDistance (5.0)` (`<= 5` overland, `<= 10` along shared river basin, `<= 10` across shared Sailing sea!).
    - **Spare Bandwidth:** Replacing/adding `target` as `DirectAnnexed` yields projected $\Omega_{\text{after}} \le \text{AnnexMaxProjectedOverextension (1.15)}$.
    - If `peaceful == true`: `target` MUST already have an active `TributePact` with `OverlordCamp == capital.Id`, `!DirectlyIntegrated`, and `Loyalty >= ch.PeacefulAnnexMinLoyalty (0.72)`.
    - If `peaceful == false`: target defeated with `breach >= VassalSubjugationBreachThreshold` (and not a fellow Confederacy member).
@@ -474,7 +474,8 @@ Designed for **2 sequential waves with 2 strictly disjoint parallel workers in S
 | 1 | `LegacyAndSliceABCBitExactness` | Worlds with `Chalcolithic == null`, Slice A-only, Slice B-only, and Slice C-only (`GovernanceEnabled == false`) match pre-Slice-D fingerprints bit-identically; `CapitalStates == null`; `AgentObservation.SchemaVersion == 32`; `OrderRules` rejects `IssueDirective` and `AnnexOrSubjugate` when disabled. |
 | 2 | `ConfigValidationAndSliceCSaveCompatibility` | `ChalcolithicOpeningConfig.json` validates cleanly; invalid Slice D levers throw `ArgumentException`; a serialized Slice A/B/C save (missing all Slice D fields) loads via `[OnDeserializing]` with `GovernanceEnabled == false` and passes `Validate()`. |
 | 3 | `PhysicalStewardBandwidthZeroMana` | Bandwidth capacity scales monotonically with `Stewards`, `CivicComplexity (C)`, and PR #51 `TokensAndAccounting` (`1.65×`), is strictly non-hoarded (adding zero unused capacity across turns), and yields identical $\Omega$ under `1×20yr`, `2×10yr`, and `4×5yr` turns (`dt`-invariant!). |
-| 4 | `BandwidthCostHierarchyAndCorridorRelief` | Peer Confederacy (`~0.60`) < Indirect Patron/Vassal (`~0.85–1.85`) << `DirectAnnexed` (`~5.6+`) & Explicit Directives; shared river basin (`0.50×`) and Sailing sea (`0.45×`) cut bandwidth distance overhead cleanly relative to equidistant overland ties. |
+| 4 | `BandwidthCostHierarchyAndCorridorRelief` | Peer Confederacy (`0.15..0.21`) < Indirect Patron (`0.45+`) < Hegemonic (`0.75+`) < Coerced (`1.10+`) << `DirectAnnexed` (`2.20+`) & Explicit Directives (`1.10–1.60`); shared river basin (`0.50×`) and Sailing sea (`0.45×`) cut bandwidth distance overhead cleanly relative to equidistant overland ties. |
+| 4b | `ConquestVassalInheritanceAndSingleTierInvariant` | Defeating/annexing/nucleating an overlord transfers in-range former subordinates directly to the victor (`CoercedVassal`, `Loyalty = 0.45`, within `MaxTributariesPerOverlord` and projected `Omega <= 1.05`, `VassalInherited` report) via `TryInheritFormerSubordinates` / `TryInheritFormerSubordinatesIndexed` across `ApplyDirectAnnexation`, `ExecuteForcedNucleation`, `OnDecisiveCoerciveVictory`, and coercive `PactCreate` submission (AI core cap `< 6`); out-of-range or over-cap subordinates are released, preserving strict single-tier depth `<= 1`. |
 | 5 | `OverextensionDegradationAndCorePlusRing` | Exceeding `BandwidthCapacity` ($\Omega > 1.0$) smoothly lowers $\eta_{\text{enf}}$ across the polity AND accelerates distant indirect vassal loyalty decay faster than compact annexed core towns — causing distant vassals to break away FIRST while the compact core holds! |
 | 6 | `DirectivesDemandControlAndSurvivalSanctity` | All 4 `SubordinateDirective` modes (`FortifyPriority`, `ExportCopperOrCraft`, `LevyMobilization`, `TributeFocus`) visibly steer subordinate `DemandControl` allocation & levies scaled by $\eta_{\text{enf}}$, while **NEVER starving `Survival` meals or `Protected` clothing**; non-integrated vassal directives incur resentment whereas integrated towns do not. |
 | 7 | `EarlyHarshSubjugationDeterrenceRequirement` | Low-civic warlord lacking `TokensAndAccounting` cannot Direct-Annex; decisive conquest via `ConquerHarshSubjugate` imposes `TributeTierHeavy` + `Loyalty = 0.35`, which holds under strong nearby Retinue deterrence and fractures rapidly once Retinue is withdrawn. |

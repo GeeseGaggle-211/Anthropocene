@@ -63,17 +63,17 @@ All fields below carry `[System.Runtime.Serialization.OptionalField]`, initializ
 | --- | --- | --- | --- |
 | `PolitiesEnabled` | `false` | Master Slice C opt-in flag (`true` in `ChalcolithicOpeningConfig.json` once Slice C lands). | bool |
 | **Graph & Range Bounds** | | | |
-| `MaxConfederacyMembers` | `8` | Hard degree cap on settlements per peer `Confederacy`. | `2..16` |
+| `MaxConfederacyMembers` | `12` | Hard degree cap on settlements per peer `Confederacy`. | `2..16` |
 | `MaxTributariesPerOverlord` | `12` | Structural degree cap on vertical subordinates per overlord (Slice D Steward bandwidth operates beneath this cap). | `1..32` |
 | `MaxIncomingPolityOffers` | `4` | Per-camp cap on 1-turn stored incoming voluntary proposals. | `1..12` |
-| `ConfederacyBaseRange` | `6` | Base overland hex reinforcement/founding range between adjacent Confederacy peers (boosted by `RiverTradeRangeBonus`/`SailingTradeRangeBonus`). | `2..16` |
-| `ConfederacyMaxSpan` | `14` | Max hex span from a Confederacy's anchor member to prevent continent-wide daisy-chains. | `ConfederacyBaseRange..32` |
+| `ConfederacyBaseRange` | `9` | Base overland hex reinforcement/founding range between adjacent Confederacy peers (boosted by `RiverTradeRangeBonus`/`SailingTradeRangeBonus`). | `2..16` |
+| `ConfederacyMaxSpan` | `22` | Max hex span from a Confederacy's anchor member to prevent continent-wide daisy-chains. | `ConfederacyBaseRange..32` |
 | `StapleTributeOverlandRange` | `3` | Max overland hex distance (~1 day's walk) for bulky `StapleFood` tribute. | `1..10` |
 | `StapleTributeRiverBonus` | `5` | Extra hex range for `StapleFood` tribute along a shared river basin (`3 -> 8`). | `0..16` |
 | `StapleTributeSailingBonus` | `6` | Extra hex range for `StapleFood` tribute across a shared Sailing sea component (`3 -> 9`). | `0..16` |
 | `CorveeOverlandRange` | `2` | Max overland hex distance for `CorveeLabor` commute tribute. | `1..8` |
 | `CorveeRiverBonus` | `3` | Extra hex range for `CorveeLabor` along a shared river basin (`2 -> 5`). | `0..10` |
-| `WealthTributeOverlandRange` | `8` | Base overland hex range for portable `PortableWealth`, `Livestock`, `Captives` tribute & Patron-Client ties (also lifted by `RiverTradeRangeBonus`/`SailingTradeRangeBonus`). | `StapleTributeOverlandRange..20` |
+| `WealthTributeOverlandRange` | `11` | Base overland hex range for portable `PortableWealth`, `Livestock`, `Captives` tribute & Patron-Client ties (also lifted by `RiverTradeRangeBonus`/`SailingTradeRangeBonus`). | `StapleTributeOverlandRange..20` |
 | **Tribute Tiers & Physical Limits** | | | |
 | `TributeTierModest` | `0.08` | Modest annual surplus burden share (also default Voluntary Patron-Client rate). | `(0, 0.25]` |
 | `TributeTierStandard` | `0.15` | Standard coercive tribute annual burden share (also default `NegotiateTributeCap`). | `> Modest, <= 0.35` |
@@ -592,19 +592,17 @@ From `s` (own settlement) and `o.KnownSettlements` (dated contacts within `Wealt
    - **Renegotiate Heavy Burden:** Else if `s.OverlordBurdenShare >= 0.20 && s.OverlordLoyalty < 0.50`: emit `RenegotiateOrSecede(s.OverlordCamp, mode: 1 /* Lighter */)`.
    - Skip all other bilateral diplomatic orders while subordinate.
 
-3. **Ad-Hoc Greek-Style Confederacy Formation & Joining (`s.OverlordCamp < 0`):**
-   - Triggered when `s.ConfederacyId == 0` (seeking peer league) OR `s.ConfederacyId > 0 && s.ConfederacyMembers.Length < Math.Min(5, o.MaxConfederacyMembers)` (inviting threatened peer).
-   - Score each eligible non-predatory peer $k$ in `s.PolityConfederacyTargets` with `|k.MilitaryBand - OwnMilBand| <= 1` and `k.PredatorBand <= 1`:
-     $$\text{Score}_{\text{conf}}(k) = 0.50 \cdot \text{ThreatUrgency} + 0.30 \cdot \text{KinAffinity}(k) + 0.25 \cdot \text{TradePartner}(k) + 0.25 \cdot \max(0, -P) + 0.20 \cdot \max(0, -M) + 0.20 \cdot \mathbb{1}[P < 0 \land M > 0] - 0.35 \cdot \max(0, P) \cdot \max(0, M)$$
-   - Also accept valid `IncomingPolityOffers` of kind `ConfederacyInvite` when `Score_conf >= 0.38`.
-   - If best score `>= 0.45`: emit `ProposeConfederacy(best.Camp, crisisAid: 1)`.
-   - *(Produces fierce Egalitarian+Warlike defensive leagues around regional predators AND peaceful corporate trade leagues, while Stratified+Warlike hubs avoid peer equality unless threatened!)*
+3. **Ad-Hoc Greek-Style Confederacy Formation, Joining & Merging (`s.OverlordCamp < 0`):**
+   - Triggered when `s.ConfederacyId == 0` (seeking peer league) OR `s.ConfederacyId > 0 && s.ConfederacyMembers.Length < Math.Min(10, o.MaxConfederacyMembers)` (inviting peers or merging adjacent distinct leagues within `MaxConfederacyMembers = 12` and `ConfederacyMaxSpan = 22` from the larger/lower-ID anchor via `PolityMutationKind.ConfederacyMerge = 10` / `ConfederacyMerged` report, blending cohesion and threat weighted by member count).
+   - Score each eligible non-predatory peer $k$ in `s.PolityConfederacyTargets` (`maxMilGap = 1`, relaxed to `2` when joining/merging an established league or responding to an invite; `k.PredatorBand <= 1`), catalyzed by threat, regional trade, kinship, or neighboring non-predatory league ties (`regionalLeagueTie`), with join/merge and river/Sailing corridor bonuses.
+   - Also accept valid `IncomingPolityOffers` of kind `ConfederacyInvite` when score `>= 0.40`.
+   - If best score `>= 0.48`: emit `ProposeConfederacy(best.Camp, crisisAid: 1)`.
+   - *(2-member Delian dominance guard: in `PolityEconomy.Close`, a 2-member league initiates hegemonic drift only when `wStar >= max(HegemonicPowerShareThreshold, 0.72)` and `domRatio >= max(HegemonicDominanceRatio, 2.6)`. `ComputeConfederacySizeBand` maps `0:<2`, `1:2..3`, `2:4..6`, `3:7+`.)*
 
 4. **Voluntary Patronage & Peaceful Trade-Hub Leadership (`s.OverlordCamp < 0`):**
    - **Seeking a Reliable Patron (weak isolated circumscribed village):** When `UnderAcuteThreat && s.ConfederacyId == 0 && s.Subordinates.Length == 0 && Circumscription >= 0.45`, find strongest non-predatory contact $p$ in `s.PolityPatronageTargets` with `p.MilitaryBand >= OwnMilBand + 1`, `p.PredatorBand <= 1`, `p.PatronBand >= 1`. Emit `ProposePatronage(p.Camp, mode: 2 /* RequestClient */)`.
-   - **Offering Voluntary Patronage (Peaceful Low-`M` Trade Hub or Rising Regional Center):** When `OwnMilBand >= 2 && s.Subordinates.Length < Math.Min(4, o.MaxTributariesPerOverlord) && (M < 0.15 || s.CopperIngots >= 4.0)`:
-     find weaker vulnerable trade/kin partner $c$ in `s.PolityPatronageTargets` (`c.MilitaryBand < OwnMilBand`, `c.ObservedOverlordCamp == 0`, `c.PolityId == 0`); emit `ProposePatronage(c.Camp, mode: s.CopperIngots >= 4.0 ? 1 : 0)`!
-     *(Allows peaceful low-`M` copper/textile hubs to build durable, high-credibility Patron-Client trade networks without conquest!)*
+   - **Offering Voluntary Patronage (Peaceful Low-`M` Trade Hub or Rising Regional Center):** When `OwnMilBand >= 2 && s.Subordinates.Length < Math.Min(8, o.MaxTributariesPerOverlord) && (!o.GovernanceEnabled || s.OverextensionRatio < 0.85) && (M < 0.30 || s.CopperIngots >= 4.0)`, find weaker vulnerable trade/kin partner $c$ in `s.PolityPatronageTargets` (`c.MilitaryBand < OwnMilBand`, `c.ObservedOverlordCamp == 0`) and emit `ProposePatronage(c.Camp, mode: s.CopperIngots >= 4.0 ? 1 : 0)`. Independent non-predatory patrons (`PredatorReputation < 0.30`, `ownMilBand >= clientMilBand + 2`) may also peel a weak town from a small weak league (`<= 3` members, cohesion `< 0.60` or threat `>= 0.35`, elevated client acceptance hurdle `0.55`; client acceptance includes power-protection & shared-corridor pull).
+   - **Multi-layer neighbor discovery (`ContactKnowledge.EndTurn`):** Chalcolithic worlds add settled-village hinterland sighting (`explore` minus `vision`, `IsVillage == true`, `DirectVision = false`) and bounded partner contact relay (`<= 4` relays/partner from a frozen pre-relay snapshot across active diplomatic and same-turn trade partners, verifying `targetCamp.Tile == rk.Tile` and corridor/league reach). *(Note: `SizeBand` and `MilitaryBand` span logarithmic `1..7` with `SchemaVersion == 32` unchanged.)*
 
 5. **Coercive Tribute Demands & Vassal Enforcement (Dominant Warlord / Stratified-Martial Hubs):**
    - **Vassal Maintenance First:** If any subordinate $v \in s.\text{Subordinates}$ has `v.LoyaltyBand <= 1` (Dubious/Rebellious) or `v.ConsecutiveDefaults > 0`:

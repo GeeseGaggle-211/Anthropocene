@@ -66,6 +66,10 @@ internal static class ChalcolithicSliceCChecks
         UnifiedPlayerZeroAiRlAgencyAndFogSafety();
         BroadSpectrumAiCoexistence();
         SaveCodecRoundtripAndParallelDeterminism();
+        LogarithmicSizeAndMilitaryBands();
+        HinterlandSightingAndPartnerContactRelay();
+        ConfederacyMergingAndSpanCaps();
+        PatronageLeaguePeeling();
         ScaleStressTest3000Camps();
         Console.WriteLine("PASS: " + checks + " Chalcolithic Slice C assertions");
         return checks;
@@ -547,11 +551,11 @@ internal static class ChalcolithicSliceCChecks
             && cfg.Chalcolithic.PolitiesEnabled && PolityEconomy.Enabled(cfg),
             "ChalcolithicOpeningConfig.json enables Chalcolithic Slice C polities");
         var ch = cfg.Chalcolithic;
-        Check(ch.MaxConfederacyMembers == 8 && ch.MaxTributariesPerOverlord == 12 && ch.MaxIncomingPolityOffers == 4,
+        Check(ch.MaxConfederacyMembers == 12 && ch.MaxTributariesPerOverlord == 12 && ch.MaxIncomingPolityOffers == 4,
             "profile polity graph caps match contract §2.2");
-        Check(ch.ConfederacyBaseRange == 6 && ch.ConfederacyMaxSpan == 14
+        Check(ch.ConfederacyBaseRange == 9 && ch.ConfederacyMaxSpan == 22
             && ch.StapleTributeOverlandRange == 3 && ch.StapleTributeRiverBonus == 5 && ch.StapleTributeSailingBonus == 6
-            && ch.CorveeOverlandRange == 2 && ch.CorveeRiverBonus == 3 && ch.WealthTributeOverlandRange == 8,
+            && ch.CorveeOverlandRange == 2 && ch.CorveeRiverBonus == 3 && ch.WealthTributeOverlandRange == 11,
             "profile polity corridor ranges match contract §2.2");
         Near(ch.TributeTierModest, 0.08, "profile TributeTierModest");
         Near(ch.TributeTierStandard, 0.15, "profile TributeTierStandard");
@@ -692,9 +696,9 @@ internal static class ChalcolithicSliceCChecks
                 && loaded.Chalcolithic.WarfareEnabled && !loaded.Chalcolithic.PolitiesEnabled,
                 "Slice-B save deserializes with PolitiesEnabled=false");
             loaded.Validate(); checks++;
-            Check(loaded.Chalcolithic.MaxConfederacyMembers == 8
+            Check(loaded.Chalcolithic.MaxConfederacyMembers == 12
                 && loaded.Chalcolithic.StapleTributeOverlandRange == 3
-                && loaded.Chalcolithic.WealthTributeOverlandRange == 8,
+                && loaded.Chalcolithic.WealthTributeOverlandRange == 11,
                 "OnDeserializing restores Slice C integer range defaults");
             Near(loaded.Chalcolithic.TributeTierStandard, 0.15, "OnDeserializing restores TributeTierStandard");
             Near(loaded.Chalcolithic.VassalLoyaltyRelaxRate, 0.045, "OnDeserializing restores VassalLoyaltyRelaxRate");
@@ -717,7 +721,7 @@ internal static class ChalcolithicSliceCChecks
     {
         bool HasForm(int mask, TributeForm f) => (mask & (1 << (int)f)) != 0;
 
-        // Part A: Pure overland distances (d = 2, 3, 4, 8, 9) on wide map (width=36 avoids wrap shortcuts).
+        // Part A: Pure overland distances (d = 2, 3, 4, 11, 12) on wide map (width=36 avoids wrap shortcuts).
         var wLand = BuildWorld(true, true, true, players: 6, width: 36, height: 16, withResources: false);
         var att = AddNeolithicVillage(wLand, 0, 4, 8, population: 130, copperWorking: true);
         att.Workforce.Assign(WorkforceRoles.Retinue, 12, att.Population);
@@ -725,22 +729,22 @@ internal static class ChalcolithicSliceCChecks
         var b2 = AddNeolithicVillage(wLand, 1, 6, 8, population: 60);  // d = 2
         var b3 = AddNeolithicVillage(wLand, 2, 7, 8, population: 60);  // d = 3
         var b4 = AddNeolithicVillage(wLand, 3, 8, 8, population: 60);  // d = 4
-        var b8 = AddNeolithicVillage(wLand, 4, 12, 8, population: 60); // d = 8
-        var b9 = AddNeolithicVillage(wLand, 5, 13, 8, population: 60); // d = 9
+        var b11 = AddNeolithicVillage(wLand, 4, 15, 8, population: 60); // d = 11
+        var b12 = AddNeolithicVillage(wLand, 5, 16, 8, population: 60); // d = 12
 
         Check(wLand.Map.Distance(att.Tile, b2.Tile) == 2
             && wLand.Map.Distance(att.Tile, b3.Tile) == 3
             && wLand.Map.Distance(att.Tile, b4.Tile) == 4
-            && wLand.Map.Distance(att.Tile, b8.Tile) == 8
-            && wLand.Map.Distance(att.Tile, b9.Tile) == 9, "overland test distances exact");
+            && wLand.Map.Distance(att.Tile, b11.Tile) == 11
+            && wLand.Map.Distance(att.Tile, b12.Tile) == 12, "overland test distances exact");
 
-        foreach (var tgt in new[] { b2, b3, b4, b8, b9 }) Remember(wLand, att, tgt, populateIntel: true);
+        foreach (var tgt in new[] { b2, b3, b4, b11, b12 }) Remember(wLand, att, tgt, populateIntel: true);
 
         int m2 = PolityEconomy.AllowedTributeFormMask(wLand, att, b2);
         int m3 = PolityEconomy.AllowedTributeFormMask(wLand, att, b3);
         int m4 = PolityEconomy.AllowedTributeFormMask(wLand, att, b4);
-        int m8 = PolityEconomy.AllowedTributeFormMask(wLand, att, b8);
-        int m9 = PolityEconomy.AllowedTributeFormMask(wLand, att, b9);
+        int m11 = PolityEconomy.AllowedTributeFormMask(wLand, att, b11);
+        int m12 = PolityEconomy.AllowedTributeFormMask(wLand, att, b12);
 
         Check(HasForm(m2, TributeForm.CorveeLabor) && HasForm(m2, TributeForm.StapleFood)
             && HasForm(m2, TributeForm.PortableWealth) && HasForm(m2, TributeForm.Livestock) && HasForm(m2, TributeForm.Captives),
@@ -751,10 +755,10 @@ internal static class ChalcolithicSliceCChecks
         Check(!HasForm(m4, TributeForm.CorveeLabor) && !HasForm(m4, TributeForm.StapleFood)
             && HasForm(m4, TributeForm.PortableWealth) && HasForm(m4, TributeForm.Livestock) && HasForm(m4, TributeForm.Captives),
             "overland d=4 rejects StapleFood (>3) while allowing PortableWealth/Livestock/Captives");
-        Check(!HasForm(m8, TributeForm.StapleFood) && !HasForm(m8, TributeForm.CorveeLabor)
-            && HasForm(m8, TributeForm.PortableWealth) && HasForm(m8, TributeForm.Livestock) && HasForm(m8, TributeForm.Captives),
-            "overland d=8 allows PortableWealth/Livestock/Captives up to WealthTributeOverlandRange=8");
-        Check(m9 == 0, "overland d=9 rejects all tribute forms");
+        Check(!HasForm(m11, TributeForm.StapleFood) && !HasForm(m11, TributeForm.CorveeLabor)
+            && HasForm(m11, TributeForm.PortableWealth) && HasForm(m11, TributeForm.Livestock) && HasForm(m11, TributeForm.Captives),
+            "overland d=11 allows PortableWealth/Livestock/Captives up to WealthTributeOverlandRange=11");
+        Check(m12 == 0, "overland d=12 rejects all tribute forms");
 
         // Verify OrderRules.Validate enforces the exact same corridor mask on both Build and BuildForValidation.
         var builder = new AgentObservationBuilder();
@@ -771,29 +775,29 @@ internal static class ChalcolithicSliceCChecks
                 "OrderRules accepts overland CorveeLabor at d=2");
             Check(OrderRules.Validate(obs, new Order(OrderKind.DemandTribute, att.Id, b3.Id, -1, DemandCode(TributeForm.CorveeLabor, 0))) != null,
                 "OrderRules rejects overland CorveeLabor at d=3");
-            Check(OrderRules.Validate(obs, new Order(OrderKind.DemandTribute, att.Id, b8.Id, -1, DemandCode(TributeForm.PortableWealth, 0))) == null,
-                "OrderRules accepts overland PortableWealth at d=8");
-            Check(OrderRules.Validate(obs, new Order(OrderKind.DemandTribute, att.Id, b9.Id, -1, DemandCode(TributeForm.PortableWealth, 0))) != null,
-                "OrderRules rejects overland PortableWealth at d=9");
+            Check(OrderRules.Validate(obs, new Order(OrderKind.DemandTribute, att.Id, b11.Id, -1, DemandCode(TributeForm.PortableWealth, 0))) == null,
+                "OrderRules accepts overland PortableWealth at d=11");
+            Check(OrderRules.Validate(obs, new Order(OrderKind.DemandTribute, att.Id, b12.Id, -1, DemandCode(TributeForm.PortableWealth, 0))) != null,
+                "OrderRules rejects overland PortableWealth at d=12");
         }
 
-        // Part B: Shared river basin (Corvee <= 5, StapleFood <= 8, Wealth/Livestock/Captives <= 12).
-        var wRiv = BuildWorld(true, true, true, players: 7, width: 36, height: 16, withResources: false);
+        // Part B: Shared river basin (Corvee <= 5, StapleFood <= 8, Wealth/Livestock/Captives <= 17).
+        var wRiv = BuildWorld(true, true, true, players: 7, width: 48, height: 16, withResources: false);
         var rAtt = AddNeolithicVillage(wRiv, 0, 4, 8, population: 130, copperWorking: true);
         var r5 = AddNeolithicVillage(wRiv, 1, 9, 8, population: 60);  // d = 5
         var r6 = AddNeolithicVillage(wRiv, 2, 10, 8, population: 60); // d = 6
         var r8 = AddNeolithicVillage(wRiv, 3, 12, 8, population: 60); // d = 8
         var r9 = AddNeolithicVillage(wRiv, 4, 13, 8, population: 60); // d = 9
-        var r12 = AddNeolithicVillage(wRiv, 5, 16, 8, population: 60); // d = 12
-        var r13 = AddNeolithicVillage(wRiv, 6, 17, 8, population: 60); // d = 13
-        AddRiverChain(wRiv, 4, 8, 13);
+        var r17 = AddNeolithicVillage(wRiv, 5, 21, 8, population: 60); // d = 17
+        var r18 = AddNeolithicVillage(wRiv, 6, 22, 8, population: 60); // d = 18
+        AddRiverChain(wRiv, 4, 8, 18);
 
         int rm5 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r5);
         int rm6 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r6);
         int rm8 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r8);
         int rm9 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r9);
-        int rm12 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r12);
-        int rm13 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r13);
+        int rm17 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r17);
+        int rm18 = PolityEconomy.AllowedTributeFormMask(wRiv, rAtt, r18);
 
         Check(HasForm(rm5, TributeForm.CorveeLabor) && HasForm(rm5, TributeForm.StapleFood),
             "river corridor allows CorveeLabor at d=5 (2+3) and StapleFood");
@@ -804,17 +808,17 @@ internal static class ChalcolithicSliceCChecks
         Check(!HasForm(rm9, TributeForm.StapleFood) && HasForm(rm9, TributeForm.PortableWealth)
             && HasForm(rm9, TributeForm.Livestock) && HasForm(rm9, TributeForm.Captives),
             "river corridor rejects StapleFood at d=9 while allowing PortableWealth/Livestock/Captives");
-        Check(!HasForm(rm12, TributeForm.StapleFood) && HasForm(rm12, TributeForm.PortableWealth)
-            && HasForm(rm12, TributeForm.Livestock) && HasForm(rm12, TributeForm.Captives),
-            "river corridor allows PortableWealth/Livestock/Captives at d=12 (8+4)");
-        Check(rm13 == 0, "river corridor rejects all forms at d=13");
+        Check(!HasForm(rm17, TributeForm.StapleFood) && HasForm(rm17, TributeForm.PortableWealth)
+            && HasForm(rm17, TributeForm.Livestock) && HasForm(rm17, TributeForm.Captives),
+            "river corridor allows PortableWealth/Livestock/Captives at d=17 (11+6)");
+        Check(rm18 == 0, "river corridor rejects all forms at d=18");
 
-        // Part C: Sailing sea corridor (StapleFood <= 9, Wealth/Livestock/Captives <= 14; ocean blocks non-Sailing!).
-        var wSea = BuildWorld(true, true, true, players: 6, width: 36, height: 16, withResources: false);
+        // Part C: Sailing sea corridor (StapleFood <= 9, Wealth/Livestock/Captives <= 19; ocean blocks non-Sailing!).
+        var wSea = BuildWorld(true, true, true, players: 6, width: 48, height: 16, withResources: false);
         wSea.Config.NeolithicFishingEnabled = true;
         wSea.Config.NeolithicSailingEnabled = true;
-        // Row y=7 is a continuous coastal Shallows sea channel; columns x=5..6 and wrap edges x=0,35 are water so overland walk is blocked.
-        for (int x = 1; x <= 34; x++)
+        // Row y=7 is a continuous coastal Shallows sea channel; columns x=5..6 and wrap edges x=0,47 are water so overland walk is blocked.
+        for (int x = 1; x <= 46; x++)
         {
             var st = wSea.Tiles[wSea.Map.At(x, 7)];
             st.Environment = EnvironmentKind.Shallows;
@@ -825,11 +829,11 @@ internal static class ChalcolithicSliceCChecks
         }
         for (int y = 0; y < wSea.Config.Height; y++)
         {
-            foreach (int x in new[] { 0, 5, 6, 35 })
+            foreach (int x in new[] { 0, 5, 6, 47 })
             {
                 var st = wSea.Tiles[wSea.Map.At(x, y)];
-                st.Environment = (x == 0 || x == 35) ? EnvironmentKind.Ocean : EnvironmentKind.Shallows;
-                st.Terrain = (x == 0 || x == 35) ? Terrain.Ocean : Terrain.Shallows;
+                st.Environment = (x == 0 || x == 47) ? EnvironmentKind.Ocean : EnvironmentKind.Shallows;
+                st.Terrain = (x == 0 || x == 47) ? Terrain.Ocean : Terrain.Shallows;
                 st.WaterBody = WaterKind.Saltwater;
                 st.Freshwater = 0;
                 st.FreshwaterSource = FreshwaterSource.None;
@@ -841,15 +845,15 @@ internal static class ChalcolithicSliceCChecks
         var sAtt = AddNeolithicVillage(wSea, 1, 3, 8, population: 130, sailing: true);
         var s9 = AddNeolithicVillage(wSea, 2, 12, 8, population: 60, sailing: false);  // d = 9 from sAtt (3,8)
         var s10 = AddNeolithicVillage(wSea, 3, 13, 8, population: 60, sailing: false); // d = 10 from sAtt
-        var s14 = AddNeolithicVillage(wSea, 4, 17, 8, population: 60, sailing: false); // d = 14 from sAtt
-        var s15 = AddNeolithicVillage(wSea, 5, 18, 8, population: 60, sailing: false); // d = 15 from sAtt
+        var s19 = AddNeolithicVillage(wSea, 4, 22, 8, population: 60, sailing: false); // d = 19 from sAtt
+        var s20 = AddNeolithicVillage(wSea, 5, 23, 8, population: 60, sailing: false); // d = 20 from sAtt
 
         Check(PolityEconomy.AllowedTributeFormMask(wSea, sAttNoSail, s9) == 0,
             "impassable strait blocks non-Sailing coercion");
         int sm9 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s9);
         int sm10 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s10);
-        int sm14 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s14);
-        int sm15 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s15);
+        int sm19 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s19);
+        int sm20 = PolityEconomy.AllowedTributeFormMask(wSea, sAtt, s20);
 
         Check(HasForm(sm9, TributeForm.StapleFood) && !HasForm(sm9, TributeForm.CorveeLabor)
             && HasForm(sm9, TributeForm.PortableWealth),
@@ -857,10 +861,10 @@ internal static class ChalcolithicSliceCChecks
         Check(!HasForm(sm10, TributeForm.StapleFood) && HasForm(sm10, TributeForm.PortableWealth)
             && HasForm(sm10, TributeForm.Livestock) && HasForm(sm10, TributeForm.Captives),
             "Sailing sea corridor rejects StapleFood at d=10 while allowing Wealth/Livestock/Captives");
-        Check(!HasForm(sm14, TributeForm.StapleFood) && HasForm(sm14, TributeForm.PortableWealth)
-            && HasForm(sm14, TributeForm.Livestock) && HasForm(sm14, TributeForm.Captives),
-            "Sailing sea corridor allows PortableWealth/Livestock/Captives at d=14 (8+6)");
-        Check(sm15 == 0, "Sailing sea corridor rejects all forms at d=15");
+        Check(!HasForm(sm19, TributeForm.StapleFood) && HasForm(sm19, TributeForm.PortableWealth)
+            && HasForm(sm19, TributeForm.Livestock) && HasForm(sm19, TributeForm.Captives),
+            "Sailing sea corridor allows PortableWealth/Livestock/Captives at d=19 (11+8)");
+        Check(sm20 == 0, "Sailing sea corridor rejects all forms at d=20");
     }
 
     // ---- 4. CoerciveHandshakeSubmitAndMealProtection ----
@@ -1890,6 +1894,7 @@ internal static class ChalcolithicSliceCChecks
             var l1b = AddNeolithicVillage(w, 3, 6, 10, population: 50, copperWorking: false);
             l1a.Workforce.Assign(WorkforceRoles.Retinue, 16, l1a.Population);
             l1a.Inventory.CopperWeapons = 16;
+            l1a.Inventory.CopperIngots = 10; // Gives l1a vVal share so 2-member league1 clears Delian wStar >= 0.72, domRatio >= 2.6
             l1a.CivicStratification = 0.25; l1a.CivicMartialEthos = 0.20;
             AddBilateralTradeMemory(l1a, l1b, 50.0);
 
@@ -2038,14 +2043,15 @@ internal static class ChalcolithicSliceCChecks
     {
         var resolver = new TurnResolver(new PhaseExecution(1));
 
-        // Part A: Subjugating Overlord B (both by Submit AND by BackedRaid victory) immediately releases B's subordinate C (zero A->B->C).
+        // Part A: Subjugating Overlord B (both by Submit AND by BackedRaid victory) inherits B's in-range subordinate C directly (A->C, zero A->B->C) and releases out-of-range subordinate cFar.
         foreach (bool viaRaid in new[] { false, true })
         {
-            var w = BuildWorld(true, true, true, players: 3, withResources: false, physicalDemography: true);
+            var w = BuildWorld(true, true, true, players: 4, width: 36, withResources: false, physicalDemography: true);
             w.Config.Chalcolithic.RaidVarianceHalfWidth = 0;
             var a = AddNeolithicVillage(w, 0, 4, 6, population: 240, copperWorking: true);
             var b = AddNeolithicVillage(w, 1, 6, 6, population: 80, copperWorking: false);
             var c = AddNeolithicVillage(w, 2, 8, 6, population: 50, copperWorking: false);
+            var cFar = AddNeolithicVillage(w, 3, 16, 6, population: 50, copperWorking: false); // dist(b, cFar)=10 <= 11, dist(a, cFar)=12 > 11
             foreach (var x in w.Camps) x.EconomyAutomationTurns = 0;
             a.Workforce.Assign(WorkforceRoles.Retinue, 26, a.Population);
             a.Inventory.CopperWeapons = 28;
@@ -2069,7 +2075,22 @@ internal static class ChalcolithicSliceCChecks
                 LastUpdatedDays = w.Days,
                 NonAggressionUntilDays = w.Days + 7300
             });
-            Check(PolityEconomy.OverlordOf(w, c.Id) == b.Id, "C starts as subordinate of B");
+            g.Pacts.Add(new TributePact
+            {
+                Id = g.NextPolityId++,
+                OverlordCamp = b.Id,
+                SubordinateCamp = cFar.Id,
+                Kind = PactKind.CoercedVassal,
+                Form = TributeForm.PortableWealth,
+                AnnualBurdenShare = 0.12,
+                Loyalty = 0.70,
+                PatronCredibility = 0.50,
+                FoundedDays = 0,
+                LastUpdatedDays = w.Days,
+                NonAggressionUntilDays = w.Days + 7300
+            });
+            Check(PolityEconomy.OverlordOf(w, c.Id) == b.Id && PolityEconomy.OverlordOf(w, cFar.Id) == b.Id,
+                "C and cFar start as subordinates of B");
 
             resolver.Resolve(w, new Dictionary<int, List<Order>>
             {
@@ -2078,8 +2099,10 @@ internal static class ChalcolithicSliceCChecks
 
             Check(PolityEconomy.OverlordOf(w, b.Id) == a.Id,
                 "A subjugates B (" + (viaRaid ? "BackedRaid" : "Submit") + ")");
-            Check(PolityEconomy.OverlordOf(w, c.Id) == -1,
-                "subjugating Overlord B immediately releases subordinate C (zero A->B->C subinfeudation)");
+            Check(PolityEconomy.OverlordOf(w, c.Id) == a.Id,
+                "subjugating Overlord B inherits in-range subordinate C directly under A (zero A->B->C subinfeudation)");
+            Check(PolityEconomy.OverlordOf(w, cFar.Id) == -1,
+                "subjugating Overlord B immediately releases out-of-range subordinate cFar");
             PolityEconomy.Validate(w); checks++;
         }
 
@@ -2290,7 +2313,7 @@ internal static class ChalcolithicSliceCChecks
         string json0 = ObservationContract.Serialize(obs0Full, p0.Mandate);
         var dto0 = ObservationContract.Deserialize(json0);
         Check(dto0.Schema == 32 && dto0.PolitiesEnabled
-            && dto0.StapleOverlandRange == 3 && dto0.CorveeOverlandRange == 2 && dto0.WealthOverlandRange == 8,
+            && dto0.StapleOverlandRange == 3 && dto0.CorveeOverlandRange == 2 && dto0.WealthOverlandRange == 11,
             "ObservationDto roundtrips Slice C flags and range scalars under Schema 32");
         var ds0 = dto0.Settlements.Single(s => s.Id == p0.Id);
         Check(ds0.Subordinates != null && ds0.Subordinates.Length == 1
@@ -2957,5 +2980,201 @@ internal static class ChalcolithicSliceCChecks
         Check(total3000 < 3000.0, "3,000-camp polity pipeline completes fast (" + total3000.ToString("F1") + " ms)");
         Check(total3000 < Math.Max(total600 * 14.0, 250.0),
             "3,000-camp polity pipeline scales linearly O(C) vs 600-camp baseline (" + total3000.ToString("F1") + " ms vs " + total600.ToString("F1") + " ms)");
+    }
+
+    // ---- 16. LogarithmicSizeAndMilitaryBands ----
+    private static void LogarithmicSizeAndMilitaryBands()
+    {
+        var w = BuildWorld(true, true, true, players: 4, width: 32, height: 16, withResources: false);
+        var c500 = AddNeolithicVillage(w, 0, 4, 8, population: 500, copperWorking: true);
+        var c2000 = AddNeolithicVillage(w, 1, 10, 8, population: 2000, copperWorking: true);
+        var c6000 = AddNeolithicVillage(w, 2, 16, 8, population: 6000, copperWorking: true);
+        var c12000 = AddNeolithicVillage(w, 3, 22, 8, population: 12000, copperWorking: true);
+
+        Check(WarfareEconomy.ComputeSizeBand(c500) == 4
+            && WarfareEconomy.ComputeSizeBand(c2000) == 5
+            && WarfareEconomy.ComputeSizeBand(c6000) == 6
+            && WarfareEconomy.ComputeSizeBand(c12000) == 7,
+            "ComputeSizeBand cleanly separates 500->4, 2000->5, 6000->6, 12000->7");
+
+        // Scale retinues so defensive powers cross 140/400/1100/3000 thresholds unambiguously.
+        c500.Workforce.Assign(WorkforceRoles.Retinue, 30, c500.Population);
+        c500.Inventory.CopperWeapons = 30;
+        c2000.Workforce.Assign(WorkforceRoles.Retinue, 70, c2000.Population);
+        c2000.Inventory.CopperWeapons = 70;
+        c6000.Workforce.Assign(WorkforceRoles.Retinue, 180, c6000.Population);
+        c6000.Inventory.CopperWeapons = 180;
+        c12000.Workforce.Assign(WorkforceRoles.Retinue, 420, c12000.Population);
+        c12000.Inventory.CopperWeapons = 420;
+
+        Check(WarfareEconomy.ComputeMilitaryBand(w, c500) == 4
+            && WarfareEconomy.ComputeMilitaryBand(w, c2000) == 5
+            && WarfareEconomy.ComputeMilitaryBand(w, c6000) == 6
+            && WarfareEconomy.ComputeMilitaryBand(w, c12000) == 7,
+            "ComputeMilitaryBand cleanly separates mature villages and capitals (4, 5, 6, 7)");
+
+        Check(PolityEconomy.ComputeConfederacySizeBand(1) == 0
+            && PolityEconomy.ComputeConfederacySizeBand(2) == 1
+            && PolityEconomy.ComputeConfederacySizeBand(3) == 1
+            && PolityEconomy.ComputeConfederacySizeBand(4) == 2
+            && PolityEconomy.ComputeConfederacySizeBand(6) == 2
+            && PolityEconomy.ComputeConfederacySizeBand(7) == 3,
+            "ComputeConfederacySizeBand aligns buckets with MaxConfederacyMembers=12");
+    }
+
+    // ---- 17. HinterlandSightingAndPartnerContactRelay ----
+    private static void HinterlandSightingAndPartnerContactRelay()
+    {
+        // Legacy bypass: Chalcolithic disabled keeps overland d=4 outside VisionRadius=2 undetected.
+        var wLeg = BuildWorld(false, false, false, players: 2, width: 32, height: 16, withResources: false);
+        var lA = AddNeolithicVillage(wLeg, 0, 6, 8, population: 200);
+        lA.StationaryTurns = 5; // HinterlandRadius >= 4
+        var lB = AddNeolithicVillage(wLeg, 1, 10, 8, population: 200); // d=4
+        lB.StationaryTurns = 5;
+        wLeg.Societies.ForEach(s => s.Memory = new ContactMemory(wLeg.Config.Width));
+        ContactKnowledge.EndTurn(wLeg, new PhaseExecution(1));
+        Check(lA.People.Memory.Find(lB.Id) == null,
+            "legacy mode (Chalcolithic off) does not detect overland camp at d=4 via HinterlandRadius");
+
+        // Chalcolithic enabled: overland camp at d=4 is detected with DirectVision=false (coarse SizeBand, MilitaryBand==0).
+        // Partner relay: A <-> B share a Confederacy; B knows C at d(A,C)=8 (outside A's hinterland). After EndTurn, A receives coarse intel on C!
+        var w = BuildWorld(true, true, true, players: 3, width: 36, height: 16, withResources: false);
+        var cA = AddNeolithicVillage(w, 0, 6, 8, population: 200);
+        cA.StationaryTurns = 5;
+        var cB = AddNeolithicVillage(w, 1, 10, 8, population: 200); // d(A,B) = 4
+        cB.StationaryTurns = 5;
+        var cC = AddNeolithicVillage(w, 2, 14, 8, population: 220); // d(A,C) = 8, d(B,C) = 4
+        cC.StationaryTurns = 5;
+        cC.Workforce.Assign(WorkforceRoles.Retinue, 20, cC.Population);
+        cC.Inventory.CopperWeapons = 20;
+
+        w.Societies.ForEach(s => s.Memory = new ContactMemory(w.Config.Width));
+        var g = PolityEconomy.EnsureGraph(w);
+        g.Confederacies.Add(new Confederacy
+        {
+            Id = g.NextPolityId++, FoundedTurn = w.Turn, FoundedDays = w.Days,
+            AnchorCamp = cA.Id, Members = new List<int> { cA.Id, cB.Id }.OrderBy(x => x).ToList(),
+            Cohesion = 0.70, SharedThreatMemory = 0.30, CrisisAidEnabled = true
+        });
+        // Seed B with direct knowledge of C on prior turn; A does NOT know C yet.
+        Remember(w, cB, cC, populateIntel: true);
+        w.Turn++;
+        ContactKnowledge.EndTurn(w, new PhaseExecution(1));
+
+        var ab = cA.People.Memory.Find(cB.Id);
+        Check(ab != null && ab.SizeBand == WarfareEconomy.ComputeSizeBand(cB) && ab.MilitaryBand == 0,
+            "Chalcolithic hinterland detects d=4 camp with coarse SizeBand and NO MilitaryBand leak");
+
+        var ac = cA.People.Memory.Find(cC.Id);
+        Check(ac != null && ac.Source == ContactSource.Diplomacy
+            && ac.SizeBand == WarfareEconomy.ComputeSizeBand(cC) && ac.MilitaryBand == 0,
+            "partner contact relay propagates in-range friend-of-friend contact with coarse intel only");
+    }
+
+    // ---- 18. ConfederacyMergingAndSpanCaps ----
+    private static void ConfederacyMergingAndSpanCaps()
+    {
+        var w = BuildWorld(true, true, true, players: 4, width: 48, height: 16, withResources: false);
+        var a1 = AddNeolithicVillage(w, 0, 6, 8, population: 120);
+        var a2 = AddNeolithicVillage(w, 1, 9, 8, population: 120);
+        var b1 = AddNeolithicVillage(w, 2, 12, 8, population: 120);
+        var b2 = AddNeolithicVillage(w, 3, 15, 8, population: 120);
+        foreach (var x in new[] { a1, a2, b1, b2 })
+        {
+            x.CivicStratification = -0.35;
+            x.CivicMartialEthos = -0.25;
+        }
+        var g = PolityEconomy.EnsureGraph(w);
+        var lA = new Confederacy { Id = g.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = a1.Id, Members = new List<int> { a1.Id, a2.Id }.OrderBy(x => x).ToList(), Cohesion = 0.72, SharedThreatMemory = 0.40, CrisisAidEnabled = true };
+        var lB = new Confederacy { Id = g.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = b1.Id, Members = new List<int> { b1.Id, b2.Id }.OrderBy(x => x).ToList(), Cohesion = 0.64, SharedThreatMemory = 0.50, CrisisAidEnabled = false };
+        g.Confederacies.Add(lA);
+        g.Confederacies.Add(lB);
+        Remember(w, a2, b1, populateIntel: true);
+        Remember(w, b1, a2, populateIntel: true);
+        AddBilateralTradeMemory(a2, b1, 20.0);
+
+        var mergeOrders = new[]
+        {
+            new Order(OrderKind.ProposeConfederacy, a2.Id, target: b1.Id, destination: -1, population: 1),
+            new Order(OrderKind.ProposeConfederacy, b1.Id, target: a2.Id, destination: -1, population: 1)
+        };
+        var plan = PolityEconomy.Plan(w, mergeOrders);
+        var rec = new TurnRecord { Turn = w.Turn };
+        PolityEconomy.Open(w, plan, rec);
+        PolityEconomy.Validate(w); checks++;
+
+        Check(w.Polities.Confederacies.Count == 1
+            && w.Polities.Confederacies[0].Members.Count == 4
+            && w.Polities.Confederacies[0].Id == lA.Id
+            && (rec.PolityReports?.Any(r => r.Kind == "ConfederacyMerged" && r.PolityId == lA.Id) ?? false),
+            "two compatible 2-member Leagues merge cleanly into one 4-member League (lower Id survives)");
+
+        // Span rejection: two leagues whose outer member exceeds ConfederacyMaxSpan cannot merge.
+        var wFar = BuildWorld(true, true, true, players: 4, width: 64, height: 16, withResources: false);
+        wFar.Config.Chalcolithic.ConfederacyMaxSpan = 10;
+        var f1 = AddNeolithicVillage(wFar, 0, 4, 8, population: 120);
+        var f2 = AddNeolithicVillage(wFar, 1, 10, 8, population: 120);
+        var f3 = AddNeolithicVillage(wFar, 2, 13, 8, population: 120);
+        var f4 = AddNeolithicVillage(wFar, 3, 19, 8, population: 120); // d(f1,f4) = 15 > 10
+        var gf = PolityEconomy.EnsureGraph(wFar);
+        gf.Confederacies.Add(new Confederacy { Id = gf.NextPolityId++, AnchorCamp = f1.Id, Members = new List<int> { f1.Id, f2.Id }.OrderBy(x => x).ToList(), Cohesion = 0.70, SharedThreatMemory = 0.40 });
+        gf.Confederacies.Add(new Confederacy { Id = gf.NextPolityId++, AnchorCamp = f3.Id, Members = new List<int> { f3.Id, f4.Id }.OrderBy(x => x).ToList(), Cohesion = 0.70, SharedThreatMemory = 0.40 });
+        Remember(wFar, f2, f3, populateIntel: true);
+        Remember(wFar, f3, f2, populateIntel: true);
+        var planFar = PolityEconomy.Plan(wFar, new[]
+        {
+            new Order(OrderKind.ProposeConfederacy, f2.Id, target: f3.Id, destination: -1, population: 1),
+            new Order(OrderKind.ProposeConfederacy, f3.Id, target: f2.Id, destination: -1, population: 1)
+        });
+        PolityEconomy.Open(wFar, planFar, new TurnRecord { Turn = wFar.Turn });
+        Check(wFar.Polities.Confederacies.Count == 2,
+            "Confederacy merge exceeding ConfederacyMaxSpan is cleanly rejected");
+    }
+
+    // ---- 19. PatronageLeaguePeeling ----
+    private static void PatronageLeaguePeeling()
+    {
+        var w = BuildWorld(true, true, true, players: 3, width: 36, height: 16, withResources: false);
+        var patron = AddNeolithicVillage(w, 0, 5, 8, population: 2500, copperWorking: true);
+        patron.Workforce.Assign(WorkforceRoles.Retinue, 90, patron.Population);
+        patron.Inventory.CopperWeapons = 90;
+        patron.Inventory.CopperIngots = 16;
+        patron.PredatorReputation = 0.05;
+        patron.PatronReputation = 0.80;
+
+        var c1 = AddNeolithicVillage(w, 1, 9, 8, population: 80); // weak town inside small league
+        var c2 = AddNeolithicVillage(w, 2, 13, 8, population: 80);
+        var g = PolityEconomy.EnsureGraph(w);
+        g.Confederacies.Add(new Confederacy
+        {
+            Id = g.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = c1.Id,
+            Members = new List<int> { c1.Id, c2.Id }.OrderBy(x => x).ToList(),
+            Cohesion = 0.45, SharedThreatMemory = 0.40, CrisisAidEnabled = true
+        });
+        Remember(w, patron, c1, populateIntel: true);
+        Remember(w, c1, patron, populateIntel: true);
+        AddBilateralTradeMemory(patron, c1, 25.0);
+
+        Check(WarfareEconomy.ComputeMilitaryBand(w, patron) >= WarfareEconomy.ComputeMilitaryBand(w, c1) + 2,
+            "patron exceeds small-league target by >= 2 military bands");
+
+        var idx = new PlanningIndex(w);
+        var builder = new AgentObservationBuilder();
+        var obsPat = builder.Build(w, 0, idx);
+        var sPat = obsPat.Settlements.Single(s => s.Id == patron.Id);
+        Check(sPat.PolityPatronageTargets != null && sPat.PolityPatronageTargets.Contains(c1.Id),
+            "strong non-predatory patron observes small-league target as eligible patronage peel");
+
+        var plan = PolityEconomy.Plan(w, new[] { new Order(OrderKind.ProposePatronage, patron.Id, target: c1.Id, destination: -1, population: 1) });
+        var rec = new TurnRecord { Turn = w.Turn };
+        PolityEconomy.Open(w, plan, rec);
+        PolityEconomy.Validate(w); checks++;
+
+        Check(w.Polities.Confederacies.Count == 0
+            && w.Polities.Pacts.Count == 1
+            && w.Polities.Pacts[0].Kind == PactKind.PatronClient
+            && w.Polities.Pacts[0].OverlordCamp == patron.Id
+            && w.Polities.Pacts[0].SubordinateCamp == c1.Id,
+            "Patronage peeling detaches weak town from 2-member League, dissolves League, and creates PatronClient pact");
     }
 }

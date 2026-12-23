@@ -184,7 +184,7 @@ namespace Anthropocene.Simulation
         {
             if (memberCount < 2) return 0;
             if (memberCount <= 3) return 1;
-            if (memberCount <= 5) return 2;
+            if (memberCount <= 6) return 2;
             return 3;
         }
 
@@ -606,12 +606,37 @@ namespace Anthropocene.Simulation
                 bool waterConf = (sameRiver && hexDist <= ch.ConfederacyBaseRange + ch.RiverTradeRangeBonus)
                     || (sameSea && hexDist <= ch.ConfederacyBaseRange + ch.SailingTradeRangeBonus);
 
+                long pairKey = PolityPlan.PairKey(c.Id, k.Camp);
+                bool hasCooldown = proposalCooldownPairs != null
+                    ? proposalCooldownPairs.Contains(pairKey)
+                    : HasProposalCooldown(w, c.Id, k.Camp, w.Days);
+                bool hasTruce = canCoerce && hexDist <= rWealth && (activeTrucePairs != null
+                    ? activeTrucePairs.Contains(pairKey)
+                    : HasActiveTruce(w, c.Id, k.Camp, w.Days));
+
+                // Observation-safe patronage filtering: never target observed subordinates; allow a clearly stronger
+                // non-predatory Patron to offer voluntary patronage that peels a weak town from a small League.
+                int kEstMil = k.MilitaryBand > 0 ? k.MilitaryBand : HeuristicTribePolicy.InferMilitaryBandFromCoarse(k.SizeBand, k.FortificationBand);
+                bool canPeelSmallLeague = myLeague == null
+                    && k.ObservedConfederacySizeBand == 1
+                    && ownMilBand >= kEstMil + 2
+                    && c.PredatorReputation < 0.30;
+                bool blockedForPatronage = k.ObservedOverlordCamp > 0
+                    || (k.ObservedConfederacySizeBand > 0 && !canPeelSmallLeague);
+
+                bool needLandConf = canConfed && !hasCooldown && !waterConf && hexDist <= ch.ConfederacyBaseRange;
+                bool needLandPat = !hasCooldown && !blockedForPatronage && !waterWealth && hexDist <= ch.WealthTributeOverlandRange;
+                bool needLandTrib = canCoerce && !hasTruce
+                    && ((!waterWealth && hexDist <= ch.WealthTributeOverlandRange)
+                        || (!sameRiver && hexDist <= ch.CorveeOverlandRange)
+                        || (!sameRiver && !sameSea && hexDist <= ch.StapleTributeOverlandRange));
+
                 int landSteps = int.MaxValue;
                 if (hexDist == 0)
                 {
                     landSteps = 0;
                 }
-                else if (hexDist <= maxLandBfs && (!waterWealth || !waterConf || (canCoerce && !sameRiver && hexDist <= ch.CorveeOverlandRange)))
+                else if (hexDist <= maxLandBfs && (needLandConf || needLandPat || needLandTrib))
                 {
                     if (HasExactMinHopLandPath(w, fromTile, k.Tile, hexDist))
                     {
@@ -629,24 +654,74 @@ namespace Anthropocene.Simulation
                     }
                 }
 
-                long pairKey = PolityPlan.PairKey(c.Id, k.Camp);
-                bool hasCooldown = proposalCooldownPairs != null
-                    ? proposalCooldownPairs.Contains(pairKey)
-                    : HasProposalCooldown(w, c.Id, k.Camp, w.Days);
-
+                bool canPairConfed = false;
                 if (canConfed && !hasCooldown && hexDist <= rConf
-                    && (waterConf || landSteps <= ch.ConfederacyBaseRange)
-                    && map.Distance(anchorTile, k.Tile) <= ch.ConfederacyMaxSpan)
+                    && (waterConf || landSteps <= ch.ConfederacyBaseRange))
+                {
+                    Confederacy otherLeague = confByCamp != null
+                        ? (confByCamp.TryGetValue(k.Camp, out var ol) ? ol : null)
+                        : ConfederacyOf(w, k.Camp);
+
+                    int LookupTile(int campId)
+                    {
+                        if (campById != null)
+                            return campById.TryGetValue(campId, out var cc) && cc != null ? cc.Tile : -1;
+                        if (w.Camps != null)
+                            for (int ci = 0; ci < w.Camps.Count; ci++)
+                                if (w.Camps[ci] != null && w.Camps[ci].Id == campId) return w.Camps[ci].Tile;
+                        return -1;
+                    }
+
+                    if (myLeague == null && otherLeague == null)
+                    {
+                        canPairConfed = map.Distance(anchorTile, k.Tile) <= ch.ConfederacyMaxSpan;
+                    }
+                    else if (myLeague != null && otherLeague == null)
+                    {
+                        canPairConfed = map.Distance(anchorTile, k.Tile) <= ch.ConfederacyMaxSpan;
+                    }
+                    else if (myLeague == null && otherLeague != null)
+                    {
+                        if (otherLeague.Members.Count < ch.MaxConfederacyMembers)
+                        {
+                            int otherAnchorTile = LookupTile(otherLeague.AnchorCamp);
+                            if (otherAnchorTile >= 0 && map.Distance(otherAnchorTile, fromTile) <= ch.ConfederacyMaxSpan)
+                                canPairConfed = true;
+                        }
+                    }
+                    else if (myLeague.Id != otherLeague.Id)
+                    {
+                        if (myLeague.Members.Count + otherLeague.Members.Count <= ch.MaxConfederacyMembers)
+                        {
+                            var keep = myLeague.Members.Count > otherLeague.Members.Count
+                                || (myLeague.Members.Count == otherLeague.Members.Count && myLeague.Id < otherLeague.Id)
+                                ? myLeague : otherLeague;
+                            var absorb = ReferenceEquals(keep, myLeague) ? otherLeague : myLeague;
+                            int keepAnchorTile = LookupTile(keep.AnchorCamp);
+                            if (keepAnchorTile >= 0)
+                            {
+                                bool allInSpan = true;
+                                for (int mi = 0; mi < absorb.Members.Count; mi++)
+                                {
+                                    int mTile = LookupTile(absorb.Members[mi]);
+                                    if (mTile < 0 || map.Distance(keepAnchorTile, mTile) > ch.ConfederacyMaxSpan)
+                                    {
+                                        allInSpan = false;
+                                        break;
+                                    }
+                                }
+                                canPairConfed = allInSpan;
+                            }
+                        }
+                    }
+                }
+                if (canPairConfed)
                 {
                     confList ??= new List<int>(4);
                     if (!confList.Contains(k.Camp))
                         confList.Add(k.Camp);
                 }
 
-                // Observation-safe patronage filtering: never target observed subordinates, and skip observed
-                // confederates when offering patronage (clients cannot belong to a Confederacy).
-                bool blockedForPatronage = k.ObservedOverlordCamp > 0
-                    || (k.ObservedConfederacySizeBand > 0 && (myLeague != null || (k.MilitaryBand > 0 && ownMilBand >= k.MilitaryBand)));
                 if (!hasCooldown && !blockedForPatronage && hexDist <= rWealth && (waterWealth || landSteps <= ch.WealthTributeOverlandRange))
                 {
                     patList ??= new List<int>(4);
@@ -654,24 +729,18 @@ namespace Anthropocene.Simulation
                         patList.Add(k.Camp);
                 }
 
-                if (canCoerce && hexDist <= rWealth)
+                if (canCoerce && hexDist <= rWealth && !hasTruce)
                 {
-                    bool hasTruce = activeTrucePairs != null
-                        ? activeTrucePairs.Contains(pairKey)
-                        : HasActiveTruce(w, c.Id, k.Camp, w.Days);
-                    if (!hasTruce)
+                    int rCorvee = CorveeRange(cfg, sameRiver);
+                    int mask = BuildFormMaskFromLandHops(ch, hexDist, sameRiver, sameSea, rCorvee, landSteps);
+                    if (mask != 0)
                     {
-                        int rCorvee = CorveeRange(cfg, sameRiver);
-                        int mask = BuildFormMaskFromLandHops(ch, hexDist, sameRiver, sameSea, rCorvee, landSteps);
-                        if (mask != 0)
-                        {
-                            tribList ??= new List<PolityTributeTarget>(4);
-                            bool dup = false;
-                            for (int j = 0; j < tribList.Count; j++)
-                                if (tribList[j].Camp == k.Camp) { dup = true; break; }
-                            if (!dup)
-                                tribList.Add(new PolityTributeTarget { Camp = k.Camp, AllowedFormMask = mask });
-                        }
+                        tribList ??= new List<PolityTributeTarget>(4);
+                        bool dup = false;
+                        for (int j = 0; j < tribList.Count; j++)
+                            if (tribList[j].Camp == k.Camp) { dup = true; break; }
+                        if (!dup)
+                            tribList.Add(new PolityTributeTarget { Camp = k.Camp, AllowedFormMask = mask });
                     }
                 }
             }
@@ -1306,7 +1375,7 @@ namespace Anthropocene.Simulation
                 }
             }
 
-            void ReleaseSubordinatesOf(int overlordId)
+            void ReleaseSubordinatesOf(int overlordId, bool emitMutations = true)
             {
                 if (!subCount.TryGetValue(overlordId, out int cnt) || cnt <= 0) return;
                 var toRelease = workPacts.Values.Where(p => p.OverlordCamp == overlordId).OrderBy(p => p.Id).ToArray();
@@ -1316,13 +1385,14 @@ namespace Anthropocene.Simulation
                     workPacts.Remove(p.Id);
                     subPact.Remove(p.SubordinateCamp);
                     removedPacts.Add(p.Id);
-                    plan.GraphMutations.Add(new PolityGraphMutation
-                    {
-                        Kind = PolityMutationKind.PactRemove,
-                        PolityId = p.Id,
-                        CampA = p.OverlordCamp,
-                        CampB = p.SubordinateCamp
-                    });
+                    if (emitMutations)
+                        plan.GraphMutations.Add(new PolityGraphMutation
+                        {
+                            Kind = PolityMutationKind.PactRemove,
+                            PolityId = p.Id,
+                            CampA = p.OverlordCamp,
+                            CampB = p.SubordinateCamp
+                        });
                 }
                 subCount[overlordId] = 0;
             }
@@ -1648,10 +1718,36 @@ namespace Anthropocene.Simulation
 
                 campLeague.TryGetValue(a.Id, out var la);
                 campLeague.TryGetValue(b.Id, out var lb);
-                if (la != null && lb != null) continue; // Already in same or distinct leagues
+                bool isMerge = la != null && lb != null;
+                Confederacy keepLeague = null;
+                Confederacy absorbLeague = null;
+                if (isMerge)
+                {
+                    if (la.Id == lb.Id) continue;
+                    if (trucePairs.Contains(pairKey)) continue;
+                    if (la.Members.Count + lb.Members.Count > ch.MaxConfederacyMembers) continue;
+                    keepLeague = la.Members.Count > lb.Members.Count
+                        || (la.Members.Count == lb.Members.Count && la.Id < lb.Id)
+                        ? la : lb;
+                    absorbLeague = ReferenceEquals(keepLeague, la) ? lb : la;
+                    if (!campsById.TryGetValue(keepLeague.AnchorCamp, out var keepAnchor) || keepAnchor.Population <= 0)
+                        continue;
+                    bool mergeValid = true;
+                    for (int mi = 0; mi < absorbLeague.Members.Count; mi++)
+                    {
+                        int mId = absorbLeague.Members[mi];
+                        if (!campsById.TryGetValue(mId, out var mc) || mc.Population <= 0 || subPact.ContainsKey(mId)
+                            || w.Map.Distance(keepAnchor.Tile, mc.Tile) > ch.ConfederacyMaxSpan)
+                        {
+                            mergeValid = false;
+                            break;
+                        }
+                    }
+                    if (!mergeValid) continue;
+                }
                 var targetLeague = la ?? lb;
                 var joiner = la != null ? b : a;
-                if (targetLeague != null)
+                if (!isMerge && targetLeague != null)
                 {
                     if (targetLeague.Members.Count >= ch.MaxConfederacyMembers) continue;
                     if (campsById.TryGetValue(targetLeague.AnchorCamp, out var anchor)
@@ -1663,12 +1759,58 @@ namespace Anthropocene.Simulation
                     || HasPendingOffer(existingOffers, b.Id, a.Id, PolityOfferKind.ConfederacyInvite);
                 bool bRequiresMutual = effectiveMutual.TryGetValue(b.Id, out bool rm) && rm;
                 double sharedThreatB = SharedThreatSignal(w, b, campsById, campLeague);
-                bool accepted = mutual || (!bRequiresMutual && EvaluateConfederacyAcceptance(w, b, a, sharedThreatB));
+                bool accepted = mutual || (!bRequiresMutual && EvaluateConfederacyAcceptance(w, b, a, sharedThreatB,
+                    isMerge: isMerge,
+                    joiningExisting: !isMerge && targetLeague != null,
+                    sharedCorridor: sameRiver || sameSea,
+                    leagueThreatHint: Math.Max(la?.SharedThreatMemory ?? 0.0, lb?.SharedThreatMemory ?? 0.0) * 0.50));
 
                 if (accepted)
                 {
                     bool crisisAid = o.Population == 1;
-                    if (targetLeague == null)
+                    if (isMerge)
+                    {
+                        int wKeep = keepLeague.Members.Count;
+                        int wAbs = absorbLeague.Members.Count;
+                        double denom = Math.Max(1.0, (double)(wKeep + wAbs));
+                        double blendedCoh = Numbers.Clamp((keepLeague.Cohesion * wKeep + absorbLeague.Cohesion * wAbs) / denom, 0.0, 1.0);
+                        double blendedThreat = Numbers.Clamp((keepLeague.SharedThreatMemory * wKeep + absorbLeague.SharedThreatMemory * wAbs) / denom, 0.0, 1.0);
+                        bool blendedAid = keepLeague.CrisisAidEnabled || absorbLeague.CrisisAidEnabled;
+
+                        for (int mi = 0; mi < absorbLeague.Members.Count; mi++)
+                        {
+                            int mId = absorbLeague.Members[mi];
+                            if (!keepLeague.Members.Contains(mId)) keepLeague.Members.Add(mId);
+                            campLeague[mId] = keepLeague;
+                        }
+                        keepLeague.Members.Sort();
+                        keepLeague.Cohesion = blendedCoh;
+                        keepLeague.SharedThreatMemory = blendedThreat;
+                        keepLeague.CrisisAidEnabled = blendedAid;
+                        workLeagues.Remove(absorbLeague.Id);
+
+                        plan.GraphMutations.Add(new PolityGraphMutation
+                        {
+                            Kind = PolityMutationKind.ConfederacyMerge,
+                            PolityId = keepLeague.Id,
+                            SecondaryPolityId = absorbLeague.Id,
+                            CampA = a.Id,
+                            CampB = b.Id,
+                            Cohesion = blendedCoh,
+                            ThreatMemory = blendedThreat,
+                            Flag = blendedAid
+                        });
+                        plan.PlannedReports.Add(new PolityReport
+                        {
+                            Turn = w.Turn,
+                            Kind = "ConfederacyMerged",
+                            ActorCamp = a.Id,
+                            TargetCamp = b.Id,
+                            PolityId = keepLeague.Id,
+                            Quantity = keepLeague.Members.Count
+                        });
+                    }
+                    else if (targetLeague == null)
                     {
                         int id = nextVirtualId++;
                         int anchorId = Math.Min(a.Id, b.Id);
@@ -1783,10 +1925,20 @@ namespace Anthropocene.Simulation
                 var client = initiatorIsPatron ? responder : initiator;
                 bool wealthPatronage = mode == 1 || (!initiatorIsPatron && HasCopperSurplus(w, patron, years));
 
-                // Single-tier & range validation
+                // Single-tier & range validation (allow strong non-predatory patron to peel a weak town from a small league)
                 if (subPact.ContainsKey(patron.Id) || subPact.ContainsKey(client.Id)) continue;
                 if (subCount.TryGetValue(client.Id, out int clientSubs) && clientSubs > 0) continue;
-                if (campLeague.ContainsKey(client.Id)) continue;
+                Confederacy clientLeague = null;
+                if (campLeague.TryGetValue(client.Id, out clientLeague))
+                {
+                    if (campLeague.ContainsKey(patron.Id)) continue;
+                    if (clientLeague.Members.Count > 3) continue;
+                    bool clientLeagueWeak = clientLeague.Cohesion < 0.60
+                        || SharedThreatSignal(w, client, campsById, campLeague) >= 0.35;
+                    if (!clientLeagueWeak) continue;
+                    if (WarfareEconomy.ComputeMilitaryBand(w, patron) < WarfareEconomy.ComputeMilitaryBand(w, client) + 2) continue;
+                    if (patron.PredatorReputation >= 0.30) continue;
+                }
                 int patronSubs = subCount.TryGetValue(patron.Id, out int ps) ? ps : 0;
                 if (!CanAcceptAdditionalSubordinate(w, patron, PactKind.PatronClient, patronSubs, knownIndependent: true)) continue;
 
@@ -1805,10 +1957,31 @@ namespace Anthropocene.Simulation
                 }
 
                 bool respRequiresMutual = effectiveMutual.TryGetValue(responder.Id, out bool rrm) && rrm;
-                bool accepted = mutual || (!respRequiresMutual && EvaluatePatronageAcceptance(w, patron, client, initiatorIsPatron, wealthPatronage, campsById, campLeague));
+                bool accepted = mutual || (!respRequiresMutual && EvaluatePatronageAcceptance(w, patron, client, initiatorIsPatron, wealthPatronage, campsById, campLeague, inSmallLeague: clientLeague != null, sharedCorridor: sameRiver || sameSea));
 
                 if (accepted)
                 {
+                    if (clientLeague != null)
+                    {
+                        clientLeague.Members.Remove(client.Id);
+                        campLeague.Remove(client.Id);
+                        if (clientLeague.Members.Count < 2)
+                        {
+                            for (int mi = 0; mi < clientLeague.Members.Count; mi++)
+                                campLeague.Remove(clientLeague.Members[mi]);
+                            workLeagues.Remove(clientLeague.Id);
+                        }
+                        else if (clientLeague.AnchorCamp == client.Id)
+                        {
+                            clientLeague.AnchorCamp = clientLeague.Members[0];
+                        }
+                        plan.GraphMutations.Add(new PolityGraphMutation
+                        {
+                            Kind = PolityMutationKind.ConfederacyLeave,
+                            PolityId = clientLeague.Id,
+                            CampA = client.Id
+                        });
+                    }
                     int pactId = nextVirtualId++;
                     var form = BestDefaultForm(w, patron, client, ownedAnimals);
                     double cred = Math.Max(0.75, ClampFinite(patron.PatronReputation, 0, 1));
@@ -2133,7 +2306,7 @@ namespace Anthropocene.Simulation
                 {
                     // Single-tier hierarchy cleanup on newly submitted camp
                     RemoveCampFromLeague(def.Id);
-                    ReleaseSubordinatesOf(def.Id);
+                    ReleaseSubordinatesOf(def.Id, emitMutations: false);
                     if (subPact.TryGetValue(def.Id, out var priorPact) && priorPact.OverlordCamp != att.Id)
                     {
                         workPacts.Remove(priorPact.Id);
@@ -2849,6 +3022,38 @@ namespace Anthropocene.Simulation
                             }
                             break;
 
+                        case PolityMutationKind.ConfederacyMerge:
+                            {
+                                int absorbId = MapPolityId(m.SecondaryPolityId);
+                                if (resolvedPolityId != absorbId
+                                    && confById.TryGetValue(resolvedPolityId, out var keepL)
+                                    && confById.TryGetValue(absorbId, out var absorbL)
+                                    && keepL.Members.Count + absorbL.Members.Count <= ch.MaxConfederacyMembers)
+                                {
+                                    for (int k = 0; k < absorbL.Members.Count; k++)
+                                    {
+                                        int memId = absorbL.Members[k];
+                                        if (campsById.TryGetValue(memId, out var mc) && mc.Population > 0 && !pactBySub.ContainsKey(memId))
+                                        {
+                                            if (!keepL.Members.Contains(memId)) keepL.Members.Add(memId);
+                                            confByCamp[memId] = keepL;
+                                        }
+                                        else
+                                        {
+                                            confByCamp.Remove(memId);
+                                        }
+                                    }
+                                    keepL.Members.Sort();
+                                    keepL.Cohesion = ClampFinite(m.Cohesion, 0, 1);
+                                    keepL.SharedThreatMemory = ClampFinite(m.ThreatMemory, 0, 1);
+                                    keepL.CrisisAidEnabled = m.Flag;
+                                    removedLeagues ??= new HashSet<int>();
+                                    removedLeagues.Add(absorbL.Id);
+                                    confById.Remove(absorbL.Id);
+                                }
+                            }
+                            break;
+
                         case PolityMutationKind.PactCreate:
                             if (campsById.TryGetValue(m.CampA, out var ov) && ov.Population > 0
                                 && campsById.TryGetValue(m.CampB, out var sb) && sb.Population > 0
@@ -2856,8 +3061,15 @@ namespace Anthropocene.Simulation
                             {
                                 // Enforce single-tier hierarchy invariant cleanly in O(1)
                                 DetachCampFromLeagueIndexed(m.CampB);
+                                List<TributePact> formerBSubs = null;
                                 if (subsByOverlord.TryGetValue(m.CampB, out var bSubs) && bSubs.Count > 0)
                                 {
+                                    if (m.PactKind == PactKind.CoercedVassal)
+                                    {
+                                        formerBSubs = new List<TributePact>(bSubs.Count);
+                                        for (int k = 0; k < bSubs.Count; k++)
+                                            if (bSubs[k] != null) formerBSubs.Add(bSubs[k].Copy());
+                                    }
                                     for (int k = bSubs.Count - 1; k >= 0; k--)
                                         RemovePactIndexed(bSubs[k]);
                                 }
@@ -2900,6 +3112,18 @@ namespace Anthropocene.Simulation
                                     ovList.Add(pact);
                                     if (m.ScheduleIndex >= 0)
                                         settlement.ResolvedPactIdByScheduleIndex[m.ScheduleIndex] = id;
+
+                                    if (formerBSubs != null && formerBSubs.Count > 0)
+                                    {
+                                        var inherited = TryInheritFormerSubordinatesIndexed(w, ov, sb, formerBSubs, campsById, confByCamp, pactBySub, subsByOverlord, record, truceByKey);
+                                        for (int ih = 0; ih < inherited.Count; ih++)
+                                        {
+                                            var ip = inherited[ih];
+                                            pactById[ip.Id] = ip;
+                                            pactBySub[ip.SubordinateCamp] = ip;
+                                            ovList.Add(ip);
+                                        }
+                                    }
                                 }
                             }
                             break;
@@ -3904,9 +4128,11 @@ namespace Anthropocene.Simulation
                         continue;
                     }
 
-                    // (c) Delian-League hegemonic drift
+                    // (c) Delian-League hegemonic drift (require sharper dominance for 2-member leagues so small pairs don't flip prematurely)
                     double domRatio = wStar / Math.Max(0.05, wSecond);
-                    if (wStar >= ch.HegemonicPowerShareThreshold && domRatio >= ch.HegemonicDominanceRatio)
+                    double reqShare = kCount == 2 ? Math.Max(ch.HegemonicPowerShareThreshold, 0.72) : ch.HegemonicPowerShareThreshold;
+                    double reqDom = kCount == 2 ? Math.Max(ch.HegemonicDominanceRatio, 2.6) : ch.HegemonicDominanceRatio;
+                    if (wStar >= reqShare && domRatio >= reqDom)
                     {
                         league.LeadingMemberCamp = hStar;
                         var heg = campsById[hStar];
@@ -3914,7 +4140,7 @@ namespace Anthropocene.Simulation
                         double mH = PolityWarfareSeam.MartialEthos(w, heg);
                         double alphaH = Numbers.Clamp(0.50 + 0.50 * (pH + 0.50 * mH + 0.40), 0.25, 1.50);
                         double rDrift = ch.HegemonicDriftRatePerYear
-                            * ((wStar - ch.HegemonicPowerShareThreshold) / Math.Max(0.05, 1.0 - ch.HegemonicPowerShareThreshold))
+                            * ((wStar - reqShare) / Math.Max(0.05, 1.0 - reqShare))
                             * alphaH;
                         league.HegemonicDrift = Numbers.Clamp(league.HegemonicDrift + rDrift * dt, 0.0, 1.0);
                     }
@@ -4155,6 +4381,174 @@ namespace Anthropocene.Simulation
             return GovernanceDirectiveSpec.None;
         }
 
+        // Single-tier conquest vassal inheritance: transfers eligible alive former subordinates of a defeated
+        // rival Overlord to the victor as indirect CoercedVassals (Loyalty = 0.45) within WealthTributeRange,
+        // MaxTributariesPerOverlord, and projected Omega <= 1.05; leaves ineligible subordinates free.
+        internal static int TryInheritFormerSubordinates(WorldState w, Camp victor, Camp defeatedOverlord,
+            List<TributePact> formerSubs, TurnRecord record)
+        {
+            if (!Enabled(w) || victor == null || victor.Population <= 0 || formerSubs == null || formerSubs.Count == 0)
+                return 0;
+            if (OverlordPactOf(w, victor.Id) != null) return 0;
+
+            var graph = EnsureGraph(w);
+            var campsById = new Dictionary<int, Camp>(w.Camps != null ? w.Camps.Count : 0);
+            if (w.Camps != null)
+            {
+                for (int i = 0; i < w.Camps.Count; i++)
+                    if (w.Camps[i] != null) campsById[w.Camps[i].Id] = w.Camps[i];
+            }
+            var confByCamp = new Dictionary<int, Confederacy>();
+            if (graph.Confederacies != null)
+            {
+                for (int i = 0; i < graph.Confederacies.Count; i++)
+                {
+                    var l = graph.Confederacies[i];
+                    if (l?.Members == null) continue;
+                    for (int m = 0; m < l.Members.Count; m++)
+                        confByCamp[l.Members[m]] = l;
+                }
+            }
+            var pactBySub = new Dictionary<int, TributePact>(graph.Pacts.Count);
+            var subsByOverlord = new Dictionary<int, List<TributePact>>();
+            for (int i = 0; i < graph.Pacts.Count; i++)
+            {
+                var p = graph.Pacts[i];
+                if (p == null) continue;
+                pactBySub[p.SubordinateCamp] = p;
+                if (!subsByOverlord.TryGetValue(p.OverlordCamp, out var sl))
+                    subsByOverlord[p.OverlordCamp] = sl = new List<TributePact>(4);
+                sl.Add(p);
+            }
+            return TryInheritFormerSubordinatesIndexed(w, victor, defeatedOverlord, formerSubs,
+                campsById, confByCamp, pactBySub, subsByOverlord, record).Count;
+        }
+
+        private static List<TributePact> TryInheritFormerSubordinatesIndexed(
+            WorldState w, Camp victor, Camp defeatedOverlord, List<TributePact> formerSubs,
+            IReadOnlyDictionary<int, Camp> campsById,
+            IReadOnlyDictionary<int, Confederacy> confByCamp,
+            IReadOnlyDictionary<int, TributePact> pactBySub,
+            IReadOnlyDictionary<int, List<TributePact>> subsByOverlord,
+            TurnRecord record,
+            Dictionary<(int, int, string), DiplomaticTruce> truceByKey = null)
+        {
+            var inherited = new List<TributePact>();
+            if (!Enabled(w) || victor == null || victor.Population <= 0 || formerSubs == null || formerSubs.Count == 0)
+                return inherited;
+            if (pactBySub != null && pactBySub.ContainsKey(victor.Id))
+                return inherited;
+
+            var cfg = w.Config;
+            var ch = cfg.Chalcolithic;
+            var graph = EnsureGraph(w);
+            bool govEnabled = GovernanceEconomy.Enabled(w);
+
+            Confederacy victorLeague = null;
+            confByCamp?.TryGetValue(victor.Id, out victorLeague);
+
+            IReadOnlyList<TributePact> curSubs = subsByOverlord != null && subsByOverlord.TryGetValue(victor.Id, out var vl) ? vl : null;
+            int subCount = curSubs != null ? curSubs.Count : 0;
+            double bCap = 0.0, curLoad = 0.0;
+            if (govEnabled)
+            {
+                var metrics = GovernanceEconomy.ComputeCapitalMetrics(w, victor, campsById, victorLeague, curSubs);
+                bCap = Math.Max(0.25, metrics.BandwidthCapacity);
+                curLoad = metrics.BandwidthLoad;
+            }
+
+            if (formerSubs.Count > 1)
+                formerSubs.Sort((a, b) => a.SubordinateCamp.CompareTo(b.SubordinateCamp));
+
+            int defId = defeatedOverlord != null ? defeatedOverlord.Id : -1;
+            double truceEnd = w.Days + ch.TributeTruceYears * cfg.DaysPerYear;
+            double cred = Math.Max(0.45, ClampFinite(victor.PatronReputation, 0, 1));
+
+            for (int i = 0; i < formerSubs.Count; i++)
+            {
+                if (subCount >= ch.MaxTributariesPerOverlord) break;
+                var oldPact = formerSubs[i];
+                if (oldPact == null) continue;
+                int subId = oldPact.SubordinateCamp;
+                if (subId == victor.Id || subId == defId) continue;
+                if (campsById == null || !campsById.TryGetValue(subId, out var sub) || sub == null || sub.Population <= 0) continue;
+                if (victorLeague != null && victorLeague.Members != null && victorLeague.Members.BinarySearch(subId) >= 0) continue;
+                if (pactBySub != null && pactBySub.ContainsKey(subId)) continue;
+
+                CorridorFlags(w, victor, sub, out int hd, out bool sr, out bool ss);
+                if (hd > WealthTributeRange(cfg, sr, ss)) continue;
+                if (!sr && !ss && !HasLandPathWithin(w, victor.Tile, sub.Tile, ch.WealthTributeOverlandRange)) continue;
+
+                var candPact = new TributePact
+                {
+                    Id = graph.NextPolityId, // Assign on commit below
+                    OverlordCamp = victor.Id,
+                    SubordinateCamp = subId,
+                    Kind = PactKind.CoercedVassal,
+                    Form = BestDefaultForm(w, victor, sub),
+                    AnnualBurdenShare = Numbers.Clamp(ch.TributeTierModest, 0.02, 0.45),
+                    Loyalty = 0.45,
+                    PatronCredibility = cred,
+                    FoundedDays = w.Days,
+                    LastUpdatedDays = w.Days,
+                    NonAggressionUntilDays = truceEnd,
+                    DefensiveLevyOwed = false,
+                    FamineReliefPromised = false,
+                    WealthPatronageActive = false,
+                    DirectiveKind = (int)SubordinateDirective.None,
+                    DirectlyIntegrated = false
+                };
+
+                double candCost = 0.0;
+                if (govEnabled)
+                {
+                    candCost = GovernanceEconomy.PactBandwidthCost(w, victor, sub, candPact);
+                    if ((curLoad + candCost) / bCap > 1.05 + 1e-9)
+                        continue;
+                }
+
+                candPact.Id = graph.NextPolityId++;
+                candPact.BandwidthCost = candCost;
+                graph.Pacts.Add(candPact);
+                inherited.Add(candPact);
+                subCount++;
+                curLoad += candCost;
+                if (truceByKey != null)
+                {
+                    int lo = Math.Min(victor.Id, subId);
+                    int hi = Math.Max(victor.Id, subId);
+                    var tk = (lo, hi, "Submission");
+                    if (truceByKey.TryGetValue(tk, out var existingTruce))
+                    {
+                        if (truceEnd > existingTruce.EndDays) existingTruce.EndDays = truceEnd;
+                    }
+                    else
+                    {
+                        var nt = new DiplomaticTruce { CampA = lo, CampB = hi, EndDays = truceEnd, Reason = "Submission" };
+                        graph.Truces.Add(nt);
+                        truceByKey[tk] = nt;
+                    }
+                }
+                else
+                {
+                    UpsertTruce(graph, victor.Id, subId, truceEnd, "Submission");
+                }
+                AppendReport(record, new PolityReport
+                {
+                    Turn = w.Turn,
+                    Kind = "VassalInherited",
+                    ActorCamp = victor.Id,
+                    TargetCamp = subId,
+                    PolityId = candPact.Id,
+                    PactKind = PactKind.CoercedVassal,
+                    TributeForm = candPact.Form,
+                    Quantity = candPact.AnnualBurdenShare,
+                    Detail = "Inherited"
+                });
+            }
+            return inherited;
+        }
+
         // Slice D dispatches DirectAnnexation / ForcedNucleation / HarshSubjugation from this single entry point.
         internal static TributePact OnDecisiveCoerciveVictory(WorldState w, Camp attacker, Camp target, PolityRaidOutcome raid, TurnRecord record)
         {
@@ -4189,6 +4583,16 @@ namespace Anthropocene.Simulation
             var graph = EnsureGraph(w);
 
             DetachFromConfederacy(graph, target.Id);
+            List<TributePact> formerSubs = null;
+            if (graph.Pacts != null)
+            {
+                for (int i = 0; i < graph.Pacts.Count; i++)
+                {
+                    var p = graph.Pacts[i];
+                    if (p != null && p.OverlordCamp == target.Id)
+                        (formerSubs ??= new List<TributePact>(4)).Add(p.Copy());
+                }
+            }
             ReleaseAllSubordinates(graph, target.Id);
             graph.Pacts.RemoveAll(p => p.SubordinateCamp == target.Id && p.OverlordCamp != attacker.Id);
 
@@ -4197,6 +4601,7 @@ namespace Anthropocene.Simulation
             TributeForm resolvedForm = raid != null && (!govEnabled || (AllowedTributeFormMask(w, attacker, target) & (1 << (int)raid.DemandedForm)) != 0)
                 ? raid.DemandedForm : BestDefaultForm(w, attacker, target);
 
+            TributePact resultPact;
             if (harshSubjugation)
             {
                 if (existing != null)
@@ -4228,50 +4633,51 @@ namespace Anthropocene.Simulation
                         Quantity = existing.AnnualBurdenShare,
                         Detail = "HarshSubjugation"
                     });
-                    return existing;
+                    resultPact = existing;
                 }
-
-                if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
-                    return null;
-
-                var harshPact = new TributePact
+                else
                 {
-                    Id = graph.NextPolityId++,
-                    OverlordCamp = attacker.Id,
-                    SubordinateCamp = target.Id,
-                    Kind = PactKind.CoercedVassal,
-                    Form = resolvedForm,
-                    AnnualBurdenShare = Numbers.Clamp(ch.TributeTierHeavy, 0.02, 0.45),
-                    Loyalty = ClampFinite(ch.HarshSubjugationInitialLoyalty, 0.0, 1.0),
-                    PatronCredibility = 0.25,
-                    FoundedDays = w.Days,
-                    LastUpdatedDays = w.Days,
-                    NonAggressionUntilDays = truceEnd,
-                    DefensiveLevyOwed = false,
-                    FamineReliefPromised = false,
-                    WealthPatronageActive = false,
-                    DirectiveKind = (int)SubordinateDirective.None,
-                    DirectlyIntegrated = false
-                };
-                harshPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, harshPact);
-                graph.Pacts.Add(harshPact);
-                UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
-                AppendReport(record, new PolityReport
-                {
-                    Turn = w.Turn,
-                    Kind = "HarshSubjugation",
-                    ActorCamp = attacker.Id,
-                    TargetCamp = target.Id,
-                    PolityId = harshPact.Id,
-                    PactKind = PactKind.CoercedVassal,
-                    TributeForm = harshPact.Form,
-                    Quantity = harshPact.AnnualBurdenShare,
-                    Detail = "HarshSubjugation"
-                });
-                return harshPact;
+                    if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
+                        return null;
+
+                    var harshPact = new TributePact
+                    {
+                        Id = graph.NextPolityId++,
+                        OverlordCamp = attacker.Id,
+                        SubordinateCamp = target.Id,
+                        Kind = PactKind.CoercedVassal,
+                        Form = resolvedForm,
+                        AnnualBurdenShare = Numbers.Clamp(ch.TributeTierHeavy, 0.02, 0.45),
+                        Loyalty = ClampFinite(ch.HarshSubjugationInitialLoyalty, 0.0, 1.0),
+                        PatronCredibility = 0.25,
+                        FoundedDays = w.Days,
+                        LastUpdatedDays = w.Days,
+                        NonAggressionUntilDays = truceEnd,
+                        DefensiveLevyOwed = false,
+                        FamineReliefPromised = false,
+                        WealthPatronageActive = false,
+                        DirectiveKind = (int)SubordinateDirective.None,
+                        DirectlyIntegrated = false
+                    };
+                    harshPact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, harshPact);
+                    graph.Pacts.Add(harshPact);
+                    UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
+                    AppendReport(record, new PolityReport
+                    {
+                        Turn = w.Turn,
+                        Kind = "HarshSubjugation",
+                        ActorCamp = attacker.Id,
+                        TargetCamp = target.Id,
+                        PolityId = harshPact.Id,
+                        PactKind = PactKind.CoercedVassal,
+                        TributeForm = harshPact.Form,
+                        Quantity = harshPact.AnnualBurdenShare,
+                        Detail = "HarshSubjugation"
+                    });
+                    resultPact = harshPact;
+                }
             }
-
-            if (existing != null)
+            else if (existing != null)
             {
                 existing.Kind = PactKind.CoercedVassal;
                 existing.DirectlyIntegrated = false;
@@ -4295,46 +4701,52 @@ namespace Anthropocene.Simulation
                     TributeForm = existing.Form,
                     Quantity = existing.AnnualBurdenShare
                 });
-                return existing;
+                resultPact = existing;
+            }
+            else
+            {
+                if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
+                    return null;
+
+                double share = Numbers.Clamp(raid != null && raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
+                var pact = new TributePact
+                {
+                    Id = graph.NextPolityId++,
+                    OverlordCamp = attacker.Id,
+                    SubordinateCamp = target.Id,
+                    Kind = PactKind.CoercedVassal,
+                    Form = resolvedForm,
+                    AnnualBurdenShare = share,
+                    Loyalty = Numbers.Clamp(0.50 - 0.40 * share, 0.30, 0.55),
+                    PatronCredibility = 0.30,
+                    FoundedDays = w.Days,
+                    LastUpdatedDays = w.Days,
+                    NonAggressionUntilDays = truceEnd,
+                    DefensiveLevyOwed = false,
+                    FamineReliefPromised = false,
+                    WealthPatronageActive = false
+                };
+                if (govEnabled)
+                    pact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, pact);
+                graph.Pacts.Add(pact);
+                UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
+                AppendReport(record, new PolityReport
+                {
+                    Turn = w.Turn,
+                    Kind = "VassalSubjugated",
+                    ActorCamp = attacker.Id,
+                    TargetCamp = target.Id,
+                    PolityId = pact.Id,
+                    PactKind = PactKind.CoercedVassal,
+                    TributeForm = pact.Form,
+                    Quantity = share
+                });
+                resultPact = pact;
             }
 
-            if (OverlordPactOf(w, attacker.Id) != null || !CanAcceptAdditionalSubordinate(w, attacker, PactKind.CoercedVassal))
-                return null;
-
-            double share = Numbers.Clamp(raid != null && raid.DemandedShare > 0 ? raid.DemandedShare : ch.TributeTierStandard, 0.02, 0.45);
-            var pact = new TributePact
-            {
-                Id = graph.NextPolityId++,
-                OverlordCamp = attacker.Id,
-                SubordinateCamp = target.Id,
-                Kind = PactKind.CoercedVassal,
-                Form = resolvedForm,
-                AnnualBurdenShare = share,
-                Loyalty = Numbers.Clamp(0.50 - 0.40 * share, 0.30, 0.55),
-                PatronCredibility = 0.30,
-                FoundedDays = w.Days,
-                LastUpdatedDays = w.Days,
-                NonAggressionUntilDays = truceEnd,
-                DefensiveLevyOwed = false,
-                FamineReliefPromised = false,
-                WealthPatronageActive = false
-            };
-            if (govEnabled)
-                pact.BandwidthCost = GovernanceEconomy.PactBandwidthCost(w, attacker, target, pact);
-            graph.Pacts.Add(pact);
-            UpsertTruce(graph, attacker.Id, target.Id, truceEnd, "Submission");
-            AppendReport(record, new PolityReport
-            {
-                Turn = w.Turn,
-                Kind = "VassalSubjugated",
-                ActorCamp = attacker.Id,
-                TargetCamp = target.Id,
-                PolityId = pact.Id,
-                PactKind = PactKind.CoercedVassal,
-                TributeForm = pact.Form,
-                Quantity = share
-            });
-            return pact;
+            if (formerSubs != null && formerSubs.Count > 0)
+                TryInheritFormerSubordinates(w, attacker, target, formerSubs, record);
+            return resultPact;
         }
 
         // ---- Structural Validation & Invariants (SaveCodec & TurnResolver.Invariants) ----
@@ -4837,7 +5249,8 @@ namespace Anthropocene.Simulation
             return false;
         }
 
-        private static bool EvaluateConfederacyAcceptance(WorldState w, Camp b, Camp a, double sharedThreatB)
+        private static bool EvaluateConfederacyAcceptance(WorldState w, Camp b, Camp a, double sharedThreatB,
+            bool isMerge = false, bool joiningExisting = false, bool sharedCorridor = false, double leagueThreatHint = 0.0)
         {
             double pB = ClampFinite(b.CivicStratification, -1, 1);
             double mB = PolityWarfareSeam.MartialEthos(w, b);
@@ -4845,19 +5258,22 @@ namespace Anthropocene.Simulation
             double defB = PolityWarfareSeam.LocalDefense(w, b);
             if (defB > 2.5 * defA && pB > 0.20) return false;
 
+            double effThreat = Math.Max(sharedThreatB, leagueThreatHint);
             double kappa = Kinship.Affinity(a.People, b.People);
             double tau = BilateralTradeSignal(b, a);
             double phiCult = 0.20 * Math.Max(0.0, -pB)
                 + 0.18 * Math.Max(0.0, -mB)
                 + (pB < 0 && mB > 0 ? 0.22 : 0.0)
                 - 0.35 * Math.Max(0.0, pB) * Math.Max(0.0, mB);
-            double score = 0.45 * sharedThreatB + 0.30 * kappa + 0.25 * tau + phiCult;
+            double score = 0.45 * effThreat + 0.30 * kappa + 0.25 * tau + phiCult
+                + (isMerge ? 0.25 : joiningExisting ? 0.15 : 0.0)
+                + (sharedCorridor ? 0.10 : 0.0);
             return score >= 0.42;
         }
 
         private static bool EvaluatePatronageAcceptance(WorldState w, Camp patron, Camp client,
             bool responderIsClient, bool wealthPatronage, Dictionary<int, Camp> campsById,
-            Dictionary<int, Confederacy> campLeague)
+            Dictionary<int, Confederacy> campLeague, bool inSmallLeague = false, bool sharedCorridor = false)
         {
             double defP = PolityWarfareSeam.LocalDefense(w, patron);
             double defC = Math.Max(1.0, PolityWarfareSeam.LocalDefense(w, client));
@@ -4871,9 +5287,11 @@ namespace Anthropocene.Simulation
                 double threat = SharedThreatSignal(w, client, campsById, campLeague);
                 double cred = ClampFinite(patron.PatronReputation, 0, 1);
                 double coop = PolityWarfareSeam.CooperativeTrust(patron);
+                double powerProtection = 0.18 * Numbers.Clamp(Math.Log(defP / defC) / Math.Log(4.0), 0.0, 1.0);
                 double score = 0.40 * threat + 0.25 * tau + 0.20 * kappa
-                    + (wealthPatronage ? 0.20 : 0.0) + 0.15 * cred + 0.12 * (coop - 0.5);
-                return score >= 0.45;
+                    + (wealthPatronage ? 0.20 : 0.0) + 0.15 * cred + 0.12 * (coop - 0.5)
+                    + powerProtection + (sharedCorridor ? 0.08 : 0.0);
+                return score >= (inSmallLeague ? 0.55 : 0.45);
             }
             else
             {

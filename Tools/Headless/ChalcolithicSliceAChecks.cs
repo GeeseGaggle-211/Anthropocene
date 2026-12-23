@@ -1354,7 +1354,7 @@ internal static class ChalcolithicSliceAChecks
             "ContactKnowledge.EndTurn discovers river corridor partner 8 hexes away");
 
         long riverRange = CopperEconomy.EffectiveTradeRange(wr, ra, rb.Tile, rb, out bool isRiver, out bool isSeaR);
-        Check(isRiver && !isSeaR && riverRange == 10, "river corridor extends effective trade range to 6+4=10");
+        Check(isRiver && !isSeaR && riverRange == 12, "river corridor extends effective trade range to 6+6=12");
         Near(CopperEconomy.TransportCostMultiplier(wr.Config, isRiver, isSeaR), 0.50, "river corridor applies 0.50x distance cost");
         var riverPlan = Trade.Plan(wr);
         Check(riverPlan.Agreements.Count > 0, "river-connected camps trade past overland TradeRange at distance 8");
@@ -1364,7 +1364,7 @@ internal static class ChalcolithicSliceAChecks
         wr.TradeCorridors = null;
         Check(Trade.Plan(wr).Agreements.Count == 0, "without a river corridor, camps at distance 8 cannot trade");
 
-        // Part C: Sailing corridor trade reach (distance 9 > TradeRange 6, <= 12), 0.45x transport cost, coastal BFS contact sighting.
+        // Part C: Sailing corridor trade reach (distance 9 > TradeRange 6, <= 14), 0.45x transport cost, coastal BFS contact sighting.
         var ws = BuildWorld(true, players: 2, width: 24, height: 16, withResources: false, expeditions: false, trade: true);
         ws.Config.TradeFoodEnabled = false;
         ws.Config.NeolithicFishingEnabled = true;
@@ -1396,7 +1396,7 @@ internal static class ChalcolithicSliceAChecks
         Remember(ws, sb, sa);
 
         long seaRange = CopperEconomy.EffectiveTradeRange(ws, sa, sb.Tile, sb, out bool isRivS, out bool isSea);
-        Check(!isRivS && isSea && seaRange == 12, "Sailing corridor extends effective trade range to 6+6=12");
+        Check(!isRivS && isSea && seaRange == 14, "Sailing corridor extends effective trade range to 6+8=14");
         Near(CopperEconomy.TransportCostMultiplier(ws.Config, isRivS, isSea), 0.45, "Sailing corridor applies 0.45x distance cost");
         var seaPlan = Trade.Plan(ws);
         Check(seaPlan.Agreements.Count > 0, "Sailing-enabled coastal islands trade across 9-hex sea channel");

@@ -63,12 +63,12 @@ namespace Anthropocene.Simulation
 
         // Trade Reach, Parity & Arbitrage
         public bool PlayerZeroTradeEnabled = true;
-        public int RiverTradeRangeBonus = 4;
+        public int RiverTradeRangeBonus = 6;
         public double RiverTransportCostMultiplier = 0.50;
-        public int RiverContactRange = 10;
-        public int SailingTradeRangeBonus = 6;
+        public int RiverContactRange = 14;
+        public int SailingTradeRangeBonus = 8;
         public double SailingTransportCostMultiplier = 0.45;
-        public int SailingContactRange = 10;
+        public int SailingContactRange = 14;
         public bool RelayArbitrageEnabled = true;
         public int RelayMaxHops = 2;
         public double RelayBufferMax = 12.0;
@@ -162,17 +162,17 @@ namespace Anthropocene.Simulation
         [OptionalField] public bool PolitiesEnabled = false;
 
         // Graph & Range Bounds
-        [OptionalField] public int MaxConfederacyMembers = 8;
+        [OptionalField] public int MaxConfederacyMembers = 12;
         [OptionalField] public int MaxTributariesPerOverlord = 12;
         [OptionalField] public int MaxIncomingPolityOffers = 4;
-        [OptionalField] public int ConfederacyBaseRange = 6;
-        [OptionalField] public int ConfederacyMaxSpan = 14;
+        [OptionalField] public int ConfederacyBaseRange = 9;
+        [OptionalField] public int ConfederacyMaxSpan = 22;
         [OptionalField] public int StapleTributeOverlandRange = 3;
         [OptionalField] public int StapleTributeRiverBonus = 5;
         [OptionalField] public int StapleTributeSailingBonus = 6;
         [OptionalField] public int CorveeOverlandRange = 2;
         [OptionalField] public int CorveeRiverBonus = 3;
-        [OptionalField] public int WealthTributeOverlandRange = 8;
+        [OptionalField] public int WealthTributeOverlandRange = 11;
 
         // Tribute Tiers & Physical Limits
         [OptionalField] public double TributeTierModest = 0.08;
@@ -225,18 +225,18 @@ namespace Anthropocene.Simulation
         [OptionalField] public double MaxPoliticalStewardFraction = 0.08;
 
         // Bandwidth Cost Hierarchy
-        [OptionalField] public double BandwidthCostConfederacy = 0.60;
-        [OptionalField] public double BandwidthCostPatronClient = 0.85;
-        [OptionalField] public double BandwidthCostHegemonicClient = 1.05;
-        [OptionalField] public double BandwidthCostCoercedVassal = 1.25;
-        [OptionalField] public double BandwidthCostDirectAnnexed = 3.20;
-        [OptionalField] public double BandwidthIndirectDistanceSlope = 0.08;
-        [OptionalField] public double BandwidthDirectDistanceSlope = 0.30;
-        [OptionalField] public double BandwidthDirectDistanceQuad = 0.04;
-        [OptionalField] public double BandwidthDirectiveFortify = 1.40;
-        [OptionalField] public double BandwidthDirectiveExport = 1.80;
-        [OptionalField] public double BandwidthDirectiveLevy = 2.00;
-        [OptionalField] public double BandwidthDirectiveTribute = 1.60;
+        [OptionalField] public double BandwidthCostConfederacy = 0.15;
+        [OptionalField] public double BandwidthCostPatronClient = 0.45;
+        [OptionalField] public double BandwidthCostHegemonicClient = 0.75;
+        [OptionalField] public double BandwidthCostCoercedVassal = 1.10;
+        [OptionalField] public double BandwidthCostDirectAnnexed = 2.20;
+        [OptionalField] public double BandwidthIndirectDistanceSlope = 0.06;
+        [OptionalField] public double BandwidthDirectDistanceSlope = 0.22;
+        [OptionalField] public double BandwidthDirectDistanceQuad = 0.025;
+        [OptionalField] public double BandwidthDirectiveFortify = 1.10;
+        [OptionalField] public double BandwidthDirectiveExport = 1.45;
+        [OptionalField] public double BandwidthDirectiveLevy = 1.60;
+        [OptionalField] public double BandwidthDirectiveTribute = 1.30;
         [OptionalField] public double IntegratedDirectiveDiscount = 0.65;
 
         // Overextension Feedback
@@ -248,7 +248,7 @@ namespace Anthropocene.Simulation
         // Conquest, Forced Nucleation & Civic-Gated Annexation
         [OptionalField] public double AnnexMinComplexity = 0.45;
         [OptionalField] public int AnnexMinStewards = 4;
-        [OptionalField] public double AnnexMaxEffectiveDistance = 4.0;
+        [OptionalField] public double AnnexMaxEffectiveDistance = 5.0;
         [OptionalField] public double AnnexMaxProjectedOverextension = 1.15;
         [OptionalField] public double PeacefulAnnexMinLoyalty = 0.72;
         [OptionalField] public double IntegratedExtractionFrictionFactor = 0.55;
@@ -346,17 +346,17 @@ namespace Anthropocene.Simulation
 
             // Slice C defaults
             PolitiesEnabled = false;
-            MaxConfederacyMembers = 8;
+            MaxConfederacyMembers = 12;
             MaxTributariesPerOverlord = 12;
             MaxIncomingPolityOffers = 4;
-            ConfederacyBaseRange = 6;
-            ConfederacyMaxSpan = 14;
+            ConfederacyBaseRange = 9;
+            ConfederacyMaxSpan = 22;
             StapleTributeOverlandRange = 3;
             StapleTributeRiverBonus = 5;
             StapleTributeSailingBonus = 6;
             CorveeOverlandRange = 2;
             CorveeRiverBonus = 3;
-            WealthTributeOverlandRange = 8;
+            WealthTributeOverlandRange = 11;
             TributeTierModest = 0.08;
             TributeTierStandard = 0.15;
             TributeTierHeavy = 0.24;
@@ -399,18 +399,18 @@ namespace Anthropocene.Simulation
             GovernanceComplexityGain = 1.20;
             GovernanceAccountingMultiplier = 1.65;
             MaxPoliticalStewardFraction = 0.08;
-            BandwidthCostConfederacy = 0.60;
-            BandwidthCostPatronClient = 0.85;
-            BandwidthCostHegemonicClient = 1.05;
-            BandwidthCostCoercedVassal = 1.25;
-            BandwidthCostDirectAnnexed = 3.20;
-            BandwidthIndirectDistanceSlope = 0.08;
-            BandwidthDirectDistanceSlope = 0.30;
-            BandwidthDirectDistanceQuad = 0.04;
-            BandwidthDirectiveFortify = 1.40;
-            BandwidthDirectiveExport = 1.80;
-            BandwidthDirectiveLevy = 2.00;
-            BandwidthDirectiveTribute = 1.60;
+            BandwidthCostConfederacy = 0.15;
+            BandwidthCostPatronClient = 0.45;
+            BandwidthCostHegemonicClient = 0.75;
+            BandwidthCostCoercedVassal = 1.10;
+            BandwidthCostDirectAnnexed = 2.20;
+            BandwidthIndirectDistanceSlope = 0.06;
+            BandwidthDirectDistanceSlope = 0.22;
+            BandwidthDirectDistanceQuad = 0.025;
+            BandwidthDirectiveFortify = 1.10;
+            BandwidthDirectiveExport = 1.45;
+            BandwidthDirectiveLevy = 1.60;
+            BandwidthDirectiveTribute = 1.30;
             IntegratedDirectiveDiscount = 0.65;
             OverextensionEnforcementExponent = 1.15;
             OverextensionLoyaltyPenaltyScale = 0.45;
@@ -418,7 +418,7 @@ namespace Anthropocene.Simulation
             NonIntegratedDirectiveResentment = 0.08;
             AnnexMinComplexity = 0.45;
             AnnexMinStewards = 4;
-            AnnexMaxEffectiveDistance = 4.0;
+            AnnexMaxEffectiveDistance = 5.0;
             AnnexMaxProjectedOverextension = 1.15;
             PeacefulAnnexMinLoyalty = 0.72;
             IntegratedExtractionFrictionFactor = 0.55;

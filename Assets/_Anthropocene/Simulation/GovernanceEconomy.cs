@@ -231,7 +231,7 @@ namespace Anthropocene.Simulation
         {
             if (!Enabled(cfg) || memberCount < 2) return 0.0;
             var ch = cfg.Chalcolithic;
-            return NonNegativeFinite(ch.BandwidthCostConfederacy * (1.0 + 0.08 * Math.Max(0, memberCount - 2)));
+            return NonNegativeFinite(ch.BandwidthCostConfederacy * (1.0 + 0.04 * Math.Max(0, memberCount - 2)));
         }
 
         public static double ConfederacyBandwidthCost(WorldState w, Confederacy league)
@@ -846,6 +846,16 @@ namespace Anthropocene.Simulation
             var graph = PolityEconomy.EnsureGraph(w);
 
             RemoveFromConfederacy(graph, target.Id);
+            List<TributePact> formerSubs = null;
+            if (!peaceful && graph.Pacts != null)
+            {
+                for (int i = 0; i < graph.Pacts.Count; i++)
+                {
+                    var p = graph.Pacts[i];
+                    if (p != null && p.OverlordCamp == target.Id)
+                        (formerSubs ??= new List<TributePact>(4)).Add(p.Copy());
+                }
+            }
             graph.Pacts.RemoveAll(p => p != null && (p.OverlordCamp == target.Id
                 || (p.SubordinateCamp == target.Id && p.OverlordCamp != capital.Id)));
 
@@ -912,6 +922,8 @@ namespace Anthropocene.Simulation
                 Quantity = pact.AnnualBurdenShare,
                 Detail = peaceful ? "Peaceful" : "Conquered"
             });
+            if (!peaceful && formerSubs != null && formerSubs.Count > 0)
+                PolityEconomy.TryInheritFormerSubordinates(w, capital, target, formerSubs, record);
             return pact;
         }
 
@@ -1035,9 +1047,19 @@ namespace Anthropocene.Simulation
             w.PastureAgreements?.RemoveAll(a => a == null || a.Host == victim.Id || a.Visitor == victim.Id);
             w.SubsistenceClaims?.RemoveAll(sc => sc == null || sc.Camp == victim.Id);
 
+            List<TributePact> formerSubs = null;
             if (w.Polities != null)
             {
                 RemoveFromConfederacy(w.Polities, victim.Id);
+                if (w.Polities.Pacts != null)
+                {
+                    for (int i = 0; i < w.Polities.Pacts.Count; i++)
+                    {
+                        var p = w.Polities.Pacts[i];
+                        if (p != null && p.OverlordCamp == victim.Id)
+                            (formerSubs ??= new List<TributePact>(4)).Add(p.Copy());
+                    }
+                }
                 w.Polities.Pacts?.RemoveAll(p => p == null || p.SubordinateCamp == victim.Id || p.OverlordCamp == victim.Id);
                 w.Polities.Offers?.RemoveAll(o => o == null || o.FromCamp == victim.Id || o.ToCamp == victim.Id);
                 w.Polities.Truces?.RemoveAll(t => t == null || t.CampA == victim.Id || t.CampB == victim.Id);
@@ -1285,6 +1307,8 @@ namespace Anthropocene.Simulation
                 Quantity = totalNucleated,
                 Detail = "Synoecism"
             });
+            if (formerSubs != null && formerSubs.Count > 0)
+                PolityEconomy.TryInheritFormerSubordinates(w, victor, victim, formerSubs, record);
             return true;
         }
 

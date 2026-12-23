@@ -534,13 +534,15 @@ namespace Anthropocene.Simulation
         TruceAdd = 6,
         OfferAdd = 7,
         DirectiveUpdate = 8,
-        DirectAnnexUpgrade = 9
+        DirectAnnexUpgrade = 9,
+        ConfederacyMerge = 10
     }
 
     public sealed class PolityGraphMutation
     {
         public PolityMutationKind Kind;
         public int PolityId;
+        public int SecondaryPolityId;
         public int CampA;
         public int CampB;
         public PactKind PactKind;

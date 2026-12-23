@@ -85,6 +85,7 @@ internal static class ChalcolithicSliceDChecks
         UnifiedPlayerZeroAiRlAgencyAndFogPrivacy();
         PoliticalStewardsDemandControlCap();
         SaveCodecRoundtripAndParallelDeterminism();
+        ConquestVassalInheritanceAndSingleTierInvariant();
         ScaleStressTest3000Camps();
         Console.WriteLine("PASS: " + checks + " Chalcolithic Slice D assertions");
         return checks;
@@ -770,18 +771,18 @@ internal static class ChalcolithicSliceDChecks
         Near(ch.GovernanceComplexityGain, 1.20, "GovernanceComplexityGain");
         Near(ch.GovernanceAccountingMultiplier, 1.65, "GovernanceAccountingMultiplier");
         Near(ch.MaxPoliticalStewardFraction, 0.08, "MaxPoliticalStewardFraction");
-        Near(ch.BandwidthCostConfederacy, 0.60, "BandwidthCostConfederacy");
-        Near(ch.BandwidthCostPatronClient, 0.85, "BandwidthCostPatronClient");
-        Near(ch.BandwidthCostHegemonicClient, 1.05, "BandwidthCostHegemonicClient");
-        Near(ch.BandwidthCostCoercedVassal, 1.25, "BandwidthCostCoercedVassal");
-        Near(ch.BandwidthCostDirectAnnexed, 3.20, "BandwidthCostDirectAnnexed");
-        Near(ch.BandwidthIndirectDistanceSlope, 0.08, "BandwidthIndirectDistanceSlope");
-        Near(ch.BandwidthDirectDistanceSlope, 0.30, "BandwidthDirectDistanceSlope");
-        Near(ch.BandwidthDirectDistanceQuad, 0.04, "BandwidthDirectDistanceQuad");
-        Near(ch.BandwidthDirectiveFortify, 1.40, "BandwidthDirectiveFortify");
-        Near(ch.BandwidthDirectiveExport, 1.80, "BandwidthDirectiveExport");
-        Near(ch.BandwidthDirectiveLevy, 2.00, "BandwidthDirectiveLevy");
-        Near(ch.BandwidthDirectiveTribute, 1.60, "BandwidthDirectiveTribute");
+        Near(ch.BandwidthCostConfederacy, 0.15, "BandwidthCostConfederacy");
+        Near(ch.BandwidthCostPatronClient, 0.45, "BandwidthCostPatronClient");
+        Near(ch.BandwidthCostHegemonicClient, 0.75, "BandwidthCostHegemonicClient");
+        Near(ch.BandwidthCostCoercedVassal, 1.10, "BandwidthCostCoercedVassal");
+        Near(ch.BandwidthCostDirectAnnexed, 2.20, "BandwidthCostDirectAnnexed");
+        Near(ch.BandwidthIndirectDistanceSlope, 0.06, "BandwidthIndirectDistanceSlope");
+        Near(ch.BandwidthDirectDistanceSlope, 0.22, "BandwidthDirectDistanceSlope");
+        Near(ch.BandwidthDirectDistanceQuad, 0.025, "BandwidthDirectDistanceQuad");
+        Near(ch.BandwidthDirectiveFortify, 1.10, "BandwidthDirectiveFortify");
+        Near(ch.BandwidthDirectiveExport, 1.45, "BandwidthDirectiveExport");
+        Near(ch.BandwidthDirectiveLevy, 1.60, "BandwidthDirectiveLevy");
+        Near(ch.BandwidthDirectiveTribute, 1.30, "BandwidthDirectiveTribute");
         Near(ch.IntegratedDirectiveDiscount, 0.65, "IntegratedDirectiveDiscount");
         Near(ch.OverextensionEnforcementExponent, 1.15, "OverextensionEnforcementExponent");
         Near(ch.OverextensionLoyaltyPenaltyScale, 0.45, "OverextensionLoyaltyPenaltyScale");
@@ -789,7 +790,7 @@ internal static class ChalcolithicSliceDChecks
         Near(ch.NonIntegratedDirectiveResentment, 0.08, "NonIntegratedDirectiveResentment");
         Near(ch.AnnexMinComplexity, 0.45, "AnnexMinComplexity");
         Check(ch.AnnexMinStewards == 4, "AnnexMinStewards == 4");
-        Near(ch.AnnexMaxEffectiveDistance, 4.0, "AnnexMaxEffectiveDistance");
+        Near(ch.AnnexMaxEffectiveDistance, 5.0, "AnnexMaxEffectiveDistance");
         Near(ch.AnnexMaxProjectedOverextension, 1.15, "AnnexMaxProjectedOverextension");
         Near(ch.PeacefulAnnexMinLoyalty, 0.72, "PeacefulAnnexMinLoyalty");
         Near(ch.IntegratedExtractionFrictionFactor, 0.55, "IntegratedExtractionFrictionFactor");
@@ -825,7 +826,7 @@ internal static class ChalcolithicSliceDChecks
             s => s.BandwidthCostPatronClient = double.NaN,
             s => s.BandwidthCostHegemonicClient = -1,
             s => s.BandwidthCostCoercedVassal = 0,
-            s => s.BandwidthCostDirectAnnexed = 1.20, // <= BandwidthCostCoercedVassal
+            s => s.BandwidthCostDirectAnnexed = 1.05, // <= BandwidthCostCoercedVassal
             s => s.BandwidthIndirectDistanceSlope = 0.60,
             s => s.BandwidthDirectDistanceSlope = 0.05, // < BandwidthIndirectDistanceSlope
             s => s.BandwidthDirectDistanceQuad = 0.30,
@@ -944,7 +945,7 @@ internal static class ChalcolithicSliceDChecks
             loaded.Validate(); checks++;
             Near(loaded.Chalcolithic.GovernanceBaseBandwidth, 2.0, "OnDeserializing restores GovernanceBaseBandwidth");
             Near(loaded.Chalcolithic.GovernanceAccountingMultiplier, 1.65, "OnDeserializing restores GovernanceAccountingMultiplier");
-            Near(loaded.Chalcolithic.BandwidthCostDirectAnnexed, 3.20, "OnDeserializing restores BandwidthCostDirectAnnexed");
+            Near(loaded.Chalcolithic.BandwidthCostDirectAnnexed, 2.20, "OnDeserializing restores BandwidthCostDirectAnnexed");
             Check(loaded.Chalcolithic.AnnexMinStewards == 4, "OnDeserializing restores AnnexMinStewards");
             Near(loaded.Chalcolithic.MeanReignYears, 22.0, "OnDeserializing restores MeanReignYears");
             Near(loaded.Chalcolithic.MartialShockTradeFriction, 0.15, "OnDeserializing restores MartialShockTradeFriction");
@@ -1108,15 +1109,19 @@ internal static class ChalcolithicSliceDChecks
         var cfg = wLand.Config;
         double cConf2 = GovernanceEconomy.ConfederacyBandwidthCost(cfg, 2);
         double cConf5 = GovernanceEconomy.ConfederacyBandwidthCost(cfg, 5);
+        double cConf12 = GovernanceEconomy.ConfederacyBandwidthCost(cfg, 12);
         double cPatron = GovernanceEconomy.PactBandwidthCost(cfg, PactKind.PatronClient, false, SubordinateDirective.None, dLand);
         double cHeg = GovernanceEconomy.PactBandwidthCost(cfg, PactKind.HegemonicClient, false, SubordinateDirective.None, dLand);
         double cVassal = GovernanceEconomy.PactBandwidthCost(cfg, PactKind.CoercedVassal, false, SubordinateDirective.None, dLand);
         double cAnnex = GovernanceEconomy.PactBandwidthCost(cfg, PactKind.DirectAnnexed, true, SubordinateDirective.None, dLand);
+        double cAnnexDir = GovernanceEconomy.PactBandwidthCost(cfg, PactKind.DirectAnnexed, true, SubordinateDirective.LevyMobilization, dLand);
 
-        Near(cConf2, 0.60, "2-member Confederacy bandwidth cost == 0.60");
-        Check(cConf2 < cConf5 && cConf5 < cPatron && cPatron < cHeg && cHeg < cVassal && cVassal * 5.0 < cAnnex,
-            "strict bandwidth cost hierarchy: Confederacy < Patron < Hegemonic < CoercedVassal << DirectAnnexed");
-        Near(cAnnex, 3.20 * (1.0 + 0.30 * 6.0 + 0.04 * 36.0), "overland DirectAnnexed matches quadratic formula (~13.568)", 1e-9);
+        Near(cConf2, 0.15, "2-member Confederacy bandwidth cost == 0.15");
+        Near(cConf12, 0.15 * 1.40, "12-member Confederacy bandwidth cost == 0.21", 1e-9);
+        Check(cConf2 < cConf5 && cConf5 < cConf12 && cConf12 < 0.5 * cPatron
+            && cPatron < cHeg && cHeg < cVassal && cVassal * 4.0 < cAnnex && cAnnex < cAnnexDir,
+            "strict progressive bandwidth cost hierarchy: Confederacy(2<5<12) << Patron < Hegemonic < CoercedVassal << DirectAnnexed < DirectAnnexed+Directive");
+        Near(cAnnex, 2.20 * (1.0 + 0.22 * 6.0 + 0.025 * 36.0), "overland DirectAnnexed matches quadratic formula (~7.084)", 1e-9);
 
         // Directive surcharges & 0.65x integrated discount.
         double sFortInd = GovernanceEconomy.DirectiveBandwidthSurcharge(cfg, SubordinateDirective.FortifyPriority, dLand, false);
@@ -1142,8 +1147,8 @@ internal static class ChalcolithicSliceDChecks
         var pAnnexRiv = new TributePact { OverlordCamp = capRiv.Id, SubordinateCamp = subRiv.Id, Kind = PactKind.DirectAnnexed, DirectlyIntegrated = true };
         double costAnnexLand = GovernanceEconomy.PactBandwidthCost(wLand, capLand, subLand, pAnnexLand);
         double costAnnexRiv = GovernanceEconomy.PactBandwidthCost(wRiv, capRiv, subRiv, pAnnexRiv);
-        Near(costAnnexRiv, 3.20 * (1.0 + 0.30 * 3.0 + 0.04 * 9.0), "river DirectAnnexed cost matches ~7.232", 1e-6);
-        Check(costAnnexRiv < costAnnexLand * 0.60, "river corridor cuts DirectAnnexed cost sharply vs equidistant overland");
+        Near(costAnnexRiv, 2.20 * (1.0 + 0.22 * 3.0 + 0.025 * 9.0), "river DirectAnnexed cost matches ~4.147", 1e-6);
+        Check(costAnnexRiv < costAnnexLand * 0.62, "river corridor cuts DirectAnnexed cost sharply vs equidistant overland");
 
         // Shared Sailing sea corridor relief (0.45x distance -> d_eff = 2.7 at hex d = 6).
         var wSea = BuildWorld(true, true, true, true, players: 2, width: 36, height: 16, withResources: false, civic: true);
@@ -1217,7 +1222,7 @@ internal static class ChalcolithicSliceDChecks
 
         GovernanceEconomy.UpdateCapitalStates(w);
         var metrics = GovernanceEconomy.ComputeCapitalMetrics(w, cap);
-        Check(metrics.OverextensionRatio > 1.8,
+        Check(metrics.OverextensionRatio > 1.4,
             "capital with annexed core + 3 directed distant vassals is strongly overextended (Omega=" + F(metrics.OverextensionRatio) + ")");
         double expectedEta = Numbers.Clamp(Math.Pow(metrics.OverextensionRatio, -w.Config.Chalcolithic.OverextensionEnforcementExponent), 0.25, 1.0);
         Near(metrics.EnforcementEfficacy, expectedEta, "EnforcementEfficacy matches smooth power law Omega^-p", 1e-9);
@@ -1840,20 +1845,23 @@ internal static class ChalcolithicSliceDChecks
             "Direct Annexation rejected when Stewards < 4");
         SetRole(cap, WorkforceRoles.Steward, 12);
 
-        // Ablation 4: Overland d_eff = 6.0 > AnnexMaxEffectiveDistance (4.0) rejected; river corridor (d_eff = 3.0) unlocks!
+        // Ablation 4: Overland d_eff = 6.0 > AnnexMaxEffectiveDistance (5.0) rejected; river corridor (d_eff = 3.0) unlocks!
         Check(!GovernanceEconomy.CanDirectAnnex(w, cap, subFar, peaceful: true, out _),
-            "Direct Annexation rejected at overland d_eff=6.0 > 4.0");
+            "Direct Annexation rejected at overland d_eff=6.0 > 5.0");
         AddRiverChain(w, 4, 8, 6);
         Check(GovernanceEconomy.CanDirectAnnex(w, cap, subFar, peaceful: true, out _),
             "shared river basin cuts d_eff from 6.0 to 3.0 and unlocks Direct Annexation");
         ClearRivers(w);
 
         // Ablation 5: Projected overextension Omega_after > 1.15 rejected!
-        SetRole(cap, WorkforceRoles.Steward, 4); // meets AnnexMinStewards=4 but low capacity
-        farPact.DirectiveKind = (int)SubordinateDirective.LevyMobilization; // pushes base load high
+        SetRole(cap, WorkforceRoles.Steward, 4); // meets AnnexMinStewards=4; heavy Levy directive on farPact pushes base load high
+        double savedCapBase = w.Config.Chalcolithic.GovernanceBaseBandwidth;
+        w.Config.Chalcolithic.GovernanceBaseBandwidth = 1.0;
+        farPact.DirectiveKind = (int)SubordinateDirective.LevyMobilization;
         Check(!GovernanceEconomy.CanDirectAnnex(w, cap, subNear, peaceful: true, out _),
             "Direct Annexation rejected when projected Omega_after exceeds AnnexMaxProjectedOverextension (1.15)");
         farPact.DirectiveKind = (int)SubordinateDirective.None;
+        w.Config.Chalcolithic.GovernanceBaseBandwidth = savedCapBase;
         SetRole(cap, WorkforceRoles.Steward, 14);
 
         // Ablation 6: Peaceful annex requires Loyalty >= PeacefulAnnexMinLoyalty (0.72).
@@ -2428,7 +2436,7 @@ internal static class ChalcolithicSliceDChecks
         Check(dto0.Schema == 32 && dto0.GovernanceEnabled && dto0.AnnexMinStewards == 4,
             "ObservationDto roundtrips Slice D governance metadata under Schema 32");
         Near(dto0.AnnexMinComplexity, 0.45, "ObservationDto.AnnexMinComplexity");
-        Near(dto0.AnnexMaxEffectiveDistance, 4.0, "ObservationDto.AnnexMaxEffectiveDistance");
+        Near(dto0.AnnexMaxEffectiveDistance, 5.0, "ObservationDto.AnnexMaxEffectiveDistance");
         Near(dto0.NucleationMaxEffectiveDistance, 4.0, "ObservationDto.NucleationMaxEffectiveDistance");
 
         var ds0 = dto0.Settlements.Single(s => s.Id == p0.Id);
@@ -2531,8 +2539,9 @@ internal static class ChalcolithicSliceDChecks
         g.Pacts.Add(new TributePact
         {
             Id = g.NextPolityId++, OverlordCamp = cap.Id, SubordinateCamp = s2.Id,
-            Kind = PactKind.CoercedVassal, DirectlyIntegrated = false, Form = TributeForm.PortableWealth,
+            Kind = PactKind.DirectAnnexed, DirectlyIntegrated = true, Form = TributeForm.PortableWealth,
             AnnualBurdenShare = 0.15, Loyalty = 0.65, PatronCredibility = 0.50,
+            DirectiveKind = (int)SubordinateDirective.TributeFocus,
             FoundedDays = 0, LastUpdatedDays = w.Days, NonAggressionUntilDays = w.Days + 20000
         });
         g.Pacts.Add(new TributePact
@@ -3986,5 +3995,59 @@ internal static class ChalcolithicSliceDChecks
         PrintAggregate("PRIMARY_8_WORLDS", primary);
         PrintAggregate("DENSE_256x128_COMPANION", dense);
         PrintAggregate("ALL_10_WORLDS", primary.Concat(dense).ToList());
+    }
+
+    // ---- 17. ConquestVassalInheritanceAndSingleTierInvariant ----
+    private static void ConquestVassalInheritanceAndSingleTierInvariant()
+    {
+        var w = BuildWorld(true, true, true, true, players: 4, width: 48, height: 16, withResources: false, civic: true);
+        var victor = AddNeolithicVillage(w, 0, 4, 8, population: 1200, copperWorking: true);
+        GrantCivic(w, victor, 0.70, accounting: true, stewards: 14);
+        SetRole(victor, WorkforceRoles.Retinue, 40);
+        victor.Inventory.CopperWeapons = 40;
+
+        var rival = AddNeolithicVillage(w, 1, 7, 8, population: 200);
+        var subNear = AddNeolithicVillage(w, 2, 10, 8, population: 80); // d(victor, subNear) = 6 <= 11
+        var subFar = AddNeolithicVillage(w, 3, 20, 8, population: 80);  // d(victor, subFar) = 16 > 11
+
+        var g = PolityEconomy.EnsureGraph(w);
+        g.Pacts.Add(new TributePact
+        {
+            Id = g.NextPolityId++, OverlordCamp = rival.Id, SubordinateCamp = subNear.Id,
+            Kind = PactKind.CoercedVassal, Form = TributeForm.PortableWealth,
+            AnnualBurdenShare = 0.15, Loyalty = 0.65, PatronCredibility = 0.50,
+            FoundedDays = 0, LastUpdatedDays = w.Days, NonAggressionUntilDays = w.Days + 7300
+        });
+        g.Pacts.Add(new TributePact
+        {
+            Id = g.NextPolityId++, OverlordCamp = rival.Id, SubordinateCamp = subFar.Id,
+            Kind = PactKind.CoercedVassal, Form = TributeForm.PortableWealth,
+            AnnualBurdenShare = 0.15, Loyalty = 0.65, PatronCredibility = 0.50,
+            FoundedDays = 0, LastUpdatedDays = w.Days, NonAggressionUntilDays = w.Days + 7300
+        });
+
+        var rec = new TurnRecord { Turn = w.Turn };
+        var annexed = GovernanceEconomy.ApplyDirectAnnexation(w, victor, rival, peaceful: false, TributeForm.StapleFood, rec);
+        Check(annexed != null && annexed.Kind == PactKind.DirectAnnexed,
+            "victor directly annexes rival Overlord");
+        PolityEconomy.Validate(w); checks++;
+
+        var nearPact = PolityEconomy.OverlordPactOf(w, subNear.Id);
+        var farPact = PolityEconomy.OverlordPactOf(w, subFar.Id);
+        Check(nearPact != null && nearPact.OverlordCamp == victor.Id && nearPact.Kind == PactKind.CoercedVassal
+            && !nearPact.DirectlyIntegrated && nearPact.DirectiveKind == 0 && Math.Abs(nearPact.Loyalty - 0.45) < 1e-9,
+            "in-range within-bandwidth former subordinate transfers to victor as indirect CoercedVassal at Loyalty=0.45");
+        Check(farPact == null,
+            "out-of-range former subordinate is freed rather than violating distance or hierarchy rules");
+        Check(rec.PolityReports != null && rec.PolityReports.Any(r => r.Kind == "VassalInherited" && r.ActorCamp == victor.Id && r.TargetCamp == subNear.Id),
+            "VassalInherited PolityReport recorded for transferred subordinate");
+
+        // SaveCodec roundtrip preserves single-tier forest invariant.
+        byte[] bytes = SaveCodec.Save(w);
+        var loaded = SaveCodec.Load(bytes);
+        PolityEconomy.Validate(loaded); checks++;
+        Check(loaded.Polities.Pacts.Count == 2
+            && loaded.Polities.Pacts.All(p => p.OverlordCamp == victor.Id),
+            "SaveCodec roundtrip preserves inherited vassal single-tier hierarchy");
     }
 }
