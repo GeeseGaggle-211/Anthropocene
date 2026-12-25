@@ -36,6 +36,11 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public double ForecastSourceExposureRate, ForecastSourceCrowdingRate, ForecastSourceDiseaseRate, ForecastSourceStarvationRate;
         [System.Runtime.Serialization.OptionalField] public double ForecastDestinationExposureRate, ForecastDestinationCrowdingRate, ForecastDestinationDiseaseRate, ForecastDestinationStarvationRate;
         [System.Runtime.Serialization.OptionalField] public int ForecastConfidence, MatchedOpportunities;
+        // Chalcolithic immigration cultural dilution and corridor diagnostics (absent in older saves).
+        [System.Runtime.Serialization.OptionalField] public double SourceStratification, SourceMartialEthos;
+        [System.Runtime.Serialization.OptionalField] public double DestinationStratificationBefore, DestinationStratificationAfter;
+        [System.Runtime.Serialization.OptionalField] public double DestinationMartialEthosBefore, DestinationMartialEthosAfter;
+        [System.Runtime.Serialization.OptionalField] public bool RiverCorridor, SailingCorridor;
     }
 
     // One remembered flow at a camp (hysteresis): the other camp, the turn and the direction (+1 this camp sent people, -1 it received them).
@@ -62,6 +67,26 @@ namespace Anthropocene.Simulation
     // stable matching, flows, and recomputing QoL after each transfer.
     public static class Immigration
     {
+        internal static bool ChalcolithicScalingEnabled(SimulationConfig cfg)
+            => cfg?.Chalcolithic != null && cfg.Chalcolithic.Enabled && cfg.Chalcolithic.ImmigrationScalingEnabled;
+
+        private static double ClampFinite(double v, double lo, double hi)
+            => double.IsNaN(v) || double.IsInfinity(v) ? 0 : Numbers.Clamp(v, lo, hi);
+
+        internal static int EffectiveMaxDistance(SimulationConfig cfg, bool riverCorridor, bool sailingCorridor, bool samePolity)
+        {
+            int max = cfg.ImmigrationRadius;
+            if (!ChalcolithicScalingEnabled(cfg)) return max;
+            var ch = cfg.Chalcolithic;
+            if (riverCorridor) max = Math.Max(max, cfg.ImmigrationRadius + ch.ImmigrationRiverRangeBonus);
+            if (sailingCorridor) max = Math.Max(max, cfg.ImmigrationRadius + ch.ImmigrationSailingRangeBonus);
+            if (samePolity) max = Math.Max(max, cfg.ImmigrationRadius + ch.ImmigrationPolityRangeBonus);
+            return max;
+        }
+
+        private static readonly double[] LegacyCandidateFractions = { .025, .05, .075, .10 };
+        private static readonly double[] ChalcoCandidateFractions = { .01, .025, .05, .075, .10 };
+
         // Diagnostic only: when non-null, Resolve records one row per source camp (Tools/Headless/ClothingProbe.cs).
         // Never read by the simulation; null in ordinary play.
         internal sealed class Diag
@@ -140,6 +165,7 @@ namespace Anthropocene.Simulation
             public double SourceMortalityBefore, DestinationMortalityBefore, SourceMortalityAfter, DestinationMortalityAfter;
             public double SourceNetRateAfter, DestinationNetRateAfter;
             public int Accepted; public double PostInflowQuality;
+            public bool RiverCorridor, SailingCorridor;
             public WorkforceTransfer Workforce;
             public SocialRelocationEvaluation Decision;
             public EmploymentOpportunityMatch Opportunity;
@@ -154,17 +180,22 @@ namespace Anthropocene.Simulation
         private sealed class SourceProjection
         {
             public WorkforceTransfer Workforce;
-            public SocialServiceForecast Forecast;
+            public Lazy<SocialServiceForecast> Forecast;
         }
 
         private sealed class Context
         {
             public readonly WorldState World;
+            public readonly bool ChalcoScaling;
             public readonly Dictionary<int, List<Camp>> CampsByTile = new Dictionary<int, List<Camp>>();
+            public readonly Dictionary<int, Camp> CampsById = new Dictionary<int, Camp>();
+            public readonly Dictionary<int, List<Camp>> CampsBySociety;
             public readonly Dictionary<int, double> Quality = new Dictionary<int, double>();
             public readonly Dictionary<int, Fission.QoLModel> Models = new Dictionary<int, Fission.QoLModel>();
             public readonly SocialRelocationForecastCache Forecasts;
             public readonly IEmploymentOpportunityProvider Opportunities;
+            public readonly TradeCorridorIndex Corridors;
+            public readonly Dictionary<int, List<int>> PolityPartners;
             private readonly Dictionary<long, SourceProjection> sourceProjections = new Dictionary<long, SourceProjection>();
             private readonly Dictionary<long,PairBaseline> pairs=new Dictionary<long,PairBaseline>();
             internal sealed class PairBaseline
@@ -194,11 +225,33 @@ namespace Anthropocene.Simulation
             public Context(WorldState w, IEmploymentOpportunityProvider opportunities, SocialRelocationForecastCache forecasts)
             {
                 World = w; Opportunities = opportunities ?? NeutralEmploymentOpportunityProvider.Instance;
+                ChalcoScaling = ChalcolithicScalingEnabled(w.Config);
                 Forecasts = forecasts ?? (PhysicalDemography.Enabled(w.Config)
                     ? new SocialRelocationForecastCache(w, w.Camps) : null);
                 index = new Lazy<PlanningIndex>(() => new PlanningIndex(w), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+                if (ChalcoScaling)
+                {
+                    Corridors = TradeCorridorIndex.For(w);
+                    CampsBySociety = new Dictionary<int, List<Camp>>();
+                    foreach (var c in w.Camps)
+                    {
+                        if (c == null || c.Population <= 0) continue;
+                        CampsById[c.Id] = c;
+                        if (!CampsBySociety.TryGetValue(c.SocietyId, out var socList))
+                            CampsBySociety[c.SocietyId] = socList = new List<Camp>();
+                        socList.Add(c);
+                    }
+                }
                 if (PolityEconomy.Enabled(w) && w.Polities != null)
                 {
+                    if (ChalcoScaling) PolityPartners = new Dictionary<int, List<int>>();
+                    void AddPartner(int a, int b)
+                    {
+                        if (a == b || PolityPartners == null) return;
+                        if (!PolityPartners.TryGetValue(a, out var list))
+                            PolityPartners[a] = list = new List<int>();
+                        if (!list.Contains(b)) list.Add(b);
+                    }
                     if (w.Polities.Confederacies != null && w.Polities.Confederacies.Count > 0)
                     {
                         ConfByCamp = new Dictionary<int, (int, double)>();
@@ -208,7 +261,13 @@ namespace Anthropocene.Simulation
                             if (league?.Members == null) continue;
                             double coh = Numbers.Clamp(league.Cohesion, 0, 1);
                             for (int m = 0; m < league.Members.Count; m++)
-                                ConfByCamp[league.Members[m]] = (league.Id, coh);
+                            {
+                                int mid = league.Members[m];
+                                ConfByCamp[mid] = (league.Id, coh);
+                                if (ChalcoScaling)
+                                    for (int k = 0; k < league.Members.Count; k++)
+                                        AddPartner(mid, league.Members[k]);
+                            }
                         }
                     }
                     if (w.Polities.Pacts != null && w.Polities.Pacts.Count > 0)
@@ -218,10 +277,30 @@ namespace Anthropocene.Simulation
                         {
                             var p = w.Polities.Pacts[i];
                             if (p != null && p.Kind != PactKind.CoercedVassal)
+                            {
                                 VoluntaryOverlordBySub[p.SubordinateCamp] = p.OverlordCamp;
+                                if (ChalcoScaling)
+                                {
+                                    AddPartner(p.SubordinateCamp, p.OverlordCamp);
+                                    AddPartner(p.OverlordCamp, p.SubordinateCamp);
+                                }
+                            }
                         }
                     }
                 }
+            }
+            public void CorridorStatus(Camp source, Camp destination, out bool riverCorridor, out bool sailingCorridor, out bool samePolity)
+            {
+                riverCorridor = false; sailingCorridor = false; samePolity = false;
+                if (source == null || destination == null || source.Id == destination.Id) return;
+                if (Corridors != null)
+                {
+                    riverCorridor = Corridors.SameRiverBasin(source.Tile, destination.Tile);
+                    bool sailingCapable = (source.People != null && source.People.HasTech(NeolithicTech.Sailing))
+                        || (destination.People != null && destination.People.HasTech(NeolithicTech.Sailing));
+                    sailingCorridor = sailingCapable && Corridors.SharesSeaComponent(source.Tile, destination.Tile);
+                }
+                samePolity = PolityDiscount(source.Id, destination.Id) > 0;
             }
             public double PolityDiscount(int sourceId, int destinationId)
             {
@@ -257,7 +336,8 @@ namespace Anthropocene.Simulation
                     return sourceProjections[key] = new SourceProjection
                     {
                         Workforce = transfer,
-                        Forecast = World.Config.SharedRelocationFoodEnabled?null:Forecasts.Forecast(state)
+                        Forecast = new Lazy<SocialServiceForecast>(() => Forecasts.Forecast(state),
+                            System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)
                     };
                 }
             }
@@ -275,18 +355,23 @@ namespace Anthropocene.Simulation
             int minimum = config.ImmigrationMinimumGroup;
             if (max < minimum) return Array.Empty<int>();
             var sizes = new HashSet<int> { minimum, max };
-            foreach (double fraction in new[] { .025, .05, .075, .10 })
+            var fractions = ChalcolithicScalingEnabled(config) ? ChalcoCandidateFractions : LegacyCandidateFractions;
+            for (int i = 0; i < fractions.Length; i++)
             {
-                int value = (int)Math.Floor(residents * fraction + 1e-9);
+                int value = (int)Math.Floor(residents * fractions[i] + 1e-9);
                 value = Math.Max(minimum, Math.Min(max, value)); sizes.Add(value);
             }
             if (preferred >= minimum) sizes.Add(Math.Min(max, preferred));
             return sizes.OrderBy(n => n).ToArray();
         }
 
-        private static double PrivateCost(SimulationConfig config, int distance, Camp source, Camp destination, double penalty)
-            => config.ImmigrationDistanceCost * distance + config.ImmigrationAttachmentCost
-                + LifestyleCost(config, source, destination) + penalty;
+        private static double PrivateCost(SimulationConfig config, int distance, Camp source, Camp destination, double penalty, bool corridorDiscount = false)
+        {
+            double distCost = config.ImmigrationDistanceCost * distance;
+            if (corridorDiscount && ChalcolithicScalingEnabled(config))
+                distCost *= config.Chalcolithic.ImmigrationCorridorDistanceMultiplier;
+            return distCost + config.ImmigrationAttachmentCost + LifestyleCost(config, source, destination) + penalty;
+        }
 
         private static double PolityImmigrationDiscount(WorldState w, Camp source, Camp destination)
         {
@@ -310,7 +395,25 @@ namespace Anthropocene.Simulation
         private static SocialRelocationPolicy PolicyFor(WorldState w, Camp source, Camp destination, int distance, double penalty, Context context)
         {
             var cfg = w.Config;
-            double baseCost = PrivateCost(cfg, distance, source, destination, penalty);
+            bool corridorDiscount = false;
+            if (ChalcolithicScalingEnabled(cfg) && source != null && destination != null && source.Id != destination.Id)
+            {
+                bool river, sailing;
+                if (context != null)
+                {
+                    context.CorridorStatus(source, destination, out river, out sailing, out _);
+                }
+                else
+                {
+                    var corridors = TradeCorridorIndex.For(w);
+                    river = corridors.SameRiverBasin(source.Tile, destination.Tile);
+                    bool sailCap = (source.People != null && source.People.HasTech(NeolithicTech.Sailing))
+                        || (destination.People != null && destination.People.HasTech(NeolithicTech.Sailing));
+                    sailing = sailCap && corridors.SharesSeaComponent(source.Tile, destination.Tile);
+                }
+                corridorDiscount = river || sailing;
+            }
+            double baseCost = PrivateCost(cfg, distance, source, destination, penalty, corridorDiscount);
             bool warfare = WarfareEconomy.Enabled(cfg);
             double warfareCost = warfare ? WarfareEconomy.ImmigrationCostDelta(cfg, destination) : 0;
             bool polities = PolityEconomy.Enabled(w);
@@ -354,11 +457,13 @@ namespace Anthropocene.Simulation
             EmploymentOpportunityMatch pendingOpportunity, out WorkforceTransfer transfer)
         {
             var cfg = context.World.Config; int residents = source.Population;
+            int distance = context.World.Map.Distance(source.Tile, destination.Tile);
+            bool sharedOverlap = cfg.SharedRelocationFoodEnabled && distance <= Math.Max(cfg.GatherRadius, 1) + cfg.GatherRadius;
             var sourceProjection = context.Source(source, movers);
             transfer = sourceProjection.Workforce;
             double fraction = residents > 0 ? movers / (double)residents : 0;
-            var sourceAfter = sourceProjection.Forecast;
-            var sourceNoMove = cfg.SharedRelocationFoodEnabled?null:context.Baseline(source);
+            var sourceAfter = sharedOverlap ? null : sourceProjection.Forecast.Value;
+            var sourceNoMove = sharedOverlap ? null : context.Baseline(source);
 
             int destinationBeforePopulation = destination.Population + pendingPopulation;
             var destinationWorkers = WorkforceTransfer.Copy(destination.Workforce);
@@ -378,7 +483,7 @@ namespace Anthropocene.Simulation
                 destinationAfterWorkers, null, deficit, context.Forecasts.DensityOffset(destination));
             SocialSettlementState sharedBefore = null;
             Context.PairBaseline sharedPair = null;
-            if(cfg.SharedRelocationFoodEnabled)
+            if (sharedOverlap)
             {
                 var beforeSource=SocialRelocationForecastCache.Existing(source,residents,source.PlantFood,source.AnimalFood,source.AquaticFood,source.Workforce,
                     densityPopulationOffset:context.Forecasts.DensityOffset(source));
@@ -405,8 +510,7 @@ namespace Anthropocene.Simulation
                 SocialRelocationDestination.ExistingSettlement, transfer.MoverComposition, pendingReservations);
             var opportunity = EmploymentOpportunityMatcher.Match(context.Opportunities, request);
             var destinationOpportunity = EmploymentOpportunityMatch.Combine(pendingOpportunity, opportunity);
-            var policy = PolicyFor(context.World, source, destination,
-                context.World.Map.Distance(source.Tile, destination.Tile),
+            var policy = PolicyFor(context.World, source, destination, distance,
                 ReturnPenalty(context.World, source, destination), context);
 
             // Exact mover-gate screen: the destination's utility cannot exceed
@@ -909,13 +1013,34 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
-            var participants = new HashSet<int>(taken);
+            bool chalcoScaling = ChalcolithicScalingEnabled(w.Config);
+            double minBlockShare = chalcoScaling ? Numbers.Clamp(w.Config.Chalcolithic.ImmigrationFissionBlockMinShare, 0, 0.25) : 0;
+            double dilutionWeight = chalcoScaling ? Numbers.Clamp(w.Config.Chalcolithic.ImmigrationCulturalDilutionWeight, 0, 1) : 0;
+            var participants = chalcoScaling ? new HashSet<int>() : new HashSet<int>(taken);
             var accepted = ordered.Where(i => i.Accepted > 0).ToArray();
             Prune(w);
             if (accepted.Length > 0)
             {
                 var demographics = new Dictionary<int, DemographicReport>();
                 foreach (var d in record.Demographics) demographics[d.Camp] = d;
+                Dictionary<int, double> frozenP = null, frozenM = null;
+                Dictionary<int, int> destStayPop = null, destIncomingM = null;
+                Dictionary<int, double> destIncomingMP = null, destIncomingMM = null;
+                if (chalcoScaling)
+                {
+                    frozenP = new Dictionary<int, double>(camps.Length);
+                    frozenM = new Dictionary<int, double>(camps.Length);
+                    for (int i = 0; i < camps.Length; i++)
+                    {
+                        var campRef = camps[i];
+                        frozenP[campRef.Id] = ClampFinite(campRef.CivicStratification, -1, 1);
+                        frozenM[campRef.Id] = ClampFinite(campRef.CivicMartialEthos, -1, 1);
+                    }
+                    destStayPop = new Dictionary<int, int>();
+                    destIncomingM = new Dictionary<int, int>();
+                    destIncomingMP = new Dictionary<int, double>();
+                    destIncomingMM = new Dictionary<int, double>();
+                }
                 // Commit simultaneously: every departure from the frozen residents and stores first, then every arrival.
                 foreach (var intent in accepted.OrderBy(i => i.Source.Id))
                 {
@@ -932,6 +1057,46 @@ namespace Anthropocene.Simulation
                         intent.FoodDeficitYears = source.FoodDeficitYears; intent.DeficitSeverity = source.DeficitSeverity;
                     }
                     if (demographics.TryGetValue(source.Id, out var report)) report.Emigrated += m;
+                    if (chalcoScaling && m >= Math.Ceiling(intent.Residents * minBlockShare - 1e-9))
+                        participants.Add(source.Id);
+                }
+                if (chalcoScaling)
+                {
+                    // Capture post-departure incumbent population and accumulate incoming cultural mass across all simultaneous arrivals.
+                    foreach (var intent in accepted)
+                    {
+                        var dst = intent.Destination;
+                        if (!destStayPop.ContainsKey(dst.Id)) destStayPop[dst.Id] = dst.Population;
+                        int m = intent.Accepted;
+                        destIncomingM[dst.Id] = (destIncomingM.TryGetValue(dst.Id, out int pm) ? pm : 0) + m;
+                        destIncomingMP[dst.Id] = (destIncomingMP.TryGetValue(dst.Id, out double pmp) ? pmp : 0) + m * frozenP[intent.Source.Id];
+                        destIncomingMM[dst.Id] = (destIncomingMM.TryGetValue(dst.Id, out double pmm) ? pmm : 0) + m * frozenM[intent.Source.Id];
+                    }
+                    bool civicOn = CivicGovernance.Enabled(w.Config);
+                    bool warfareOn = WarfareEconomy.Enabled(w.Config);
+                    foreach (int dstId in destIncomingM.Keys.OrderBy(id => id))
+                    {
+                        int sumM = destIncomingM[dstId];
+                        int stayPop = destStayPop[dstId];
+                        if (sumM >= Math.Ceiling(stayPop * minBlockShare - 1e-9))
+                            participants.Add(dstId);
+                        if (dilutionWeight > 0 && sumM > 0 && context.CampsById.TryGetValue(dstId, out var dst))
+                        {
+                            double wBlend = (dilutionWeight * sumM) / (stayPop + dilutionWeight * sumM);
+                            if (civicOn)
+                            {
+                                double meanSrcP = destIncomingMP[dstId] / sumM;
+                                double p0 = frozenP[dstId];
+                                dst.CivicStratification = Numbers.Clamp(p0 + wBlend * (meanSrcP - p0), -1, 1);
+                            }
+                            if (warfareOn)
+                            {
+                                double meanSrcM = destIncomingMM[dstId] / sumM;
+                                double m0 = frozenM[dstId];
+                                dst.CivicMartialEthos = Numbers.Clamp(m0 + wBlend * (meanSrcM - m0), -1, 1);
+                            }
+                        }
+                    }
                 }
                 foreach (var intent in accepted)
                 {
@@ -954,7 +1119,8 @@ namespace Anthropocene.Simulation
                     if (demographics.TryGetValue(destination.Id, out var report)) report.Immigrated += m;
                     ContactKnowledge.RecordMigration(w, source.People, destination);
                     ContactKnowledge.RecordMigration(w, destination.People, source);
-                    participants.Add(destination.Id); metrics.ImmigrationMigrants += m;
+                    if (!chalcoScaling) participants.Add(destination.Id);
+                    metrics.ImmigrationMigrants += m;
                     var migration = new MigrationReport
                     {
                         Turn = w.Turn, SourceCamp = source.Id, DestinationCamp = destination.Id, SourceSociety = source.SocietyId, DestinationSociety = destination.SocietyId,
@@ -972,6 +1138,17 @@ namespace Anthropocene.Simulation
                             > (legacyDecision ? intent.QualitySource : intent.Decision.SourceNoMove.QoL)
                             && intent.DestinationMortalityAfter > intent.SourceMortalityBefore + 1e-12
                     };
+                    if (chalcoScaling)
+                    {
+                        migration.SourceStratification = frozenP[source.Id];
+                        migration.SourceMartialEthos = frozenM[source.Id];
+                        migration.DestinationStratificationBefore = frozenP[destination.Id];
+                        migration.DestinationStratificationAfter = ClampFinite(destination.CivicStratification, -1, 1);
+                        migration.DestinationMartialEthosBefore = frozenM[destination.Id];
+                        migration.DestinationMartialEthosAfter = ClampFinite(destination.CivicMartialEthos, -1, 1);
+                        migration.RiverCorridor = intent.RiverCorridor;
+                        migration.SailingCorridor = intent.SailingCorridor;
+                    }
                     if (intent.Decision != null)
                     {
                         migration.MoverUtilityChange = intent.Decision.MoverUtilityChange;
@@ -1091,7 +1268,10 @@ namespace Anthropocene.Simulation
             if (camp.Population < cfg.ImmigrationSourceFloor + cfg.ImmigrationMinimumGroup) return e;
             var visible = context.Index.VisibleCached(camp.Player);
             var memory = ContactKnowledge.Remembers(camp.People) ? camp.People.Memory : null;
-            double qi = context.Quality[camp.Id]; Camp best = null; double bestUtility = double.NegativeInfinity, bestQuality = 0, bestPenalty = 0; int bestDistance = 0, bestSize = 0;
+            double qi = context.Quality[camp.Id]; Camp best = null;
+            double bestUtility = double.NegativeInfinity, bestRank = double.NegativeInfinity, bestQuality = 0, bestPenalty = 0;
+            int bestDistance = 0, bestSize = 0;
+            bool bestRiver = false, bestSailing = false;
             SocialRelocationEvaluation bestDecision = null;
             WorkforceTransfer bestTransfer = null;
             void Record(SocialRelocationEvaluation decision)
@@ -1108,45 +1288,150 @@ namespace Anthropocene.Simulation
             // member removes the obsolete monotonicity assumption.
             int maxGroup = MaxGroup(cfg, camp); if (maxGroup < cfg.ImmigrationMinimumGroup) return e;
             double perPerson = CarriedPerPerson(cfg, camp);
-            foreach (int tile in w.Map.Radius(camp.Tile, cfg.ImmigrationRadius).OrderBy(n => n))
+
+            void ScoreDestination(Camp c, int distance, bool river, bool sailing)
             {
-                if (!context.CampsByTile.TryGetValue(tile, out var here)) continue;
-                foreach (var c in here)
+                e.Candidates++; PhaseProfile.Count("ImmigrationPairs");
+                double qj = context.Quality[c.Id]; double penalty = ReturnPenalty(w, camp, c);
+                var maxDecision = Decide(context, camp, c, maxGroup, 0, 0, 0, 0, null, 0, null,
+                    null, out var maxTransfer);
+                Record(maxDecision);
+                int preferred = Math.Min(maxGroup, Size(cfg, camp.Population, maxDecision.MoverUtilityChange));
+                SocialRelocationEvaluation chosen = null; WorkforceTransfer chosenTransfer = null; int chosenSize = 0;
+                bool chosenWithinRamp = false;
+                var candidates = CandidateSizes(cfg, camp.Population, preferred, maxGroup);
+                foreach (int size in candidates)
                 {
-                    if (c.Id == camp.Id) continue;
-                    // Known settlements only: the owner's own camps, camps in current vision, and (after the first breakthrough) remembered contacts
-                    // that have not moved or expired. A contact whose camp is no longer at its recorded tile is not found.
-                    bool known = c.SocietyId == camp.SocietyId || visible.Contains(tile);
-                    if (!known && memory != null) { var contact = memory.Find(c.Id); known = contact != null && !contact.Moved && contact.Tile == tile; }
-                    if (!known) continue;
-                    e.Candidates++; PhaseProfile.Count("ImmigrationPairs");
-                    int distance = w.Map.Distance(camp.Tile, tile); double qj = context.Quality[c.Id]; double penalty = ReturnPenalty(w, camp, c);
-                    var maxDecision = Decide(context, camp, c, maxGroup, 0, 0, 0, 0, null, 0, null,
-                        null, out var maxTransfer);
-                    Record(maxDecision);
-                    int preferred = Math.Min(maxGroup, Size(cfg, camp.Population, maxDecision.MoverUtilityChange));
-                    SocialRelocationEvaluation chosen = null; WorkforceTransfer chosenTransfer = null; int chosenSize = 0;
-                    var candidates = CandidateSizes(cfg, camp.Population, preferred, maxGroup);
-                    foreach (int size in candidates)
+                    SocialRelocationEvaluation decision; WorkforceTransfer transfer;
+                    if (size == maxGroup) { decision = maxDecision; transfer = maxTransfer; }
+                    else { decision = Decide(context, camp, c, size, 0, 0, 0, 0, null, 0, null,
+                        null, out transfer); Record(decision); }
+                    if (!decision.Accepted) continue;
+                    if (preferred > 0)
                     {
-                        SocialRelocationEvaluation decision; WorkforceTransfer transfer;
-                        if (size == maxGroup) { decision = maxDecision; transfer = maxTransfer; }
-                        else { decision = Decide(context, camp, c, size, 0, 0, 0, 0, null, 0, null,
-                            null, out transfer); Record(decision); }
-                        if (!decision.Accepted) continue;
-                        if (chosen == null || preferred > 0 && (Math.Abs(size - preferred) < Math.Abs(chosenSize - preferred)
-                                || Math.Abs(size - preferred) == Math.Abs(chosenSize - preferred) && size > chosenSize)
-                            || preferred <= 0 && (decision.MoverUtilityChange > chosen.MoverUtilityChange
-                                || decision.MoverUtilityChange == chosen.MoverUtilityChange && size > chosenSize))
+                        if (chosen == null || Math.Abs(size - preferred) < Math.Abs(chosenSize - preferred)
+                            || Math.Abs(size - preferred) == Math.Abs(chosenSize - preferred) && size > chosenSize)
                         { chosen = decision; chosenTransfer = transfer; chosenSize = size; }
                     }
-                    if (chosen == null) continue;
-                    double u = chosen.MoverUtilityChange;
+                    else if (context.ChalcoScaling)
+                    {
+                        int rampCap = Math.Max(cfg.ImmigrationMinimumGroup, Size(cfg, camp.Population, decision.MoverUtilityChange));
+                        bool withinRamp = size <= rampCap;
+                        if (chosen == null
+                            || (withinRamp && !chosenWithinRamp)
+                            || (withinRamp == chosenWithinRamp && (size > chosenSize
+                                || (size == chosenSize && decision.MoverUtilityChange > chosen.MoverUtilityChange))))
+                        { chosen = decision; chosenTransfer = transfer; chosenSize = size; chosenWithinRamp = withinRamp; }
+                    }
+                    else
+                    {
+                        if (chosen == null || decision.MoverUtilityChange > chosen.MoverUtilityChange
+                            || decision.MoverUtilityChange == chosen.MoverUtilityChange && size > chosenSize)
+                        { chosen = decision; chosenTransfer = transfer; chosenSize = size; }
+                    }
+                }
+                if (chosen == null) return;
+                double u = chosen.MoverUtilityChange;
+                if (context.ChalcoScaling)
+                {
+                    double rank = u > 0 ? u * Math.Min(1.0, chosenSize / Math.Max(1.0, camp.Population * 0.025)) : u;
+                    if (best == null || rank > bestRank
+                        || (rank == bestRank && (u > bestUtility
+                            || (u == bestUtility && (chosenSize > bestSize
+                                || (chosenSize == bestSize && (distance < bestDistance || (distance == bestDistance && c.Id < best.Id))))))))
+                    {
+                        best = c; bestRank = rank; bestUtility = u; bestQuality = qj; bestDistance = distance; bestPenalty = penalty;
+                        bestDecision = chosen; bestTransfer = chosenTransfer; bestSize = chosenSize;
+                        bestRiver = river; bestSailing = sailing;
+                    }
+                }
+                else
+                {
                     if (best == null || u > bestUtility || u == bestUtility && (distance < bestDistance || distance == bestDistance && c.Id < best.Id))
                     {
                         best = c; bestUtility = u; bestQuality = qj; bestDistance = distance; bestPenalty = penalty;
                         bestDecision = chosen; bestTransfer = chosenTransfer; bestSize = chosenSize;
                     }
+                }
+            }
+
+            if (!context.ChalcoScaling)
+            {
+                foreach (int tile in w.Map.Radius(camp.Tile, cfg.ImmigrationRadius).OrderBy(n => n))
+                {
+                    if (!context.CampsByTile.TryGetValue(tile, out var here)) continue;
+                    foreach (var c in here)
+                    {
+                        if (c.Id == camp.Id) continue;
+                        // Known settlements only: the owner's own camps, camps in current vision, and (after the first breakthrough) remembered contacts
+                        // that have not moved or expired. A contact whose camp is no longer at its recorded tile is not found.
+                        bool known = c.SocietyId == camp.SocietyId || visible.Contains(tile);
+                        if (!known && memory != null) { var contact = memory.Find(c.Id); known = contact != null && !contact.Moved && contact.Tile == tile; }
+                        if (!known) continue;
+                        ScoreDestination(c, w.Map.Distance(camp.Tile, tile), false, false);
+                    }
+                }
+            }
+            else
+            {
+                var seen = new HashSet<int>();
+                var dests = new List<(Camp Dest, int Distance, bool River, bool Sailing)>();
+                void TryAdd(Camp c, int dist, bool requireCorridor)
+                {
+                    if (c == null || c.Id == camp.Id || c.Population <= 0 || seen.Contains(c.Id)) return;
+                    context.CorridorStatus(camp, c, out bool river, out bool sailing, out bool samePolity);
+                    if (requireCorridor && dist > EffectiveMaxDistance(cfg, river, sailing, samePolity)) return;
+                    seen.Add(c.Id);
+                    dests.Add((c, dist, river, sailing));
+                }
+                foreach (int tile in w.Map.Radius(camp.Tile, cfg.ImmigrationRadius).OrderBy(n => n))
+                {
+                    if (!context.CampsByTile.TryGetValue(tile, out var here)) continue;
+                    int dist = w.Map.Distance(camp.Tile, tile);
+                    foreach (var c in here)
+                    {
+                        if (c.Id == camp.Id) continue;
+                        bool known = c.SocietyId == camp.SocietyId || visible.Contains(tile);
+                        if (!known && memory != null) { var contact = memory.Find(c.Id); known = contact != null && !contact.Moved && contact.Tile == tile; }
+                        if (!known) continue;
+                        TryAdd(c, dist, false);
+                    }
+                }
+                if (memory?.Contacts != null)
+                {
+                    for (int i = 0; i < memory.Contacts.Count; i++)
+                    {
+                        var contact = memory.Contacts[i];
+                        if (contact == null || contact.Moved || contact.Tile < 0 || contact.Tile >= w.Tiles.Length) continue;
+                        if (!context.CampsById.TryGetValue(contact.Camp, out var c) || c.Tile != contact.Tile) continue;
+                        int dist = w.Map.Distance(camp.Tile, c.Tile);
+                        if (dist > cfg.ImmigrationRadius) TryAdd(c, dist, true);
+                    }
+                }
+                if (context.CampsBySociety != null && context.CampsBySociety.TryGetValue(camp.SocietyId, out var socCamps))
+                {
+                    for (int i = 0; i < socCamps.Count; i++)
+                    {
+                        var c = socCamps[i];
+                        if (c.Id == camp.Id) continue;
+                        int dist = w.Map.Distance(camp.Tile, c.Tile);
+                        if (dist > cfg.ImmigrationRadius) TryAdd(c, dist, true);
+                    }
+                }
+                if (context.PolityPartners != null && context.PolityPartners.TryGetValue(camp.Id, out var partners))
+                {
+                    for (int i = 0; i < partners.Count; i++)
+                    {
+                        if (!context.CampsById.TryGetValue(partners[i], out var c)) continue;
+                        int dist = w.Map.Distance(camp.Tile, c.Tile);
+                        if (dist > cfg.ImmigrationRadius) TryAdd(c, dist, true);
+                    }
+                }
+                dests.Sort((a, b) => a.Dest.Id.CompareTo(b.Dest.Id));
+                for (int i = 0; i < dests.Count; i++)
+                {
+                    var d = dests[i];
+                    ScoreDestination(d.Dest, d.Distance, d.River, d.Sailing);
                 }
             }
             if (best == null) return e;
@@ -1155,7 +1440,8 @@ namespace Anthropocene.Simulation
                 Source = camp, Destination = best, Residents = camp.Population, DestinationResidents = best.Population,
                 Distance = bestDistance, Size = bestSize, QualitySource = qi, QualityDestination = bestQuality,
                 Utility = bestUtility, Penalty = bestPenalty, CarriedPerPerson = perPerson, Plant = camp.PlantFood,
-                Animal = camp.AnimalFood, Aquatic = camp.AquaticFood, Decision = bestDecision, Workforce = bestTransfer
+                Animal = camp.AnimalFood, Aquatic = camp.AquaticFood, Decision = bestDecision, Workforce = bestTransfer,
+                RiverCorridor = bestRiver, SailingCorridor = bestSailing
             };
             return e;
         }

@@ -53,6 +53,7 @@ internal static class ChalcolithicColonizationChecks
         SimultaneousContentionAndSmoothCalendarCooldown();
         UnifiedAgencyParitySaveAndParallelDeterminism();
         CivicSpectrumPolityBalanceChecks();
+        ImmigrationCulturalDilutionAndScalingChecks();
         Console.WriteLine("PASS: " + checks + " Chalcolithic Colonization assertions");
         return checks;
     }
@@ -1110,5 +1111,304 @@ internal static class ChalcolithicColonizationChecks
         CivicGovernance.Close(wIsoB, new TurnRecord(), 20.0);
         Near(isoB0.LastEnvironmentalStratification, isoA0.LastEnvironmentalStratification,
              "PolitiesEnabled=false ignores polity graph in CivicGovernance.Close P_env");
+    }
+
+    // ---- 10. ImmigrationCulturalDilutionAndScalingChecks ----
+
+    private static void ImmigrationCulturalDilutionAndScalingChecks()
+    {
+        void AddContact(WorldState w, Camp observer, Camp other)
+            => ContactKnowledge.MemoryOf(w, observer.People).Upsert(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Sighting);
+
+        TurnRecord RunImm(WorldState w, out HashSet<int> excluded, PhaseExecution exec = null)
+        {
+            var rec = new TurnRecord { Turn = w.Turn };
+            foreach (var c in w.Camps)
+                rec.Demographics.Add(new DemographicReport { Camp = c.Id, StartingPopulation = c.Population, EndingPopulation = c.Population });
+            excluded = Immigration.Resolve(w, rec, exec ?? new PhaseExecution(), new ResolutionMetrics());
+            return rec;
+        }
+
+        WorldState MakeImmWorld(bool scaling, int players = 4, int width = 36, int height = 18, bool sharedFood = false)
+        {
+            var w = BuildWorld(colonization: false, polities: true, governance: true, players: players, width: width, height: height);
+            w.Config.ImmigrationEnabled = true;
+            w.Config.FissionEnabled = false;
+            w.Config.SharedRelocationFoodEnabled = sharedFood;
+            w.Config.Chalcolithic.ImmigrationScalingEnabled = scaling;
+            w.Config.Neolithic.CohesionBandScale = 5000;
+            return w;
+        }
+
+        void PrepRichDestination(Camp d)
+        {
+            d.WaterNeedsMetRatio = 1.0;
+            d.PlantFood = 1e9;
+            d.AnimalFood = 1e8;
+            d.AquaticFood = 1e7;
+            d.Inventory.Cloth = 1e8;
+            d.Inventory.AnimalFabric = 0;
+            d.Inventory.LightHousingUnits = 1e8;
+            d.ImmigrationPolicy = ImmigrationPolicy.Open;
+            d.RudimentaryExpectation = 0.5;
+        }
+
+        void PrepPoorSource(Camp s)
+        {
+            s.WaterNeedsMetRatio = 0.05;
+            s.PlantFood = 1e9;
+            s.AnimalFood = 1e8;
+            s.AquaticFood = 1e7;
+            s.Inventory.Cloth = 1e8;
+            s.Inventory.AnimalFabric = 0;
+            s.Inventory.LightHousingUnits = 1e8;
+            s.RudimentaryExpectation = 0.5;
+        }
+
+        // (a) Opt-in isolation & config validation
+        Check(!new ChalcolithicSettings().ImmigrationScalingEnabled, "default ChalcolithicSettings.ImmigrationScalingEnabled is false");
+        var cfgJson = LoadConfigJson("ChalcolithicOpeningConfig.json");
+        cfgJson.Validate(); checks++;
+        Check(cfgJson.Chalcolithic.ImmigrationScalingEnabled, "ChalcolithicOpeningConfig.json enables ImmigrationScalingEnabled");
+        Near(cfgJson.Chalcolithic.ImmigrationCulturalDilutionWeight, 1.0, "ImmigrationCulturalDilutionWeight default");
+        Check(cfgJson.Chalcolithic.ImmigrationRiverRangeBonus == 4, "ImmigrationRiverRangeBonus default");
+        Check(cfgJson.Chalcolithic.ImmigrationSailingRangeBonus == 6, "ImmigrationSailingRangeBonus default");
+        Check(cfgJson.Chalcolithic.ImmigrationPolityRangeBonus == 4, "ImmigrationPolityRangeBonus default");
+        Near(cfgJson.Chalcolithic.ImmigrationCorridorDistanceMultiplier, 0.5, "ImmigrationCorridorDistanceMultiplier default");
+        Near(cfgJson.Chalcolithic.ImmigrationFissionBlockMinShare, 0.08, "ImmigrationFissionBlockMinShare default");
+
+        foreach (Action mutate in new Action[]
+        {
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationCulturalDilutionWeight = 1.1; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationRiverRangeBonus = 13; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationSailingRangeBonus = -1; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationPolityRangeBonus = 13; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationCorridorDistanceMultiplier = 0.0; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.ImmigrationFissionBlockMinShare = 0.30; c.Validate(); },
+            () => { var c = LoadConfigJson("ChalcolithicOpeningConfig.json"); c.Chalcolithic.GovernanceEnabled = false; c.Chalcolithic.ImmigrationCulturalDilutionWeight = 1.5; c.Validate(); }
+        })
+            ExpectThrows<ArgumentException>(mutate, "invalid Chalcolithic immigration setting rejected by Validate");
+
+        // Disabled -> zero cultural dilution
+        var wOff = MakeImmWorld(scaling: false, players: 2);
+        var sOff = AddVillage(wOff, 0, 8, 8, population: 300);
+        var dOff = AddVillage(wOff, 1, 10, 8, population: 300);
+        PrepPoorSource(sOff); PrepRichDestination(dOff);
+        sOff.CivicStratification = 0.85; sOff.CivicMartialEthos = 0.75;
+        dOff.CivicStratification = -0.50; dOff.CivicMartialEthos = -0.40;
+        AddContact(wOff, sOff, dOff);
+        var rOff = RunImm(wOff, out _);
+        Check(rOff.Migrations.Count == 1, "disabled-scaling fixture migrates");
+        Near(dOff.CivicStratification, -0.50, "disabled scaling performs zero P dilution");
+        Near(dOff.CivicMartialEthos, -0.40, "disabled scaling performs zero M dilution");
+
+        // (b) Exact mass-weighted cultural dilution (multi-source simultaneous arrivals, C unchanged)
+        var wDil = MakeImmWorld(scaling: true, players: 3);
+        var s1 = AddVillage(wDil, 0, 8, 8, population: 300);
+        var s2 = AddVillage(wDil, 1, 12, 8, population: 400);
+        var dst = AddVillage(wDil, 2, 10, 8, population: 300);
+        PrepPoorSource(s1); PrepPoorSource(s2); PrepRichDestination(dst);
+        s1.CivicStratification = 0.80; s1.CivicMartialEthos = 0.70;
+        s2.CivicStratification = -0.60; s2.CivicMartialEthos = -0.50;
+        dst.CivicStratification = 0.00; dst.CivicMartialEthos = 0.00; dst.CivicComplexity = 0.60;
+        AddContact(wDil, s1, dst); AddContact(wDil, s2, dst);
+        double p0 = dst.CivicStratification, m0 = dst.CivicMartialEthos, c0 = dst.CivicComplexity;
+        int nStay = dst.Population;
+        var rDil = RunImm(wDil, out _);
+        Check(rDil.Migrations.Count == 2, "both simultaneous sources arrive at dst");
+        double expectedP = (nStay * p0 + rDil.Migrations.Sum(x => x.Migrants * x.SourceStratification)) / (nStay + rDil.Migrations.Sum(x => x.Migrants));
+        double expectedM = (nStay * m0 + rDil.Migrations.Sum(x => x.Migrants * x.SourceMartialEthos)) / (nStay + rDil.Migrations.Sum(x => x.Migrants));
+        Near(dst.CivicStratification, expectedP, "simultaneous multi-source P mass-weighted blend", 1e-12);
+        Near(dst.CivicMartialEthos, expectedM, "simultaneous multi-source M mass-weighted blend", 1e-12);
+        Near(dst.CivicComplexity, c0, "CivicComplexity C unchanged by immigration dilution", 1e-12);
+        foreach (var rep in rDil.Migrations)
+        {
+            Near(rep.DestinationStratificationBefore, p0, "MigrationReport records DestinationStratificationBefore", 1e-12);
+            Near(rep.DestinationStratificationAfter, expectedP, "MigrationReport records DestinationStratificationAfter", 1e-12);
+            Near(rep.DestinationMartialEthosBefore, m0, "MigrationReport records DestinationMartialEthosBefore", 1e-12);
+            Near(rep.DestinationMartialEthosAfter, expectedM, "MigrationReport records DestinationMartialEthosAfter", 1e-12);
+        }
+
+        // Multi-hop chain A -> B -> C uses frozen pre-commit (P_B, M_B) for C, not post-arrival B'
+        var wChain = MakeImmWorld(scaling: true, players: 3, width: 32, height: 18);
+        var cA = AddVillage(wChain, 0, 6, 8, population: 300);
+        var cB = AddVillage(wChain, 1, 8, 8, population: 300);
+        var cC = AddVillage(wChain, 2, 10, 8, population: 300);
+        PrepPoorSource(cA); PrepRichDestination(cB); PrepRichDestination(cC);
+        cB.WaterNeedsMetRatio = 0.35; // worse than C (1.0), better than A (0.05) -> A->B and B->C simultaneously
+        cA.CivicStratification = 0.90; cA.CivicMartialEthos = 0.80;
+        cB.CivicStratification = -0.20; cB.CivicMartialEthos = -0.10;
+        cC.CivicStratification = 0.10; cC.CivicMartialEthos = 0.10;
+        AddContact(wChain, cA, cB); AddContact(wChain, cB, cC);
+        var rChain = RunImm(wChain, out _);
+        var mAB = rChain.Migrations.FirstOrDefault(x => x.SourceCamp == cA.Id && x.DestinationCamp == cB.Id);
+        var mBC = rChain.Migrations.FirstOrDefault(x => x.SourceCamp == cB.Id && x.DestinationCamp == cC.Id);
+        Check(mAB != null && mBC != null, "multi-hop chain emits simultaneous A->B and B->C flows");
+        Near(mBC.SourceStratification, -0.20, "multi-hop B->C uses frozen pre-commit P_B", 1e-12);
+        Near(mBC.SourceMartialEthos, -0.10, "multi-hop B->C uses frozen pre-commit M_B", 1e-12);
+        Near(cC.CivicStratification, (300 * 0.10 + mBC.Migrants * (-0.20)) / (300 + mBC.Migrants), "C diluted by frozen P_B", 1e-12);
+
+        // (c) Sizing collapse fix (preferred == 0 picks largest ramp-consistent size instead of m == 4)
+        WorldState BuildSizingFixture(bool scaling)
+        {
+            var w = MakeImmWorld(scaling: scaling, players: 2, width: 32, height: 18);
+            w.Config.Neolithic.CohesionBandScale = 1500;
+            var src = AddVillage(w, 0, 8, 8, population: 2500);
+            var dest = AddVillage(w, 1, 11, 8, population: 2500);
+            PrepPoorSource(src); PrepRichDestination(dest);
+            src.WaterNeedsMetRatio = 0.78;
+            src.RudimentaryExpectation = 1.0;
+            dest.ImmigrationPolicy = ImmigrationPolicy.Neutral;
+            dest.RudimentaryExpectation = 1.0;
+            dest.Workforce = new PopulationLedger();
+            double years = w.Config.TurnDays / w.Config.DaysPerYear;
+            dest.Inventory.Cloth = 1.06
+                * PhysicalDemography.BirthOnlyPersonYears(2500, w.Config.BaseBirthRate * PhysicalDemography.FertilityFactor(w, dest), years)
+                * PhysicalDemography.ClothingPerPersonYear(w.Config);
+            AddContact(w, src, dest);
+            return w;
+        }
+        var wSzOn = BuildSizingFixture(true);
+        var wSzOff = BuildSizingFixture(false);
+        var rSzOn = RunImm(wSzOn, out _);
+        var rSzOff = RunImm(wSzOff, out _);
+        Check(rSzOn.Migrations.Count == 1 && rSzOff.Migrations.Count == 1, "sizing-collapse fixture emits flow in both modes");
+        Check(rSzOff.Migrations[0].Migrants == 4, "legacy sizing collapses to m=4 when preferred==0 (got " + rSzOff.Migrations[0].Migrants + ")");
+        Check(rSzOn.Migrations[0].Migrants >= 25 && rSzOn.Migrations[0].Migrants > rSzOff.Migrations[0].Migrants,
+            "Chalcolithic sizing avoids m=4 collapse (on=" + rSzOn.Migrations[0].Migrants + " vs off=" + rSzOff.Migrations[0].Migrants + ")");
+
+        // Fission-exclusion threshold: rejected intent & < min share flow do not exclude; >= min share flow excludes
+        var wFiss = MakeImmWorld(scaling: true, players: 2, width: 32, height: 18);
+        var fs = AddVillage(wFiss, 0, 8, 8, population: 600);
+        var fd = AddVillage(wFiss, 1, 10, 8, population: 600);
+        PrepPoorSource(fs); PrepRichDestination(fd);
+        fs.WaterNeedsMetRatio = 0.90; // small utility gap -> small flow (< 8% default)
+        AddContact(wFiss, fs, fd);
+        var rFissLow = RunImm(wFiss, out var exclLow);
+        Check(rFissLow.Migrations.Count == 1 && rFissLow.Migrations[0].Migrants < Math.Ceiling(600 * 0.08 - 1e-9),
+            "low-share fixture emits flow strictly below 8% default threshold (count=" + rFissLow.Migrations.Count + ", m=" + (rFissLow.Migrations.Count > 0 ? rFissLow.Migrations[0].Migrants : 0) + ")");
+        Check(!exclLow.Contains(fs.Id) && !exclLow.Contains(fd.Id), "flow below ImmigrationFissionBlockMinShare does not exclude camps from fission");
+        // Verify a rejected intent does not exclude camps from fission
+        var wFissRej = MakeImmWorld(scaling: true, players: 2, width: 32, height: 18);
+        var frs = AddVillage(wFissRej, 0, 8, 8, population: 400);
+        var frd = AddVillage(wFissRej, 1, 10, 8, population: 400);
+        PrepPoorSource(frs); PrepRichDestination(frd);
+        frd.WaterNeedsMetRatio = 0.10; // worse than source or near-equal so intent rejected
+        frs.WaterNeedsMetRatio = 0.12;
+        AddContact(wFissRej, frs, frd);
+        var rFissRej = RunImm(wFissRej, out var exclRej);
+        Check(rFissRej.Migrations.Count == 0 && !exclRej.Contains(frs.Id) && !exclRej.Contains(frd.Id),
+            "rejected migration intent does not exclude camps from fission");
+        // Now verify a >= 8% flow DOES exclude both source and destination
+        var wFissBlk = MakeImmWorld(scaling: true, players: 2, width: 32, height: 18);
+        var fsb = AddVillage(wFissBlk, 0, 8, 8, population: 400);
+        var fdb = AddVillage(wFissBlk, 1, 10, 8, population: 400);
+        PrepPoorSource(fsb); PrepRichDestination(fdb);
+        AddContact(wFissBlk, fsb, fdb);
+        var rFissBlk = RunImm(wFissBlk, out var exclBlk);
+        Check(rFissBlk.Migrations.Count == 1 && rFissBlk.Migrations[0].Migrants >= 32, "substantial flow moves >= 8%");
+        Check(exclBlk.Contains(fsb.Id) && exclBlk.Contains(fdb.Id), "flow >= ImmigrationFissionBlockMinShare excludes both source and destination from fission");
+
+        // (d) Civic/sanitation construction forecast credit & AuditBounds soundness on a 4,000-person city
+        var wCiv = MakeImmWorld(scaling: true, players: 2, width: 32, height: 18);
+        wCiv.Config.Neolithic.CohesionBandScale = 500;
+        var cs = AddVillage(wCiv, 0, 8, 8, population: 800);
+        var cd = AddVillage(wCiv, 1, 11, 8, population: 4000);
+        PrepPoorSource(cs); PrepRichDestination(cd);
+        GrantCivic(wCiv, cd, complexity: 0.90, accounting: true, stewards: 180, stratification: -0.20);
+        cd.CivicCapital = CivicGovernance.RequiredCivicCapital(wCiv, cd) * 0.85;
+        cd.SanitationWaterRatio = 1.0;
+        cd.Inventory.HousingMaterial = 4000;
+        cd.Inventory.Wood = 4000;
+        SetRole(cd, WorkforceRoles.Builder, 200);
+        AddContact(wCiv, cs, cd);
+        bool prevAudit = SocialRelocationForecastCache.AuditBounds;
+        try
+        {
+            SocialRelocationForecastCache.AuditBounds = true;
+            var rCiv = RunImm(wCiv, out _);
+            Check(rCiv.Migrations.Count == 1 && rCiv.Migrations[0].Migrants >= 20,
+                "4000-pop civic city with spare builders/materials passes AuditBounds and accepts meaningful inflow (m="
+                + (rCiv.Migrations.Count > 0 ? rCiv.Migrations[0].Migrants : 0) + ")");
+        }
+        finally
+        {
+            SocialRelocationForecastCache.AuditBounds = prevAudit;
+        }
+
+        // (e) River, Sailing, and Polity corridor immigration reach (> ImmigrationRadius = 4)
+        var wRiv = MakeImmWorld(scaling: true, players: 2, width: 36, height: 18);
+        var rSrc = AddVillage(wRiv, 0, 6, 8, population: 300);
+        var rDst = AddVillage(wRiv, 1, 13, 8, population: 300); // dist 7 (<= 4 + 4 = 8)
+        PrepPoorSource(rSrc); PrepRichDestination(rDst);
+        AddDualRiverChain(wRiv, 6, 8, 7);
+        AddContact(wRiv, rSrc, rDst);
+        var rRiv = RunImm(wRiv, out _);
+        Check(rRiv.Migrations.Count == 1 && rRiv.Migrations[0].RiverCorridor, "same-basin river corridor enables distance-7 immigration");
+
+        var wRivOff = MakeImmWorld(scaling: false, players: 2, width: 36, height: 18);
+        var roSrc = AddVillage(wRivOff, 0, 6, 8, population: 300);
+        var roDst = AddVillage(wRivOff, 1, 13, 8, population: 300);
+        PrepPoorSource(roSrc); PrepRichDestination(roDst);
+        AddDualRiverChain(wRivOff, 6, 8, 7);
+        AddContact(wRivOff, roSrc, roDst);
+        var rRivOff = RunImm(wRivOff, out _);
+        Check(rRivOff.Migrations.Count == 0, "distance-7 river migration stays blocked when ImmigrationScalingEnabled=false");
+
+        var wSea = MakeImmWorld(scaling: true, players: 2, width: 36, height: 18);
+        var seaSrc = AddVillage(wSea, 0, 6, 8, population: 300, sailing: true);
+        var seaDst = AddVillage(wSea, 1, 15, 8, population: 300, sailing: true); // dist 9 (<= 4 + 6 = 10)
+        PrepPoorSource(seaSrc); PrepRichDestination(seaDst);
+        MakeShallowsRow(wSea, 6, 15, 9);
+        AddContact(wSea, seaSrc, seaDst);
+        var rSea = RunImm(wSea, out _);
+        Check(rSea.Migrations.Count == 1 && rSea.Migrations[0].SailingCorridor, "shared-sea Sailing corridor enables distance-9 immigration");
+
+        var wNoSail = MakeImmWorld(scaling: true, players: 2, width: 36, height: 18);
+        var nsSrc = AddVillage(wNoSail, 0, 6, 8, population: 300, sailing: false);
+        var nsDst = AddVillage(wNoSail, 1, 15, 8, population: 300, sailing: false);
+        PrepPoorSource(nsSrc); PrepRichDestination(nsDst);
+        MakeShallowsRow(wNoSail, 6, 15, 9);
+        AddContact(wNoSail, nsSrc, nsDst);
+        var rNoSail = RunImm(wNoSail, out _);
+        Check(rNoSail.Migrations.Count == 0, "distance-9 sea migration blocked without Sailing");
+
+        var wPol = MakeImmWorld(scaling: true, players: 2, width: 36, height: 18);
+        var polSrc = AddVillage(wPol, 0, 6, 8, population: 300);
+        var polDst = AddVillage(wPol, 1, 13, 8, population: 300); // dist 7 (<= 4 + 4 = 8)
+        PrepPoorSource(polSrc); PrepRichDestination(polDst);
+        var gPol = PolityEconomy.EnsureGraph(wPol);
+        var memPol = new List<int> { polSrc.Id, polDst.Id }; memPol.Sort();
+        gPol.Confederacies.Add(new Confederacy { Id = gPol.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = memPol[0], Members = memPol, Cohesion = 0.80 });
+        AddContact(wPol, polSrc, polDst);
+        var rPol = RunImm(wPol, out _);
+        Check(rPol.Migrations.Count == 1, "Confederacy link enables distance-7 immigration");
+
+        // (f) Parallel vs scalar determinism and SaveCodec roundtrip exactness with SharedRelocationFood enabled
+        WorldState MakeParWorld()
+        {
+            var w = MakeImmWorld(scaling: true, players: 4, width: 36, height: 18, sharedFood: true);
+            var a = AddVillage(w, 0, 6, 8, population: 300);
+            var b = AddVillage(w, 1, 12, 8, population: 400);
+            var c = AddVillage(w, 2, 10, 8, population: 350);
+            var d = AddVillage(w, 3, 20, 8, population: 300);
+            PrepPoorSource(a); PrepPoorSource(b); PrepRichDestination(c); PrepRichDestination(d);
+            a.CivicStratification = 0.75; a.CivicMartialEthos = 0.65;
+            b.CivicStratification = -0.55; b.CivicMartialEthos = -0.45;
+            c.CivicStratification = 0.0; c.CivicMartialEthos = 0.0;
+            AddDualRiverChain(w, 6, 8, 14);
+            AddContact(w, a, c); AddContact(w, b, c); AddContact(w, a, d);
+            return w;
+        }
+        var wp1 = MakeParWorld();
+        var wp4 = MakeParWorld();
+        RunImm(wp1, out _, new PhaseExecution(1));
+        RunImm(wp4, out _, new PhaseExecution(4, 64));
+        string fp1 = SaveCodec.Fingerprint(wp1);
+        string fp4 = SaveCodec.Fingerprint(wp4);
+        Check(fp1 == fp4, "Chalcolithic immigration is bit-exact across PhaseExecution(1) vs PhaseExecution(4, 64)");
+        byte[] saved = SaveCodec.Save(wp1);
+        var loaded = SaveCodec.Load(saved);
+        Check(SaveCodec.Fingerprint(loaded) == fp1, "SaveCodec roundtrip preserves cultural-dilution migration state bit-exactly");
     }
 }

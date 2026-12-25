@@ -883,6 +883,13 @@
     "ColonyCooldownYears": 160.0,
     "ColonyMaxProjectedOverextension": 1.05,
     "ColonyStarterHousingMaterialPerCapita": 0.15,
-    "ColonyStarterWoodPerCapita": 0.2
+    "ColonyStarterWoodPerCapita": 0.2,
+    "ImmigrationScalingEnabled": true,
+    "ImmigrationCulturalDilutionWeight": 1.0,
+    "ImmigrationRiverRangeBonus": 4,
+    "ImmigrationSailingRangeBonus": 6,
+    "ImmigrationPolityRangeBonus": 4,
+    "ImmigrationCorridorDistanceMultiplier": 0.5,
+    "ImmigrationFissionBlockMinShare": 0.08
   }
 }

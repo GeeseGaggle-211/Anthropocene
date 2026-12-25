@@ -292,6 +292,15 @@ namespace Anthropocene.Simulation
         [OptionalField] public double ColonyStarterHousingMaterialPerCapita = 0.15;
         [OptionalField] public double ColonyStarterWoodPerCapita = 0.20;
 
+        // Chalcolithic Immigration Cultural Dilution & Scaling (opt-in; false by default in C# and legacy saves)
+        [OptionalField] public bool ImmigrationScalingEnabled = false;
+        [OptionalField] public double ImmigrationCulturalDilutionWeight = 1.0;
+        [OptionalField] public int ImmigrationRiverRangeBonus = 4;
+        [OptionalField] public int ImmigrationSailingRangeBonus = 6;
+        [OptionalField] public int ImmigrationPolityRangeBonus = 4;
+        [OptionalField] public double ImmigrationCorridorDistanceMultiplier = 0.50;
+        [OptionalField] public double ImmigrationFissionBlockMinShare = 0.08;
+
         [OnDeserializing]
         private void InitializeSliceDefaults(StreamingContext context)
         {
@@ -477,6 +486,13 @@ namespace Anthropocene.Simulation
             ColonyMaxProjectedOverextension = 1.05;
             ColonyStarterHousingMaterialPerCapita = 0.15;
             ColonyStarterWoodPerCapita = 0.20;
+            ImmigrationScalingEnabled = false;
+            ImmigrationCulturalDilutionWeight = 1.0;
+            ImmigrationRiverRangeBonus = 4;
+            ImmigrationSailingRangeBonus = 6;
+            ImmigrationPolityRangeBonus = 4;
+            ImmigrationCorridorDistanceMultiplier = 0.50;
+            ImmigrationFissionBlockMinShare = 0.08;
         }
 
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -562,6 +578,19 @@ namespace Anthropocene.Simulation
                 if (!(ExportReservationDiscount < minRelayFactor))
                     throw new ArgumentException("ExportReservationDiscount must be strictly below RelayBuyFactor * RelayHopDecay^(RelayMaxHops - 1).");
             }
+
+            if (!Finite(ImmigrationCulturalDilutionWeight) || ImmigrationCulturalDilutionWeight < 0 || ImmigrationCulturalDilutionWeight > 1.0)
+                throw new ArgumentException("ImmigrationCulturalDilutionWeight must lie in [0, 1.0].");
+            if (ImmigrationRiverRangeBonus < 0 || ImmigrationRiverRangeBonus > 12)
+                throw new ArgumentException("ImmigrationRiverRangeBonus must lie in [0, 12].");
+            if (ImmigrationSailingRangeBonus < 0 || ImmigrationSailingRangeBonus > 14)
+                throw new ArgumentException("ImmigrationSailingRangeBonus must lie in [0, 14].");
+            if (ImmigrationPolityRangeBonus < 0 || ImmigrationPolityRangeBonus > 12)
+                throw new ArgumentException("ImmigrationPolityRangeBonus must lie in [0, 12].");
+            if (!Finite(ImmigrationCorridorDistanceMultiplier) || !(ImmigrationCorridorDistanceMultiplier > 0) || ImmigrationCorridorDistanceMultiplier > 1.0)
+                throw new ArgumentException("ImmigrationCorridorDistanceMultiplier must lie in (0, 1.0].");
+            if (!Finite(ImmigrationFissionBlockMinShare) || ImmigrationFissionBlockMinShare < 0 || ImmigrationFissionBlockMinShare > 0.25)
+                throw new ArgumentException("ImmigrationFissionBlockMinShare must lie in [0, 0.25].");
 
             if (WarfareEnabled)
                 ValidateWarfare();

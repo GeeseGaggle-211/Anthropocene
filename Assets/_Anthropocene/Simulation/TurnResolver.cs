@@ -345,7 +345,7 @@ namespace Anthropocene.Simulation
                 using (PhaseProfile.Scope("Colonization")) Colonization.Resolve(w, colonyOrders, record, mobile);
             bool colonized = (record.Colonies?.Count ?? 0) > coloniesBefore;
             var immigrationForecasts=socialForecasts;
-            if((w.Config.SharedRelocationFoodEnabled||colonized)&&socialForecasts!=null)
+            if((w.Config.SharedRelocationFoodEnabled||colonized||(Immigration.ChalcolithicScalingEnabled(w.Config)&&record.Migrations.Count>0))&&socialForecasts!=null)
                 socialForecasts=new SocialRelocationForecastCache(w,w.Camps);
             using (PhaseProfile.Scope("Fission")) Fission.Resolve(w, record, execution, LastMetrics, mobile, null, socialForecasts);
             if (socialForecasts != null)

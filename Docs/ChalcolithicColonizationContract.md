@@ -1,8 +1,8 @@
 # Chalcolithic Urban Fission & Deliberate Colonization — Normative Contract
 
 **Branch:** `features/chalcolithic-urban-fission-colonization` (stacked on `features/chalcolithic-copper-polities` / PR #71)  
-**Primary files:** `Assets/_Anthropocene/Simulation/Colonization.cs`, `Fission.cs`, `ContactKnowledge.cs`, `CopperEconomy.cs`, `PlanningIndex.cs`, `ObservationContract.cs`, `ActionContract.cs`, `TurnResolver.cs`, `SaveCodec.cs`, `Agents.cs`, `Model.cs`, `PolityEconomy.cs`  
-**Verification suite:** `Tools/Headless/ChalcolithicColonizationChecks.cs` (Suite #89, `--chalcolithic-colonization-only`, `146` assertions)
+**Primary files:** `Assets/_Anthropocene/Simulation/Colonization.cs`, `Fission.cs`, `ContactKnowledge.cs`, `CopperEconomy.cs`, `Immigration.cs`, `SocialRelocation.cs`, `SharedRelocationFood.cs`, `PlanningIndex.cs`, `ObservationContract.cs`, `ActionContract.cs`, `TurnResolver.cs`, `SaveCodec.cs`, `Agents.cs`, `Model.cs`, `PolityEconomy.cs`  
+**Verification suite:** `Tools/Headless/ChalcolithicColonizationChecks.cs` (Suite #89, `--chalcolithic-colonization-only`, `197` assertions)
 
 ---
 
@@ -157,3 +157,32 @@ To prevent artificial egalitarian compression of proto-capitals and peacetime ma
 - **Polity hierarchy stratification push (`CivicGovernance.cs` `CivicLocalIndex`):** One `O(P)` pass over `world.Polities.Pacts` accumulates per-overlord weight (`DirectAnnexed`/`DirectlyIntegrated`: `+0.22`, `CoercedVassal`: `+0.16`, `HegemonicClient`: `+0.12`, `PatronClient`: `+0.06`, active `SubordinateDirective`: `+0.06`), saturating via `0.58 * (-expm1(-score / 0.50))` and assigning `+0.10` district spillover to non-overlord direct subordinates (`0.0` for peer `Confederacy` members). Combined with `WarfareEconomy.StratificationPush` and clamped to `[0, 0.95]` before scaling negative `pEnv`.
 - **Friendly-polity threat exclusion & lowland peace norm (`WarfareEconomy.cs` `WarfareLocalIndex`):** One `O(P + L)` index excludes same-`Confederacy`, overlord, subordinate, and sibling-subordinate contacts from `predSum` and `targetTemptation`; softens non-predatory stronger neighbors (`k.PredatorBand == 0`) from `0.25` to `0.10`; damps settled lowland village livestock push (`0.70 -> 0.35`, preserving `0.70` for mobile/upland pastoralists); and adds a bounded commercial peace norm (`polityPeacePull = 0.14 * peace * min(1, tradeAct / 0.22)`) for peaceful `Confederacy`/`PatronClient`/`DirectAnnexed` members with `raidExp < 0.05` and `PredatorReputation < 0.15`.
 - **Owner-local AI threat & `MartialFocus` steering (`Agents.cs`):** `ComputeThreatScore` mirrors the same friendly-polity exclusion using only owner-local observation fields (`OverlordCamp`, `ConfederacyMembers`, `Subordinates`, keeping `CoercedVassal` with `LoyaltyBand <= 1` visible as a threat) and `0.10` non-predatory stronger weight; `DesiredMartialFocus` allows peaceful trade hubs (`>= 1` trade with `raidExp < 0.05`, `PredatorReputation < 0.15`, `threatScore < 0.22`) to steer `Conciliatory` with hysteresis and lowers `Martial` escalation threshold to `threatScore >= 0.55`.
+
+---
+
+## 10. Chalcolithic Immigration Cultural Dilution, Pop-Growth Scaling & Performance (`ImmigrationScalingEnabled`)
+
+### Opt-In Settings (`ChalcolithicSettings` & `ChalcolithicOpeningConfig.json`)
+All six numeric levers are validated unconditionally in `ChalcolithicSettings.Validate` (regardless of `GovernanceEnabled`). Legacy saves and `new ChalcolithicSettings()` default `ImmigrationScalingEnabled = false`.
+
+| Lever | Type | C# Default / JSON | `Validate()` Bound | Meaning |
+| --- | --- | ---: | --- | --- |
+| `ImmigrationScalingEnabled` | `bool` | `false` / `true` | — | Opt-in gate for cultural dilution, sizing/fission fixes, civic credit, and corridors |
+| `ImmigrationCulturalDilutionWeight` | `double` | `1.0` | `[0, 1.0]` | Weight `α` in simultaneous mass-weighted blending of `P` and `M` (`C` unchanged) |
+| `ImmigrationRiverRangeBonus` | `int` | `4` | `[0, 12]` | Extra hex range along same-basin river corridors (`4 + 4 = 8`) |
+| `ImmigrationSailingRangeBonus` | `int` | `6` | `[0, 14]` | Extra hex range along shared-sea Sailing corridors (`4 + 6 = 10`) |
+| `ImmigrationPolityRangeBonus` | `int` | `4` | `[0, 12]` | Extra hex range between same-Confederacy or voluntary patron/client partners (`4 + 4 = 8`) |
+| `ImmigrationCorridorDistanceMultiplier` | `double` | `0.50` | `(0, 1.0]` | Private distance cost multiplier for river/Sailing immigration corridors |
+| `ImmigrationFissionBlockMinShare` | `double` | `0.08` | `[0, 0.25]` | Minimum source emigration share or destination arrival share required to exclude a camp from same-turn `Fission.Resolve` |
+
+### Normative Behavior (when `Immigration.ChalcolithicScalingEnabled(cfg)` is true)
+- **Canonical simultaneous cultural dilution (`Immigration.Resolve`):** Captures frozen pre-commit `P` (`CivicStratification`) and `M` (`CivicMartialEthos`) for all camps, accumulates incoming cultural mass across all simultaneous accepted arrivals per destination, and blends `x' = x_0 + wBlend * (meanSrcX - x_0)` where `wBlend = (α * sumM) / (stayPop + α * sumM)` (order-invariant, multi-hop chains read frozen pre-commit source ethos, `CivicComplexity` `C` untouched because `CivicCoverage` already dilutes physically with headcount). Records optional `SourceStratification`, `SourceMartialEthos`, `DestinationStratificationBefore`/`After`, `DestinationMartialEthosBefore`/`After`, `RiverCorridor`, and `SailingCorridor` fields on `MigrationReport`.
+- **Sizing collapse fix & fission exclusion threshold (`Immigration.Evaluate` / `Resolve`):** Adds `1%` (`0.01`) to candidate fractions; when `preferred <= 0` (`maxGroup` fell below deadband), selects the largest accepted ramp-consistent size (`size <= max(minGroup, Size(u))`) rather than collapsing to maximum `MoverUtilityChange` (`m = 4`); ranks destinations by ramp-effective utility `u * min(1, chosenSize / max(1, 0.025 * pop))`. Rejected intents and flows strictly below `ImmigrationFissionBlockMinShare` (`8%` of source residents or post-departure destination stayers) do not exclude camps from same-turn `Fission.Resolve`. When migrations commit, `TurnResolver.Resolve` rebuilds `socialForecasts` before `Fission.Resolve`.
+- **Attainable civic/sanitation construction forecast credit (`SocialRelocation.cs`):** In `Forecast` (skipped when `CrowdingMitigationOverride`/`DiseaseMitigationOverride` are active or on new sites), credits remaining builder labor, `CorveeBuilderYears`, `HousingMaterial`, and unused raw `Wood`/`Clay` toward `CivicCapital` and `SanitationCapital` maintenance/construction plus nutrition-gated spare-surplus `Steward` projection, preventing artificial `+4%` crowding/disease shock spikes on well-provisioned cities. `UtilityUpperBound` bounds coverage monotonically in `[covLo, 1.0]` and `[0, SanitationWaterRatio]` (NaN-guarded to match `CivicGovernance.SanitationCoverage`).
+- **Corridor reach (`Immigration.Evaluate`):** Extends candidate discovery across remembered contacts, same-society settlements, and voluntary/confederacy polity partners up to `EffectiveMaxDistance(cfg, river, sailing, samePolity)`, applying `ImmigrationCorridorDistanceMultiplier` (`0.50×`) on river/Sailing corridors.
+
+### Universal Bit-Exact Performance Optimizations (Always Active)
+- **`SharedRelocationFood` overlap gating & tile receipt cache:** `Immigration.Decide` skips pair-coupled baseline/source recomputation when `distance > Math.Max(cfg.GatherRadius, 1) + cfg.GatherRadius` (disjoint gathering footprints); `SharedRelocationFood` caches exact tile receipts keyed by `TileClaimKey` (`<= 2` own claims, no counterpart/additional camp), cleared on `Add`.
+- **`SocialRelocationForecastCache`:** Caches `FixedHousingNow`/`FixedHousingEnd`, summed `SourceStone`/`SourceClay`/`SourceWood`, and cloth/animal-fabric/housing/light-housing recipe references on `Capacity`; scalarizes `RealizableMaterials` with proportional slack `Math.Max(1e-9, raw * 1e-9)` to skip redundant Pass-2 `MaterialEconomy.Forecast`; tightens `UtilityUpperBound` soundly using O(1) cloth/housing production bounds (including `CorveeBuilderYears` Craftsperson fallback when lacking `Construction`). Verified across all 89 suites with `--bound-audit` (`0` violations).
+- **Suite #89 Test #10 (`ImmigrationCulturalDilutionAndScalingChecks`):** Covers opt-in isolation & `GovernanceEnabled=false` validation, multi-source simultaneous dilution & multi-hop frozen ethos, `m = 4` sizing-collapse fix (`OFF = 4` vs `ON = 25`), `< 8%` / rejected-intent / `>= 8%` fission-exclusion rules, 4,000-pop civic credit + `AuditBounds`, river/Sailing/polity corridors, `PhaseExecution(1)` vs `PhaseExecution(4, 64)` bit-exactness, and `SaveCodec` roundtrip.
+

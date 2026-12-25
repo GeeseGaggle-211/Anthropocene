@@ -19,7 +19,8 @@ All Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcolithic
 | `81b7165` | **Slice D** | `GovernanceEconomy.cs`, concave-saturated Steward administrative bandwidth (zero mana, `dt`-invariant), `SubordinateDirective` integration inside `DemandControl`, `HarshSubjugation` / `ForcedNucleation` / civic-gated `DirectAnnexed` core towns, generational succession & legitimacy cycling, cultural shock posture, `IssueDirective` / `AnnexOrSubjugate`, compiled `FastJsonContractWriter` RL serialization | Suite #88 `ChalcolithicSliceDChecks` (**514** assertions) |
 | `4f5ee72` | **Polity-Scale Rebalance** | Wide progressive Steward bandwidth ladder (`0.15..0.21` Confederacy < `0.45` Patron < `0.75` Hegemonic < `1.10` Coerced < `2.20` DirectAnnexed), corridor-first ranges (`MaxConfederacyMembers = 12`, `ConfederacyBaseRange = 9`, `ConfederacyMaxSpan = 22`, `WealthTributeOverlandRange = 11`, river/Sailing bonus `6/8`, contact range `14`, `AnnexMaxEffectiveDistance = 5.0`), Chalcolithic settled-village hinterland sighting + bounded partner contact relay, logarithmic `SizeBand`/`MilitaryBand` `1..7` (with contact validator & `EstimateOwnMilitaryBand` parity), `ConfederacyMerge` (`PolityMutationKind = 10`), 2-member Delian dominance guard (`wStar >= 0.72`, `domRatio >= 2.6`), voluntary Patronage peeling from small weak leagues, conquest vassal inheritance preserving depth `<= 1`, and calibrated non-double-counted `EstimateContactBaseDefense` + BFS pruning | +5 new unit tests across Suites #87 (**492**) & #88 (**514**) |
 | `07bcb74` | **Urban Fission & Colonization** | `Colonization.cs`, opt-in `ColonizationEnabled`, mature-city organic fission (`UrbanFissionCohortCap = 180` + river/Sailing corridor reach gated at `Population >= 1200`, 9-turn urban cooldown, AI `FissionPolicy` steering), bounded river/Sailing corridor recon in `ContactKnowledge.EndTurn`, unified `OrderKind.FoundColony` (`Destination = -1`) over `<= 4` `ColonySiteTarget[]` (`SchemaVersion = 32`, `PlanningIndex.ColonyTargetsFor` cache), zero-mana conserved transfer + starter `HousingMaterial`/`Wood` deducted from founder stock + `Steward`/`Retinue` retention + `Farmer -> Gatherer`, `AutonomousClient` (`ConfederacyMember` / `PatronClient` `0.85` fallback) & civic-gated `IntegratedCore` (`DirectAnnexed` `0.88`), `SmoothCalendar` physical-day cooldown (`160 yr`), 8-turn colony & 5-turn founder fission pacing, parallel `--jobs=N` option on `--chalcolithic-ecosystem-census` + `DIM7_COLONIZATION` | Suite #89 `ChalcolithicColonizationChecks` (**139** assertions) |
-| *(this commit)* | **Civic-Polity Spectrum Rebalance** | `PolitiesEnabled`-gated `O(P)` hierarchy stratification push in `CivicGovernance.CivicLocalIndex`, `O(P+L)` friendly-polity threat exclusion & lowland peace norm in `WarfareEconomy.WarfareLocalIndex`, and owner-local ally filtering + `DesiredMartialFocus` hysteresis in `Agents.cs` (zero change when `PolitiesEnabled == false`) | +Test #9 in Suite #89 (**146** assertions) |
+| `7d1b6fd` | **Civic-Polity Spectrum Rebalance** | `PolitiesEnabled`-gated `O(P)` hierarchy stratification push in `CivicGovernance.CivicLocalIndex`, `O(P+L)` friendly-polity threat exclusion & lowland peace norm in `WarfareEconomy.WarfareLocalIndex`, and owner-local ally filtering + `DesiredMartialFocus` hysteresis in `Agents.cs` (zero change when `PolitiesEnabled == false`) | +Test #9 in Suite #89 (**146** assertions) |
+| *(this commit)* | **Immigration Cultural Dilution & Scaling** | Opt-in `ImmigrationScalingEnabled` (`CopperEconomy.cs`, `Immigration.cs`, `SocialRelocation.cs`, `TurnResolver.cs`): exact `α = 1.0` frozen-baseline simultaneous mass-weighted blending of `P` and `M` (`C` unchanged), `1%` candidate step & ramp-consistent sizing avoiding `m = 4` collapse, `ImmigrationFissionBlockMinShare = 0.08` (rejected intents & `< 8%` flows do not block fission), attainable civic/sanitation construction credit in relocation forecasts, river/Sailing/polity immigration corridors (`+4/+6/+4` hexes, `0.50×` corridor distance cost), plus universal bit-exact `SharedRelocationFood` overlap gating & tile receipt caching, `Capacity` metadata/fixed-housing caching, scalarized `RealizableMaterials` + Pass-2 skip, and tightened sound `UtilityUpperBound` (`--bound-audit` 89/89 PASS) | +Test #10 in Suite #89 (**197** assertions) |
 
 ---
 
@@ -239,3 +240,43 @@ Measured on `features/chalcolithic-urban-fission-colonization` with `Chalcolithi
 | `ProtoCapitals` `P` median (`min..max`) | `-0.18` (`-0.94..+0.65`) | **`+0.44` (`-0.74..+0.89`)** |
 | `League_Anchor` / `League_Member` `% M+` | `72.5%` / `94.9%` | **`51.4%` / `70.3%`** |
 | `Sub_DirectAnnexed` / `Sub_PatronClient` `% M+` | `87.1%` / `84.1%` | **`46.4%` / `58.7%`** |
+
+---
+
+## 7. Chalcolithic Immigration Cultural Dilution, Pop-Growth Scaling & Performance Verification
+
+Verified on `features/chalcolithic-urban-fission-colonization` with `ImmigrationScalingEnabled = true`, `ImmigrationCulturalDilutionWeight = 1.0`, `ImmigrationRiverRangeBonus = 4`, `ImmigrationSailingRangeBonus = 6`, `ImmigrationPolityRangeBonus = 4`, `ImmigrationCorridorDistanceMultiplier = 0.50`, and `ImmigrationFissionBlockMinShare = 0.08` (chosen after a 3-world sweep comparing `0.02`, `0.08`, and `0.25`; `0.08` reversed pop drag without camp explosion).
+
+### 7.1 Build, Fixed Suites & Soundness Audit
+- **Release build:** `0` errors, `2` pre-existing `CS0649` warnings (`24.95s`).
+- **Full Fixed Suite (`0 --check-timings --jobs=4`):** **89/89 PASS** (`78.8s` wall, peak `2,056 MiB`); Suite #89 `ChalcolithicColonizationChecks` = **`197` assertions PASS**.
+- **Bound Soundness Audit (`--bound-audit`):**
+  - `--bound-audit --chalcolithic-colonization-only`: **PASS** (`197` assertions, `0` violations).
+  - `--bound-audit --civic-only`: **PASS** (`4,649` assertions, `0` violations).
+  - `0 --bound-audit --jobs=4` (verified before the `0.02 -> 0.08` threshold change; `UtilityUpperBound` unchanged): **89/89 PASS**, `0` bound violations across all suites.
+- **`python3 Tools/Docs/Check-CurrentContract.py`:** **PASS**.
+
+### 7.2 Paired Live Probe (`Cont_1` & `Cont_42`, 35 Post-Opening Turns) & 500-Camp Scalar Profile
+
+| World / Setting | Pre-Fix (`imm=true` vs `false`) | Post-Fix (`blk=0.08`, `imm=true` vs `false`) | `m == 4` Share | Migrants (River) | Cultural Dilution (`mean\|ΔP\|` / `max`, `mean\|ΔM\|` / `max`) | `≥5k` City Pop Delta |
+| --- | ---: | ---: | ---: | ---: | :---: | ---: |
+| `Cont_1` | `-7,385` (`-26` camps) | **`+6,177` (`+2.02%`, `+2` camps)** | `59.9% → 15.2%` | `11,829 → 21,035` (`217` riv) | `0.0176 / 0.2412`, `0.0096 / 0.1891` | **`+11,173` (`18 → 20` cities)** |
+| `Cont_42` | `-47,186` (`-84` camps) | **`+10,825` (`+3.05%`, `+1` camp)** | `44.0% → 7.6%` | `14,606 → 37,310` (`726` riv) | `0.0184 / 0.1362`, `0.0131 / 0.1405` | **`+15,221` (`15 → 18` cities)** |
+| `Arch_101` *(sweep)* | `≥5k` `-2,866` (`-2.35%`) | `324,821` vs `330,330` (`145` vs `157` camps) | — | `18,665` (`40–52` sail at `0.02/0.25`) | — | **`+4,842` (`20 → 21` cities)** |
+
+- **500-camp scalar `PhaseProfile`:**
+  - `SharedRelocationFoodEnabled = false`: `2,038 ms → 599.6 ms` (**`3.40×` faster**), `forecasts`: `15,349 → 3,840`, `boundPruned`: `10.7% → 88.2%` (`7,239 / 8,209`).
+  - `SharedRelocationFoodEnabled = true`: `4,266 ms → 783.2 ms` (**`5.45×` faster**), `forecasts`: `21,527 → 3,840`, `boundPruned`: `7.1% → 88.2%` (`7,239 / 8,209`).
+
+### 7.3 Final 10-World Ecosystem Census (`blk = 0.08`, `--chalcolithic-ecosystem-census --jobs=4`)
+- **Conservation & saves:** `exceptions = 0`, `rejectedOrders = 0`, `invariantFailures = 0`, `saveRoundtrips = 10/10` (**PASS**).
+- **Scale & population:** `totalAlive = 1,374 / 1,388` (up from `1,246`), `totalPop = 2,588,900` (up from `2,558,872`), `fissions = 744` (up from `622`), `colonies = 356 / 356` (`100.0%` survival; `309` auto / `47` core).
+- **Polities:** `annexCaps = 127` (`corePlusRing = 67`, `directAnnexedPacts = 233`, `maxCore = 4`, `meanOmega = 0.437`, `protoMean = 3.18`), `enduringConfederacies = 136` (`693` members, `confMax = 12`, `confMean = 4.63`), `riverAcc` fracture rate `0.000` (`0/377`) vs `overlandNoAcc` `0.189` (`96/507`).
+- **Civic spectrum:** `lowM` (`n = 402`, mean pop `2,833.0`, QoL `0.826`, nutr `0.995`) vs `highM` (`n = 537`, mean pop `1,210.4`, QoL `0.783`, nutr `0.973`); all 4 quadrants active (`StratMart / EgalMart / EgalMerc / StratMerc = 26 / 771 / 502 / 75`).
+
+### 7.4 Final Master Benchmark (`--chalcolithic-master-benchmark --tier=1,2a,3`)
+- **Tier 1 (`1024×512`, `80p`, 28 turns):** `ChalcolithicFullABCD` `turnP50Ms = 790.14` (`-17.28%` vs baseline `955.19`), `turnTotalMs = 26,092.9` (`-5.21%` vs `27,527.0`), `sliceDvsCTotal = -1.05%`, `161/161` camps, `227,298` pop, **`sequentialVsDesktop4 = BIT_EXACT`**, `saveExact = True` (**`gateFull = PASS`**).
+- **Tier 2A (`500 → 3,000` camps, `PhaseExecution(4, 64)`):** `ms500 (Base/C/D) = 1,461.7 / 1,724.6 / 1,911.4 ms`, `ms3000 (Base/C/D) = 9,140.3 / 11,003.5 / 11,681.7 ms`, `msPerCamp = 3.823 → 3.894`, **`ratio = 1.019×`** (`<= 1.25×` **PASS**).
+  - `Resolve/Immigration/Evaluate` (3,000 camps, scalar): **`4,685.79 ms excl` / `4,732.76 ms incl`** (down from `17,950.33 / 18,199.87 ms` — **`3.83×–3.85×` faster**; `Resolve/Immigration/Evaluate/Housing.FixedAt` evicted from top 15).
+- **Tier 3 RL (`500` camps, `100` agents, `SchemaVersion = 32`):** `medianMs = 1.609` (`< 2.0 ms` **PASS**), `p95Ms = 2.088`, `maxMs = 15.605`, **`parity = 23,082 / 23,082` (`100%` PASS)**, `valKnownViolations = 0`.
+
