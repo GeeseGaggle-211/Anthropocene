@@ -18,7 +18,8 @@ All Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcolithic
 | `c84ddb3` | **Slice C** | `Polities.cs`, `PolityEconomy.cs`, `Confederacy` + Delian-League drift, `PatronClient` / `HegemonicClient` / `CoercedVassal` pacts, corridor-legal tribute forms, `TributePosture` / `ProposeConfederacy` / `ProposePatronage` / `DemandTribute` / `RenegotiateOrSecede` | Suite #87 `ChalcolithicSliceCChecks` (**492** assertions) |
 | `81b7165` | **Slice D** | `GovernanceEconomy.cs`, concave-saturated Steward administrative bandwidth (zero mana, `dt`-invariant), `SubordinateDirective` integration inside `DemandControl`, `HarshSubjugation` / `ForcedNucleation` / civic-gated `DirectAnnexed` core towns, generational succession & legitimacy cycling, cultural shock posture, `IssueDirective` / `AnnexOrSubjugate`, compiled `FastJsonContractWriter` RL serialization | Suite #88 `ChalcolithicSliceDChecks` (**514** assertions) |
 | `4f5ee72` | **Polity-Scale Rebalance** | Wide progressive Steward bandwidth ladder (`0.15..0.21` Confederacy < `0.45` Patron < `0.75` Hegemonic < `1.10` Coerced < `2.20` DirectAnnexed), corridor-first ranges (`MaxConfederacyMembers = 12`, `ConfederacyBaseRange = 9`, `ConfederacyMaxSpan = 22`, `WealthTributeOverlandRange = 11`, river/Sailing bonus `6/8`, contact range `14`, `AnnexMaxEffectiveDistance = 5.0`), Chalcolithic settled-village hinterland sighting + bounded partner contact relay, logarithmic `SizeBand`/`MilitaryBand` `1..7` (with contact validator & `EstimateOwnMilitaryBand` parity), `ConfederacyMerge` (`PolityMutationKind = 10`), 2-member Delian dominance guard (`wStar >= 0.72`, `domRatio >= 2.6`), voluntary Patronage peeling from small weak leagues, conquest vassal inheritance preserving depth `<= 1`, and calibrated non-double-counted `EstimateContactBaseDefense` + BFS pruning | +5 new unit tests across Suites #87 (**492**) & #88 (**514**) |
-| *(this commit)* | **Urban Fission & Colonization** | `Colonization.cs`, opt-in `ColonizationEnabled`, mature-city organic fission (`UrbanFissionCohortCap = 180` + river/Sailing corridor reach gated at `Population >= 1200`, 9-turn urban cooldown, AI `FissionPolicy` steering), bounded river/Sailing corridor recon in `ContactKnowledge.EndTurn`, unified `OrderKind.FoundColony` (`Destination = -1`) over `<= 4` `ColonySiteTarget[]` (`SchemaVersion = 32`, `PlanningIndex.ColonyTargetsFor` cache), zero-mana conserved transfer + starter `HousingMaterial`/`Wood` deducted from founder stock + `Steward`/`Retinue` retention + `Farmer -> Gatherer`, `AutonomousClient` (`ConfederacyMember` / `PatronClient` `0.85` fallback) & civic-gated `IntegratedCore` (`DirectAnnexed` `0.88`), `SmoothCalendar` physical-day cooldown (`160 yr`), 8-turn colony & 5-turn founder fission pacing, parallel `--jobs=N` option on `--chalcolithic-ecosystem-census` + `DIM7_COLONIZATION` | Suite #89 `ChalcolithicColonizationChecks` (**139** assertions) |
+| `07bcb74` | **Urban Fission & Colonization** | `Colonization.cs`, opt-in `ColonizationEnabled`, mature-city organic fission (`UrbanFissionCohortCap = 180` + river/Sailing corridor reach gated at `Population >= 1200`, 9-turn urban cooldown, AI `FissionPolicy` steering), bounded river/Sailing corridor recon in `ContactKnowledge.EndTurn`, unified `OrderKind.FoundColony` (`Destination = -1`) over `<= 4` `ColonySiteTarget[]` (`SchemaVersion = 32`, `PlanningIndex.ColonyTargetsFor` cache), zero-mana conserved transfer + starter `HousingMaterial`/`Wood` deducted from founder stock + `Steward`/`Retinue` retention + `Farmer -> Gatherer`, `AutonomousClient` (`ConfederacyMember` / `PatronClient` `0.85` fallback) & civic-gated `IntegratedCore` (`DirectAnnexed` `0.88`), `SmoothCalendar` physical-day cooldown (`160 yr`), 8-turn colony & 5-turn founder fission pacing, parallel `--jobs=N` option on `--chalcolithic-ecosystem-census` + `DIM7_COLONIZATION` | Suite #89 `ChalcolithicColonizationChecks` (**139** assertions) |
+| *(this commit)* | **Civic-Polity Spectrum Rebalance** | `PolitiesEnabled`-gated `O(P)` hierarchy stratification push in `CivicGovernance.CivicLocalIndex`, `O(P+L)` friendly-polity threat exclusion & lowland peace norm in `WarfareEconomy.WarfareLocalIndex`, and owner-local ally filtering + `DesiredMartialFocus` hysteresis in `Agents.cs` (zero change when `PolitiesEnabled == false`) | +Test #9 in Suite #89 (**146** assertions) |
 
 ---
 
@@ -36,14 +37,14 @@ python3 Tools/Docs/Check-CurrentContract.py
 ```
 
 ### Verification Results
-- **Release build (`net8.0`, `LangVersion 9`):** **0 errors, 0 new warnings** (only the 2 pre-existing `CS0649` warnings in `AgriculturalTechnology.cs` and `SharedAllocation.cs`; `23.30s`).
-- **Full Fixed Suite (`--jobs=4 --check-timings`):** **89/89 suites PASS (`0` failures)**, wall `82.9s`, peak working set `2,291 MiB`.
+- **Release build (`net8.0`, `LangVersion 9`):** **0 errors, 0 new warnings** (only the 2 pre-existing `CS0649` warnings in `AgriculturalTechnology.cs` and `SharedAllocation.cs`; `22.38s`).
+- **Full Fixed Suite (`--jobs=4 --check-timings`):** **89/89 suites PASS (`0` failures)**, wall `87.0s`, peak working set `2,202 MiB`.
   - Pre-Chalcolithic legacy suites (#1–#84): **84/84 PASS** with zero modified legacy assertions (including `AgentContractChecks`, `SchemaVersion == 32`, `BuildForValidation.KnownSettlements` empty).
-  - `ChalcolithicSliceAChecks` (#85): **245/245 PASS** (`1.1s`).
-  - `ChalcolithicSliceBChecks` (#86): **381/381 PASS** (`1.4s`).
-  - `ChalcolithicSliceCChecks` (#87): **492/492 PASS** (`2.9s`; `SLICE_C_SCALE_3000`: 3,000 camps / 347 leagues / 1,046 pacts in `143.74 ms` vs `base600_ms = 13.28 ms`).
-  - `ChalcolithicSliceDChecks` (#88): **514/514 PASS** (`4.0s`; `SLICE_D_SCALE_3000`: 3,000 camps / 225 leagues / 300 pacts / 300 capitals in `274.36 ms` vs `base600_ms = 63.52 ms`).
-  - `ChalcolithicColonizationChecks` (#89): **139/139 PASS** (`0.3s`).
+  - `ChalcolithicSliceAChecks` (#85): **245/245 PASS** (`1.0s`).
+  - `ChalcolithicSliceBChecks` (#86): **381/381 PASS** (`2.3s`).
+  - `ChalcolithicSliceCChecks` (#87): **492/492 PASS** (`2.9s`; `SLICE_C_SCALE_3000`: 3,000 camps / 347 leagues / 1,046 pacts in `159.74 ms` vs `base600_ms = 18.35 ms`).
+  - `ChalcolithicSliceDChecks` (#88): **514/514 PASS** (`4.5s`; `SLICE_D_SCALE_3000`: 3,000 camps / 225 leagues / 300 pacts / 300 capitals in `332.47 ms` vs `base600_ms = 39.03 ms`).
+  - `ChalcolithicColonizationChecks` (#89): **146/146 PASS** (`0.3s`).
 - **Contract Documentation Check (`Check-CurrentContract.py`):** **PASS**.
 
 ---
@@ -173,52 +174,68 @@ Measured on `features/chalcolithic-urban-fission-colonization` with `Chalcolithi
 
 | Tier | Profile / Metric | Value | Gate | Status |
 | --- | --- | ---: | :---: | :---: |
-| **Tier 1** (`1024×512`, `80p`, 28t) | `PreChalcolithicBaseline` (`120/120` camps, `183,418` pop) | `turnP50Ms = 1,067.88`, `turnTotalMs = 28,481.4`, `allocP50MiB = 268.01`, `saveExact = True` | — | — |
-| **Tier 1** | `ChalcolithicSliceC` (`181/181` camps, `225,153` pop) | `turnP50Ms = 865.78`, `turnTotalMs = 28,278.4`, `allocP50MiB = 289.06`, `saveExact = True` | — | — |
-| **Tier 1** | `ChalcolithicFullABCD` (`179/179` camps, `222,625` pop) | `turnP50Ms = 1,020.90`, `turnTotalMs = 28,307.9`, `allocP50MiB = 289.46`, `saveExact = True` | `saveExact` | **PASS** |
-| **Tier 1** | `fullVsBaseP50` / `fullVsBaseTotal` | **`-4.40%` / `-0.61%`** | `< +15%` | **PASS** |
-| **Tier 1** | `sliceDvsCP50` / `sliceDvsCTotal` | `+17.92%` (`WARN` median jitter) / **`+0.10%`** | `< +4%` | `WARN` (total `+0.10%`) |
+| **Tier 1** (`1024×512`, `80p`, 28t) | `PreChalcolithicBaseline` (`120/120` camps, `183,418` pop) | `turnP50Ms = 939.28`, `turnTotalMs = 26,963.0`, `allocP50MiB = 267.23`, `saveExact = True` | — | — |
+| **Tier 1** | `ChalcolithicSliceC` (`183/183` camps, `230,337` pop) | `turnP50Ms = 788.04`, `turnTotalMs = 27,432.1`, `allocP50MiB = 291.78`, `saveExact = True` | — | — |
+| **Tier 1** | `ChalcolithicFullABCD` (`182/182` camps, `228,948` pop) | `turnP50Ms = 782.85`, `turnTotalMs = 25,702.8`, `allocP50MiB = 292.24`, `saveExact = True` | `saveExact` | **PASS** |
+| **Tier 1** | `fullVsBaseP50` / `fullVsBaseTotal` | **`-16.65%` / `-4.67%`** | `< +15%` | **PASS** |
+| **Tier 1** | `sliceDvsCP50` / `sliceDvsCTotal` | **`-0.66%` / `-6.30%`** | `< +4%` | **PASS** |
 | **Tier 1** | Determinism (`Sequential` vs `Desktop(4)`) | **`BIT_EXACT`** | `BIT_EXACT` | **PASS** |
-| **Tier 2A** (`500 -> 3,000` camps) | `ms500` (`Base / C / D`) | `2,363.0 / 2,724.7 / 3,036.2 ms` | — | — |
-| **Tier 2A** | `ms3000` (`Base / C / D`) | `13,620.6 / 17,423.8 / 17,280.5 ms` | — | — |
-| **Tier 2A** | `msPerCamp` (`500 -> 3,000`) & ratio | `6.072 -> 5.760` (**`0.949×`**) | `<= 1.25×` | **PASS** |
-| **Tier 2A** | `sliceDvsC` (3,000 camps) | **`-0.82%`** | `< +4%` | **PASS** |
-| **Tier 2A** | `fullVsBase` (3,000 camps) | `+26.87%` (vs `+29.47%` in PR #71) | `< +15%` | `WARN` |
-| **Tier 2A** | Top 15 scalar `PhaseProfile` | **0** `Colonization` / `Polities` / `Warfare` / `Copper` / `GovernanceEconomy` entries (`top = Resolve/Immigration/Evaluate 16,957.07 ms`) | — | **PASS** |
-| **Tier 3 RL** (`500` camps, `100` agents) | `medianMs` / `p95Ms` / `maxMs` | **`1.635` / `2.297` / `18.290 ms/agent`** | `< 2.0 ms` | **PASS** |
-| **Tier 3 RL** | `Build` vs `BuildForValidation` parity | **`22,994 / 22,994` (`100%`)**, `valKnownViolations = 0`, `Schema = 32` | `100%` / `0` | **PASS** |
+| **Tier 2A** (`500 -> 3,000` camps) | `ms500` (`Base / C / D`) | `2,257.7 / 2,698.3 / 2,778.3 ms` | — | — |
+| **Tier 2A** | `ms3000` (`Base / C / D`) | `13,178.3 / 17,513.5 / 18,944.2 ms` | — | — |
+| **Tier 2A** | `msPerCamp` (`500 -> 3,000`) & ratio | `5.557 -> 6.315` (**`1.136×`**) | `<= 1.25×` | **PASS** |
+| **Tier 2A** | `sliceDvsC` (3,000 camps) | `+8.17%` | `< +4%` | `WARN` |
+| **Tier 2A** | `fullVsBase` (3,000 camps) | `+43.75%` | `< +15%` | `WARN` |
+| **Tier 2A** | Top 15 scalar `PhaseProfile` | **0** `Colonization` / `Polities` / `Warfare` / `Copper` / `GovernanceEconomy` entries (`#15 Resolve/Civic.Close 148.95 ms`) | — | **PASS** |
+| **Tier 3 RL** (`500` camps, `100` agents) | `medianMs` / `p95Ms` / `maxMs` | **`1.621` / `2.230` / `18.492 ms/agent`** | `< 2.0 ms` | **PASS** |
+| **Tier 3 RL** | `Build` vs `BuildForValidation` parity | **`23,082 / 23,082` (`100%`)**, `valKnownViolations = 0`, `Schema = 32` | `100%` / `0` | **PASS** |
 
-### 6.2 Full 10-World Per-Seed Census (`--chalcolithic-ecosystem-census --jobs=4`)
-
-All 7 worlds previously timed sequentially (`Cont_1`, `Cont_7`, `Cont_17`, `Cont_42`, `Cont_1729`, `Arch_3`, `Arch_19`) matched **bit-for-bit** under `--jobs=4`.
+### 6.2 Full 10-World Per-Seed Census (`--chalcolithic-ecosystem-census --jobs=4`, Post-Rebalance)
 
 | World | Alive / Term | Pop | `Fiss` | `Col` (`Alive`, `Auto`/`Core`) | `AnnexCaps` (`Ring`/`Max`/`Ω`) | `ProtoMean` | `ConfMax` / `Mean` | `Harsh`/`Nucl` | `Succ`/`Frac`/`Sec` | `Conf` (`Fnd`/`Dis`/`End`/`Delian`) | `Pat` (`Fnd`/`End`) | `Smelters`/`CuTr` | `Err/Rej/Inv` | `SaveExact` |
 | --- | ---: | ---: | ---: | :---: | :---: | ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Cont_1` | 138 / 139 | 301,236 | 63 | 44 (43, 44/0) | 12 (9 / 4 / 0.51) | 3.44 | 8 / 4.18 | 1 / 1 | 262 / 20 / 1 | 18 / 0 / 17 / 0 | 30 / 22 | 20 / 59 | 0/0/0 | True |
-| `Cont_7` | 131 / 131 | 232,714 | 68 | 31 (31, 28/3) | 10 (4 / 3 / 0.49) | 3.07 | 7 / 3.82 | 2 / 0 | 173 / 7 / 1 | 25 / 0 / 22 / 1 | 18 / 13 | 22 / 45 | 0/0/0 | True |
-| `Cont_17` | 118 / 119 | 225,691 | 56 | 31 (30, 29/2) | 9 (6 / 2 / 0.42) | 3.00 | 8 / 4.31 | 4 / 1 | 161 / 7 / 3 | 18 / 0 / 16 / 0 | 15 / 14 | 29 / 89 | 0/0/0 | True |
-| `Cont_42` | 157 / 157 | 301,789 | 82 | 43 (43, 40/3) | 10 (4 / 3 / 0.50) | 3.40 | 12 / 5.42 | 2 / 0 | 186 / 5 / 2 | 22 / 0 / 19 / 0 | 19 / 15 | 22 / 49 | 0/0/0 | True |
-| `Cont_1729` | 152 / 152 | 282,401 | 80 | 40 (40, 39/1) | 9 (7 / 3 / 0.54) | 3.69 | 12 / 4.33 | 8 / 0 | 221 / 10 / 7 | 24 / 1 / 21 / 0 | 25 / 22 | 30 / 83 | 0/0/0 | True |
-| `Arch_3` | 130 / 132 | 250,084 | 67 | 33 (33, 27/6) | 14 (3 / 4 / 0.50) | 3.05 | 6 / 3.48 | 2 / 2 | 251 / 20 / 2 | 22 / 0 / 21 / 1 | 32 / 12 | 3 / 0 | 0/0/0 | True |
-| `Arch_19` | 114 / 114 | 230,316 | 62 | 20 (20, 19/1) | 6 (1 / 2 / 0.40) | 2.55 | 8 / 4.21 | 1 / 0 | 123 / 14 / 1 | 21 / 1 / 19 / 0 | 18 / 7 | 7 / 50 | 0/0/0 | True |
-| `Arch_101` | 141 / 141 | 319,961 | 70 | 39 (39, 31/8) | 19 (9 / 4 / 0.59) | 3.27 | 5 / 3.44 | 2 / 0 | 315 / 14 / 1 | 26 / 2 / 18 / 2 | 37 / 17 | 15 / 30 | 0/0/0 | True |
-| `DenseCont_17` | 75 / 75 | 143,373 | 46 | 13 (13, 12/1) | 8 (3 / 4 / 0.51) | 3.45 | 12 / 8.25 | 2 / 0 | 133 / 4 / 2 | 6 / 0 / 4 / 1 | 21 / 9 | 17 / 56 | 0/0/0 | True |
-| `DenseArch_19` | 60 / 60 | 122,918 | 33 | 11 (11, 6/5) | 7 (2 / 2 / 0.47) | 3.00 | 7 / 4.25 | 2 / 0 | 137 / 12 / 2 | 6 / 0 / 4 / 0 | 27 / 12 | 12 / 26 | 0/0/0 | True |
+| `Cont_1` | 137 / 137 | 316,843 | 55 | 50 (50, 48/2) | 13 (11 / 4 / 0.54) | 4.06 | 8 / 4.00 | 2 / 0 | 271 / 16 / 2 | 16 / 1 / 13 / 0 | 37 / 27 | 19 / 54 | 0/0/0 | True |
+| `Cont_7` | 139 / 140 | 239,004 | 72 | 36 (36, 32/4) | 12 (5 / 3 / 0.41) | 3.10 | 12 / 4.19 | 0 / 0 | 193 / 8 / 0 | 19 / 1 / 16 / 1 | 29 / 21 | 22 / 31 | 0/0/0 | True |
+| `Cont_17` | 122 / 124 | 242,846 | 55 | 37 (37, 32/5) | 13 (7 / 3 / 0.48) | 3.05 | 8 / 4.14 | 0 / 2 | 184 / 8 / 0 | 18 / 2 / 14 / 1 | 23 / 15 | 31 / 91 | 0/0/0 | True |
+| `Cont_42` | 169 / 169 | 332,918 | 93 | 44 (44, 38/6) | 13 (6 / 3 / 0.43) | 3.25 | 12 / 5.41 | 6 / 0 | 204 / 8 / 4 | 25 / 2 / 17 / 0 | 24 / 18 | 23 / 57 | 0/0/0 | True |
+| `Cont_1729` | 145 / 146 | 299,777 | 72 | 42 (41, 41/1) | 9 (7 / 3 / 0.45) | 3.65 | 8 / 4.33 | 0 / 1 | 220 / 10 / 0 | 23 / 2 / 18 / 1 | 29 / 24 | 30 / 63 | 0/0/0 | True |
+| `Arch_3` | 134 / 134 | 264,357 | 67 | 35 (35, 28/7) | 15 (6 / 3 / 0.52) | 3.38 | 10 / 3.56 | 0 / 0 | 285 / 21 / 0 | 23 / 4 / 18 / 0 | 43 / 21 | 4 / 7 | 0/0/0 | True |
+| `Arch_19` | 124 / 124 | 247,913 | 65 | 27 (27, 26/1) | 9 (3 / 3 / 0.43) | 2.79 | 7 / 4.11 | 1 / 0 | 160 / 13 / 1 | 21 / 2 / 18 / 0 | 23 / 10 | 8 / 60 | 0/0/0 | True |
+| `Arch_101` | 143 / 143 | 337,664 | 68 | 43 (43, 34/9) | 21 (13 / 4 / 0.59) | 3.31 | 6 / 3.83 | 3 / 0 | 327 / 14 / 3 | 19 / 5 / 12 / 0 | 39 / 20 | 12 / 35 | 0/0/0 | True |
+| `DenseCont_17` | 76 / 76 | 150,922 | 47 | 13 (13, 12/1) | 10 (4 / 3 / 0.52) | 3.50 | 8 / 6.67 | 0 / 0 | 138 / 4 / 0 | 6 / 1 / 3 / 0 | 23 / 10 | 17 / 68 | 0/0/0 | True |
+| `DenseArch_19` | 57 / 57 | 126,628 | 28 | 13 (13, 7/6) | 9 (5 / 2 / 0.43) | 3.29 | 3 / 2.50 | 1 / 0 | 151 / 13 / 1 | 2 / 0 / 2 / 0 | 33 / 19 | 12 / 21 | 0/0/0 | True |
 
-### 6.3 PR #71 (`ColonizationEnabled = false`) vs Colonization (`ColonizationEnabled = true`)
+### 6.3 PR #71 (`ColonizationEnabled = false`) vs Colonization + Civic-Polity Rebalance
 
-| Metric | `PRIMARY_8` PR #71 | `PRIMARY_8` Colonization | `ALL_10` PR #71 | `ALL_10` Colonization |
+| Metric | `PRIMARY_8` PR #71 | `PRIMARY_8` Final | `ALL_10` PR #71 | `ALL_10` Final |
 | --- | ---: | ---: | ---: | ---: |
-| Mean alive camps / world | `51.1` (`409 / 8`) | **`135.1` (`1,081 / 8`, `4.2×` start)** | `45.3` (`453 / 10`) | **`121.6` (`1,216 / 10`)** |
-| Total terminal population | `1,151,675` | **`2,144,192`** | `1,303,506` | **`2,410,483`** |
-| Organic fissions / deliberate colonies | — | `548` / `281` (`279` alive, **`99.3%`**) | — | `627` / `305` (`303` alive, **`99.3%`**) |
-| Colony charters (`Autonomous` / `Integrated`) | — | `257` / `24` (`8.5%` core) | — | `275` / `30` (`9.8%` core) |
-| Annexing capitals (`corePlusRing`) | `6` (`0`) | **`89` (`43`)** | `7` (`0`) | **`104` (`48`)** |
-| `DirectAnnexed` pacts (`maxCore` / `meanOmega`) | `6` (`1` / `0.201`) | **`170` (`4` / `0.493`, `protoMean = 3.18`)** | `7` (`1` / `0.215`) | **`198` (`4` / `0.493`, `protoMean = 3.19`)** |
-| Enduring Confederacies (`members` / `confMax` / `confMean`) | `65` (`201` / — / —) | **`153` (`633` / `12` / `4.15`)** | `71` (`220` / — / —) | **`161` (`683` / `12` / `4.57`)** |
-| `riverAcc` vs `overlandNoAcc` fracture rate | `0.0%` vs `16.7%` | **`0.0%` (`0/351`) vs `18.5%` (`84/453`)** | `0.0%` vs `15.4%` | **`0.0%` (`0/378`) vs `18.3%` (`99/542`)** |
-| Voluntary patrons formed (`end` / `reliefs`) | `10` (`2` / `16`) | **`194` (`122` / `275`)** | `11` (`2` / `23`) | **`242` (`143` / `381`)** |
-| Active smelters / copper receipts / copper trades | `54` / `1,501` / `73` | **`148` / `4,288` / `405`** | `67` / `1,882` / `80` | **`177` / `5,200` / `487`** |
-| `HarshSubjugation` / `ForcedNucleation` / `Directives` | `3` / `1` / `2` | **`22` / `4` / `213`** | `4` / `1` / `3` | **`26` / `4` / `241`** |
-| Low-`M` vs High-`M` (`meanPop`, `QoL`) | `3,450 (0.878)` vs `1,499 (0.829)` | `2,540 (0.860)` vs `1,761 (0.798)` | `3,523 (0.877)` vs `1,532 (0.825)` | `2,585 (0.861)` vs `1,747 (0.793)` |
+| Mean alive camps / world | `51.1` (`409 / 8`) | **`139.1` (`1,113 / 8`, `4.3×` start)** | `45.3` (`453 / 10`) | **`124.6` (`1,246 / 10`)** |
+| Total terminal population | `1,151,675` | **`2,281,322`** | `1,303,506` | **`2,558,872`** |
+| Organic fissions / deliberate colonies | — | `547` / `314` (`313` alive, **`99.7%`**) | — | `622` / `340` (`339` alive, **`99.7%`**) |
+| Colony charters (`Autonomous` / `Integrated`) | — | `279` / `35` (`11.1%` core) | — | `298` / `42` (`12.4%` core) |
+| Annexing capitals (`corePlusRing`) | `6` (`0`) | **`105` (`58`)** | `7` (`0`) | **`124` (`67`)** |
+| `DirectAnnexed` pacts (`maxCore` / `meanOmega`) | `6` (`1` / `0.201`) | **`202` (`4` / `0.481`, `protoMean = 3.32`)** | `7` (`1` / `0.215`) | **`234` (`4` / `0.480`, `protoMean = 3.34`)** |
+| Enduring Confederacies (`members` / `confMax` / `confMean`) | `65` (`201` / — / —) | **`126` (`531` / `12` / `4.20`)** | `71` (`220` / — / —) | **`131` (`556` / `12` / `4.27`)** |
+| `riverAcc` vs `overlandNoAcc` fracture rate | `0.0%` vs `16.7%` | **`0.0%` (`0/354`) vs `16.7%` (`84/504`)** | `0.0%` vs `15.4%` | **`0.0%` (`0/381`) vs `16.4%` (`97/591`)** |
+| Voluntary patrons formed (`end` / `reliefs`) | `10` (`2` / `16`) | **`247` (`156` / `272`)** | `11` (`2` / `23`) | **`303` (`185` / `392`)** |
+| Active smelters / copper receipts / copper trades | `54` / `1,501` / `73` | **`149` / `4,115` / `398`** | `67` / `1,882` / `80` | **`178` / `4,982` / `487`** |
+| `HarshSubjugation` / `ForcedNucleation` / `Directives` | `3` / `1` / `2` | **`12` / `3` / `131`** | `4` / `1` / `3` | **`13` / `3` / `152`** |
+| Low-`M` vs High-`M` (`n`, `meanPop`, `QoL`) | `114 (3,450, 0.878)` vs `169 (1,499, 0.829)` | **`362 (2,765, 0.839)` vs `399 (1,550, 0.789)`** | `128 (3,523, 0.877)` vs `185 (1,532, 0.825)` | **`414 (2,794, 0.835)` vs `425 (1,538, 0.784)`** |
+| Quadrants (`StratMart/EgalMart/EgalMerc/StratMerc`) | — | **`30 / 584 / 442 / 57`** | `31 / 268 / 114 / 40` | **`33 / 641 / 502 / 70`** *(pre-rebalance: `26 / 1,003 / 180 / 7`)* |
 | Exceptions / rejected orders / invariant failures / saves | `0 / 0 / 0 / 8/8` | **`0 / 0 / 0 / 8/8`** | `0 / 0 / 0 / 10/10` | **`0 / 0 / 0 / 10/10`** |
+
+### 6.4 Civic-Polity Spectrum Rebalance — 4-World Probe (`Cont_1`, `Cont_42`, `Arch_101`, `DenseCont_17`)
+
+| Metric | Before (`07bcb74`, `n = 511`) | After Rebalance (`n = 525`) |
+| --- | ---: | ---: |
+| Mean `P` / `P_env` | `-0.682` / `-0.433` | **`-0.615` / `-0.398`** |
+| Mean `M` / `M_env` | `+0.204` / `+0.093` | **`+0.014` / `+0.005`** |
+| `MartialFocus` (`Auto` / `Conciliatory` / `Martial`) | `509 / 2 / 0` | **`475 / 34 / 16`** |
+| `Strat-Martial (P+, M+)` | `12` (`2.3%`, `12` ProtoCaps) | **`12` (`2.3%`, `10` ProtoCaps)** |
+| `Strat-Mercantile (P+, M-)` | `4` (`0.8%`, `3` ProtoCaps) | **`36` (`6.9%`, `33` ProtoCaps)** |
+| `Egal-Martial (P-, M+)` | `411` (`80.4%`, `18` ProtoCaps, `217` League) | **`264` (`50.3%`, `1` ProtoCap, `129` League)** |
+| `Egal-Mercantile (P-, M-)` | `84` (`16.4%`, `16` ProtoCaps, `21` League) | **`213` (`40.6%`, `13` ProtoCaps, `63` League)** |
+| `ProtoCap_Core+Ring` (`n`, mean `P`, `% P+`, mean `M`, `Ω`) | `25`, `-0.15`, `28.0%`, `+0.06`, `0.77` | **`34`, `+0.38`, `85.3%`, `-0.18`, `0.71`** |
+| `ProtoCap_CoreOnly` (`n`, mean `P`, `% P+`, mean `M`, `Ω`) | `24`, `-0.18`, `33.3%`, `+0.08`, `0.66` | **`23`, `+0.11`, `60.9%`, `-0.17`, `0.59`** |
+| `ProtoCapitals` `P` median (`min..max`) | `-0.18` (`-0.94..+0.65`) | **`+0.44` (`-0.74..+0.89`)** |
+| `League_Anchor` / `League_Member` `% M+` | `72.5%` / `94.9%` | **`51.4%` / `70.3%`** |
+| `Sub_DirectAnnexed` / `Sub_PatronClient` `% M+` | `87.1%` / `84.1%` | **`46.4%` / `58.7%`** |

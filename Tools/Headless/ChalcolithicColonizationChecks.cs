@@ -52,6 +52,7 @@ internal static class ChalcolithicColonizationChecks
         ChartersAndGateRejection();
         SimultaneousContentionAndSmoothCalendarCooldown();
         UnifiedAgencyParitySaveAndParallelDeterminism();
+        CivicSpectrumPolityBalanceChecks();
         Console.WriteLine("PASS: " + checks + " Chalcolithic Colonization assertions");
         return checks;
     }
@@ -979,5 +980,135 @@ internal static class ChalcolithicColonizationChecks
         Check(fpSeq == fpPar, "PhaseExecution(1) vs PhaseExecution(4, 64) BIT_EXACT");
         Check(SaveCodec.Fingerprint(SaveCodec.Load(SaveCodec.Save(wPar))) == fpPar,
             "SaveCodec roundtrip preserves exact fingerprint after colonization turn");
+    }
+
+    // ---- 9. CivicSpectrumPolityBalanceChecks ----
+
+    private static void CivicSpectrumPolityBalanceChecks()
+    {
+        static SettlementContact UpsertIntel(WorldState w, Camp observer, Camp other, int milBand, int wealthBand, int predBand)
+        {
+            var mem = ContactKnowledge.MemoryOf(w, observer.People);
+            mem.Upsert(other.Id, other.Player, other.Tile, w.Turn, ContactSource.Sighting);
+            var k = mem.Find(other.Id);
+            k.IntelTurn = w.Turn;
+            k.MilitaryBand = milBand;
+            k.WealthBand = wealthBand;
+            k.FortificationBand = 0;
+            k.PredatorBand = predBand;
+            return k;
+        }
+
+        // (a) Friendly Confederacy allies excluded from M_env threat/temptation & ComputeThreatScore, allowing Conciliatory steering.
+        var wM = BuildWorld(colonization: true, polities: true, governance: true, players: 6, width: 40, height: 18);
+        var cAlly = AddVillage(wM, 0, 6, 8, population: 400);
+        var ally1 = AddVillage(wM, 1, 8, 8, population: 1200);
+        var ally2 = AddVillage(wM, 2, 6, 10, population: 1200);
+        var cHostile = AddVillage(wM, 3, 28, 8, population: 400);
+        var foe1 = AddVillage(wM, 4, 30, 8, population: 1200);
+        var foe2 = AddVillage(wM, 5, 28, 10, population: 1200);
+
+        var gM = PolityEconomy.EnsureGraph(wM);
+        var members = new List<int> { cAlly.Id, ally1.Id, ally2.Id };
+        members.Sort();
+        gM.Confederacies.Add(new Confederacy
+        {
+            Id = gM.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = ally1.Id,
+            Members = members, Cohesion = 0.80, SharedThreatMemory = 0.0, CrisisAidEnabled = true
+        });
+        cAlly.RecentTradeVolume = 40.0;
+        cHostile.RecentTradeVolume = 40.0;
+        cAlly.CivicMartialEthos = 0.20;
+        cHostile.CivicMartialEthos = 0.20;
+        UpsertIntel(wM, cAlly, ally1, milBand: 5, wealthBand: 4, predBand: 0);
+        UpsertIntel(wM, cAlly, ally2, milBand: 5, wealthBand: 4, predBand: 0);
+        UpsertIntel(wM, cHostile, foe1, milBand: 5, wealthBand: 4, predBand: 2);
+        UpsertIntel(wM, cHostile, foe2, milBand: 5, wealthBand: 4, predBand: 2);
+        wM.History.Add(new TurnRecord
+        {
+            Turn = wM.Turn - 1,
+            Trades = new List<TradeRecord>
+            {
+                new TradeRecord { Requester = cAlly.Id, Responder = ally1.Id, Want = TradeGood.Cloth, Give = TradeGood.Pots, WantQuantity = 10, GiveQuantity = 5, Delivered = 1 }
+            }
+        });
+
+        double mEnvAlly = WarfareEconomy.EvaluateEnvironmentalMartialEthos(wM, cAlly);
+        double mEnvHostile = WarfareEconomy.EvaluateEnvironmentalMartialEthos(wM, cHostile);
+        Check(mEnvAlly < 0.0, "Confederacy village next to wealthy stronger allies keeps negative M_env (got " + mEnvAlly.ToString("F3") + ")");
+        Check(mEnvAlly < mEnvHostile - 0.25, "Confederacy village M_env strictly lower than non-allied predatory neighbor case (" + mEnvAlly.ToString("F3") + " vs " + mEnvHostile.ToString("F3") + ")");
+
+        var obsAlly = new AgentObservationBuilder().Build(wM, cAlly.Player, new PlanningIndex(wM));
+        var decAlly = new HeuristicTribePolicy().Decide(obsAlly, cAlly.Mandate);
+        Check(decAlly.Orders.Any(o => o.Kind == OrderKind.MartialFocus && o.Target == (int)MartialFocus.Conciliatory),
+            "Peaceful Confederacy trading village steers MartialFocus toward Conciliatory");
+
+        // (b) Polity hierarchy stratification push: DirectAnnexed capital with active directive rises above peer Confederacy anchor.
+        var wP = BuildWorld(colonization: true, polities: true, governance: true, players: 6, width: 44, height: 18);
+        var protoCap = AddVillage(wP, 0, 8, 8, population: 1500);
+        var dSub1 = AddVillage(wP, 1, 11, 8, population: 400);
+        var dSub2 = AddVillage(wP, 2, 8, 11, population: 400);
+        var leagueCap = AddVillage(wP, 3, 30, 8, population: 1500);
+        var lMem1 = AddVillage(wP, 4, 33, 8, population: 400);
+        var lMem2 = AddVillage(wP, 5, 30, 11, population: 400);
+        protoCap.CivicFocus = CivicFocus.Auto;
+        leagueCap.CivicFocus = CivicFocus.Auto;
+
+        var gP = PolityEconomy.EnsureGraph(wP);
+        gP.Pacts.Add(new TributePact
+        {
+            Id = gP.NextPolityId++, OverlordCamp = protoCap.Id, SubordinateCamp = dSub1.Id,
+            Kind = PactKind.DirectAnnexed, DirectlyIntegrated = true, Form = TributeForm.StapleFood,
+            AnnualBurdenShare = 0.08, Loyalty = 0.85, PatronCredibility = 0.85,
+            DirectiveKind = (int)SubordinateDirective.FortifyPriority,
+            FoundedDays = 0, LastUpdatedDays = wP.Days, NonAggressionUntilDays = wP.Days + 20000
+        });
+        gP.Pacts.Add(new TributePact
+        {
+            Id = gP.NextPolityId++, OverlordCamp = protoCap.Id, SubordinateCamp = dSub2.Id,
+            Kind = PactKind.DirectAnnexed, DirectlyIntegrated = true, Form = TributeForm.StapleFood,
+            AnnualBurdenShare = 0.08, Loyalty = 0.85, PatronCredibility = 0.85,
+            FoundedDays = 0, LastUpdatedDays = wP.Days, NonAggressionUntilDays = wP.Days + 20000
+        });
+        var lMembers = new List<int> { leagueCap.Id, lMem1.Id, lMem2.Id };
+        lMembers.Sort();
+        gP.Confederacies.Add(new Confederacy
+        {
+            Id = gP.NextPolityId++, FoundedTurn = 1, FoundedDays = 0, AnchorCamp = leagueCap.Id,
+            Members = lMembers, Cohesion = 0.75, SharedThreatMemory = 0.0, CrisisAidEnabled = true
+        });
+        for (int t = 0; t < 4; t++)
+            CivicGovernance.Close(wP, new TurnRecord(), 20.0);
+
+        Check(protoCap.LastEnvironmentalStratification > leagueCap.LastEnvironmentalStratification + 0.25,
+            "DirectAnnexed proto-capital P_env exceeds peer Confederacy anchor by > +0.25 ("
+            + protoCap.LastEnvironmentalStratification.ToString("F3") + " vs " + leagueCap.LastEnvironmentalStratification.ToString("F3") + ")");
+        Check(protoCap.CivicStratification > leagueCap.CivicStratification + 0.15,
+            "DirectAnnexed proto-capital realized P exceeds peer Confederacy anchor by > +0.15 ("
+            + protoCap.CivicStratification.ToString("F3") + " vs " + leagueCap.CivicStratification.ToString("F3") + ")");
+
+        // (c) Isolation when PolitiesEnabled == false: polity graph state has zero effect on M_env or P_env.
+        var wIsoA = BuildWorld(colonization: false, polities: false, governance: false, players: 3, width: 32, height: 18);
+        var wIsoB = BuildWorld(colonization: false, polities: false, governance: false, players: 3, width: 32, height: 18);
+        var isoA0 = AddVillage(wIsoA, 0, 8, 8, population: 600);
+        var isoA1 = AddVillage(wIsoA, 1, 11, 8, population: 1000);
+        var isoB0 = AddVillage(wIsoB, 0, 8, 8, population: 600);
+        var isoB1 = AddVillage(wIsoB, 1, 11, 8, population: 1000);
+        UpsertIntel(wIsoA, isoA0, isoA1, milBand: 5, wealthBand: 4, predBand: 0);
+        UpsertIntel(wIsoB, isoB0, isoB1, milBand: 5, wealthBand: 4, predBand: 0);
+        wIsoB.Polities = new PolityGraph();
+        wIsoB.Polities.Pacts.Add(new TributePact
+        {
+            Id = 1, OverlordCamp = isoB0.Id, SubordinateCamp = isoB1.Id,
+            Kind = PactKind.DirectAnnexed, DirectlyIntegrated = true, Form = TributeForm.StapleFood,
+            DirectiveKind = (int)SubordinateDirective.FortifyPriority
+        });
+        Near(WarfareEconomy.EvaluateEnvironmentalMartialEthos(wIsoB, isoB0),
+             WarfareEconomy.EvaluateEnvironmentalMartialEthos(wIsoA, isoA0),
+             "PolitiesEnabled=false ignores polity graph in EvaluateEnvironmentalMartialEthos");
+        CivicGovernance.Close(wIsoA, new TurnRecord(), 20.0);
+        CivicGovernance.Close(wIsoB, new TurnRecord(), 20.0);
+        Near(isoB0.LastEnvironmentalStratification, isoA0.LastEnvironmentalStratification,
+             "PolitiesEnabled=false ignores polity graph in CivicGovernance.Close P_env");
     }
 }

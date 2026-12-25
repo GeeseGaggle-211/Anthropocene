@@ -2,7 +2,7 @@
 
 **Branch:** `features/chalcolithic-urban-fission-colonization` (stacked on `features/chalcolithic-copper-polities` / PR #71)  
 **Primary files:** `Assets/_Anthropocene/Simulation/Colonization.cs`, `Fission.cs`, `ContactKnowledge.cs`, `CopperEconomy.cs`, `PlanningIndex.cs`, `ObservationContract.cs`, `ActionContract.cs`, `TurnResolver.cs`, `SaveCodec.cs`, `Agents.cs`, `Model.cs`, `PolityEconomy.cs`  
-**Verification suite:** `Tools/Headless/ChalcolithicColonizationChecks.cs` (Suite #89, `--chalcolithic-colonization-only`, `139` assertions)
+**Verification suite:** `Tools/Headless/ChalcolithicColonizationChecks.cs` (Suite #89, `--chalcolithic-colonization-only`, `146` assertions)
 
 ---
 
@@ -132,7 +132,7 @@ Evaluated both during observation generation (`EvaluateSiteCharters`) and live p
 
 - **Temporal scaling:** `O(1)` in `dt` (`SmoothCalendar` physical-day cooldown; no sub-turn stepping).
 - **Spatial locality:** Single `CollectLandReachable` BFS per founder only when overland candidates survive upper-bound pruning (`dEff >= hexDist`); `O(1)` river/Sailing `dEff` fast-path; bounded `MaxRiverEdgesVisited` / `MaxCoastalVisit` traversals; lazy `SpacingBlockedTiles()` and `ColonyTargetsFor(Camp)` caching on `PlanningIndex`.
-- **Zero-hotspot overhead:** Absent from the Top 15 scalar `PhaseProfile` entries at `3,000` camps (`Tier 2A` scaling ratio `0.949× <= 1.25×`); Tier 3 RL median step latency `1.635 ms/agent` (`< 2.0 ms/agent`) with `22,994 / 22,994` (`100%`) parity.
+- **Zero-hotspot overhead:** Absent from the Top 15 scalar `PhaseProfile` entries at `3,000` camps (`Tier 2A` scaling ratio `1.136× <= 1.25×`); Tier 3 RL median step latency `1.621 ms/agent` (`< 2.0 ms/agent`) with `23,082 / 23,082` (`100%`) parity.
 
 ---
 
@@ -146,3 +146,14 @@ Evaluated both during observation generation (`EvaluateSiteCharters`) and live p
 6. `ChartersAndGateRejection` — `PatronClient` (`0.85`, `PortableWealth` beyond `StapleTributeOverlandRange`), `ConfederacyMember`, full-league fallback to `PatronClient`, `DirectAnnexed` (`0.88`, `StapleFood`), civic & distance gate rejections.
 7. `SimultaneousContentionAndSmoothCalendarCooldown` — closest `EffectiveDistance` wins regardless of order list ordering; `160 yr` cooldown invariant across `7×20`, `14×10`, and `28×5` turns (`140 yr` active, `160 yr` expired).
 8. `UnifiedAgencyParitySaveAndParallelDeterminism` — `Build`/`BuildForValidation` parity, `Destination != -1` rejection, `ColonyTargets <= 4`, `LegalActions` emits `FoundColony` for Player 0, `PhaseExecution(1)` vs `PhaseExecution(4, 64)` `BIT_EXACT`, exact `SaveCodec` roundtrip.
+9. `CivicSpectrumPolityBalanceChecks` — friendly `Confederacy` allies excluded from `M_env` threat/temptation and `ComputeThreatScore` so peaceful trading villages steer `MartialFocus.Conciliatory`; `DirectAnnexed` proto-capital hierarchy stratification push exceeds peer `Confederacy` anchor (`> +0.25` `P_env`, `> +0.15` realized `P`); `PolitiesEnabled == false` isolates `M_env` and `P_env` completely from any polity graph state.
+
+---
+
+## 9. Civic-Polity Spectrum Coupling (`PolitiesEnabled`-Gated)
+
+To prevent artificial egalitarian compression of proto-capitals and peacetime martial drift across allied villages, all three hooks are gated strictly on `PolityEconomy.Enabled(world)` (`o.PolitiesEnabled`), keeping pre-Polity suites (`#1–#86`) bit-exact:
+
+- **Polity hierarchy stratification push (`CivicGovernance.cs` `CivicLocalIndex`):** One `O(P)` pass over `world.Polities.Pacts` accumulates per-overlord weight (`DirectAnnexed`/`DirectlyIntegrated`: `+0.22`, `CoercedVassal`: `+0.16`, `HegemonicClient`: `+0.12`, `PatronClient`: `+0.06`, active `SubordinateDirective`: `+0.06`), saturating via `0.58 * (-expm1(-score / 0.50))` and assigning `+0.10` district spillover to non-overlord direct subordinates (`0.0` for peer `Confederacy` members). Combined with `WarfareEconomy.StratificationPush` and clamped to `[0, 0.95]` before scaling negative `pEnv`.
+- **Friendly-polity threat exclusion & lowland peace norm (`WarfareEconomy.cs` `WarfareLocalIndex`):** One `O(P + L)` index excludes same-`Confederacy`, overlord, subordinate, and sibling-subordinate contacts from `predSum` and `targetTemptation`; softens non-predatory stronger neighbors (`k.PredatorBand == 0`) from `0.25` to `0.10`; damps settled lowland village livestock push (`0.70 -> 0.35`, preserving `0.70` for mobile/upland pastoralists); and adds a bounded commercial peace norm (`polityPeacePull = 0.14 * peace * min(1, tradeAct / 0.22)`) for peaceful `Confederacy`/`PatronClient`/`DirectAnnexed` members with `raidExp < 0.05` and `PredatorReputation < 0.15`.
+- **Owner-local AI threat & `MartialFocus` steering (`Agents.cs`):** `ComputeThreatScore` mirrors the same friendly-polity exclusion using only owner-local observation fields (`OverlordCamp`, `ConfederacyMembers`, `Subordinates`, keeping `CoercedVassal` with `LoyaltyBand <= 1` visible as a threat) and `0.10` non-predatory stronger weight; `DesiredMartialFocus` allows peaceful trade hubs (`>= 1` trade with `raidExp < 0.05`, `PredatorReputation < 0.15`, `threatScore < 0.22`) to steer `Conciliatory` with hysteresis and lowers `Martial` escalation threshold to `threatScore >= 0.55`.

@@ -1413,11 +1413,31 @@ namespace Anthropocene.Simulation
                 {
                     var k = o.KnownSettlements[i];
                     if (k == null || k.Moved || k.Tile < 0 || k.Owner == o.Player || k.Camp == s.Id) continue;
+                    if (o.PolitiesEnabled)
+                    {
+                        if (k.Camp == s.OverlordCamp) continue;
+                        if (s.ConfederacyMembers != null && Array.IndexOf(s.ConfederacyMembers, k.Camp) >= 0) continue;
+                        bool friendlySub = false;
+                        if (s.Subordinates != null)
+                        {
+                            for (int si = 0; si < s.Subordinates.Length; si++)
+                            {
+                                var sub = s.Subordinates[si];
+                                if (sub != null && sub.Camp == k.Camp)
+                                {
+                                    friendlySub = !(sub.Kind == PactKind.CoercedVassal && sub.LoyaltyBand <= 1);
+                                    break;
+                                }
+                            }
+                        }
+                        if (friendlySub) continue;
+                    }
                     int d = o.Map.Distance(s.Tile, k.Tile);
                     bool inReach = (raidable != null && raidable.Contains(k.Camp)) || d <= 6 || k.RiverCorridor || k.SailingCorridor;
                     if (!inReach) continue;
                     double predatorWeight = (Numbers.Clamp(k.PredatorBand, 0, 3) / 3.0) * 0.65;
-                    double strongerWeight = k.MilitaryBand > ownMil ? 0.25 * (k.MilitaryBand - ownMil) : 0.0;
+                    double strongerPerBand = o.PolitiesEnabled && k.PredatorBand == 0 ? 0.10 : 0.25;
+                    double strongerWeight = k.MilitaryBand > ownMil ? strongerPerBand * (k.MilitaryBand - ownMil) : 0.0;
                     double copperWeight = k.CopperArmingBand >= 2 && s.CopperWeapons < 1.0 ? 0.15 : 0.0;
                     double prox = (k.RiverCorridor || k.SailingCorridor)
                         ? Math.Exp(-d * 0.50 / 6.0)
@@ -1450,10 +1470,13 @@ namespace Anthropocene.Simulation
         private static MartialFocus DesiredMartialFocus(SettlementObservation s, double threatScore)
         {
             int tradeCount = s.OwnTrades != null ? s.OwnTrades.Length : 0;
-            if (tradeCount >= 2 && threatScore < 0.15 && s.CivicMartialEthos > 0.15)
+            bool peacefulTrade = tradeCount >= 2 || (tradeCount >= 1 && s.RecentRaidExposure < 0.05 && s.PredatorReputation < 0.15);
+            if (peacefulTrade && threatScore < 0.22 && s.CivicMartialEthos > 0.05)
                 return MartialFocus.Conciliatory;
-            if (threatScore >= 0.70 && s.CivicMartialEthos < 0.10)
+            if (threatScore >= 0.55 && s.CivicMartialEthos < 0.25)
                 return MartialFocus.Martial;
+            if (s.MartialFocus == MartialFocus.Conciliatory && threatScore < 0.20 && tradeCount >= 1 && s.CivicMartialEthos > -0.35)
+                return MartialFocus.Conciliatory;
             return MartialFocus.Auto;
         }
         private static Order TryBuildColonyOrder(AgentObservation o, SettlementObservation s, double threatScore, out double bestScore, out string components)
