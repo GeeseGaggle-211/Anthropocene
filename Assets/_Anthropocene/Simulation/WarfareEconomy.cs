@@ -2008,6 +2008,10 @@ namespace Anthropocene.Simulation
             private readonly TradeCorridorIndex corridors;
             private readonly Dictionary<int, long> animalsByCamp = new Dictionary<int, long>();
             private readonly Dictionary<int, double> canalSegmentsByOp = new Dictionary<int, double>();
+            private readonly bool politiesEnabled;
+            private readonly Dictionary<int, int> confIdByCamp;
+            private readonly Dictionary<int, int> overlordByCamp;
+            private readonly HashSet<int> peacefulPolityCamps;
 
             internal WarfareLocalIndex(WorldState world)
             {
@@ -2034,6 +2038,61 @@ namespace Anthropocene.Simulation
                         canalSegmentsByOp[seg.Operator] = (canalSegmentsByOp.TryGetValue(seg.Operator, out double prior) ? prior : 0) + built;
                     }
                 }
+                politiesEnabled = PolityEconomy.Enabled(world);
+                if (politiesEnabled && world.Polities != null)
+                {
+                    if (world.Polities.Confederacies != null && world.Polities.Confederacies.Count > 0)
+                    {
+                        confIdByCamp = new Dictionary<int, int>();
+                        peacefulPolityCamps = new HashSet<int>();
+                        for (int i = 0; i < world.Polities.Confederacies.Count; i++)
+                        {
+                            var league = world.Polities.Confederacies[i];
+                            if (league?.Members == null) continue;
+                            for (int j = 0; j < league.Members.Count; j++)
+                            {
+                                int m = league.Members[j];
+                                confIdByCamp[m] = league.Id;
+                                peacefulPolityCamps.Add(m);
+                            }
+                        }
+                    }
+                    if (world.Polities.Pacts != null && world.Polities.Pacts.Count > 0)
+                    {
+                        overlordByCamp = new Dictionary<int, int>(world.Polities.Pacts.Count);
+                        for (int i = 0; i < world.Polities.Pacts.Count; i++)
+                        {
+                            var p = world.Polities.Pacts[i];
+                            if (p == null) continue;
+                            overlordByCamp[p.SubordinateCamp] = p.OverlordCamp;
+                            if (p.Kind == PactKind.PatronClient || p.Kind == PactKind.DirectAnnexed)
+                            {
+                                peacefulPolityCamps ??= new HashSet<int>();
+                                peacefulPolityCamps.Add(p.OverlordCamp);
+                                peacefulPolityCamps.Add(p.SubordinateCamp);
+                            }
+                        }
+                    }
+                }
+            }
+
+            private bool IsPolityAlly(int a, int b)
+            {
+                if (!politiesEnabled) return false;
+                if (confIdByCamp != null
+                    && confIdByCamp.TryGetValue(a, out int ca)
+                    && confIdByCamp.TryGetValue(b, out int cb)
+                    && ca == cb)
+                    return true;
+                if (overlordByCamp != null)
+                {
+                    bool aHasOv = overlordByCamp.TryGetValue(a, out int ovA);
+                    bool bHasOv = overlordByCamp.TryGetValue(b, out int ovB);
+                    if (aHasOv && ovA == b) return true;
+                    if (bHasOv && ovB == a) return true;
+                    if (aHasOv && bHasOv && ovA == ovB) return true;
+                }
+                return false;
             }
 
             internal double Evaluate(Camp c)
@@ -2100,12 +2159,17 @@ namespace Anthropocene.Simulation
                         }
                         if (!reachable) continue;
 
-                        predSum += 0.50 * (Numbers.Clamp(k.PredatorBand, 0, 3) / 3.0)
-                                 + (k.MilitaryBand > ownMilBand ? 0.25 : 0.0);
-                        if (k.FortificationBand == 0)
+                        if (!IsPolityAlly(c.Id, k.Camp))
                         {
-                            if (k.WealthBand >= 3) targetTemptation += 1.0;
-                            else if (k.WealthBand == 2) targetTemptation += 0.45;
+                            double strongerThreat = k.MilitaryBand > ownMilBand
+                                ? (politiesEnabled && k.PredatorBand == 0 ? 0.10 : 0.25)
+                                : 0.0;
+                            predSum += 0.50 * (Numbers.Clamp(k.PredatorBand, 0, 3) / 3.0) + strongerThreat;
+                            if (k.FortificationBand == 0)
+                            {
+                                if (k.WealthBand >= 3) targetTemptation += 1.0;
+                                else if (k.WealthBand == 2) targetTemptation += 0.45;
+                            }
                         }
                     }
                 }
@@ -2147,13 +2211,19 @@ namespace Anthropocene.Simulation
                 double tradeVol = NonNegativeFinite(c.RecentTradeVolume);
                 double tradeAct = tradeVol / (tradeVol + 0.12 * Math.Max(50.0, pop));
                 double peace = 1.0 - raidExp;
+                double herdWeight = politiesEnabled && c.IsVillage && homeTile.Relief == Relief.Lowland ? 0.35 : 0.70;
+                double polityPeacePull = politiesEnabled && raidExp < 0.05 && ClampFinite(c.PredatorReputation, 0, 1) < 0.15
+                    && peacefulPolityCamps != null && peacefulPolityCamps.Contains(c.Id)
+                    ? 0.14 * peace * Math.Min(1.0, tradeAct / 0.22)
+                    : 0.0;
                 double eEco = Numbers.Clamp(
-                    0.70 * herdRatio * (1.0 - 0.40 * cSunk)
+                    herdWeight * herdRatio * (1.0 - 0.40 * cSunk)
                     + 0.45 * reliefPush
                     + 0.45 * temptation * (1.0 - 0.55 * cSunk)
                     + mobileBonus
                     - 0.72 * tradeAct
-                    - 0.55 * cSunk * peace, -1, 1);
+                    - 0.55 * cSunk * peace
+                    - polityPeacePull, -1, 1);
 
                 // Driver 3: Military Institutions & Lived History (E_inst in [-1, +1])
                 int retinue = c.Workforce != null ? Math.Max(0, CultivationEconomy.Workers(c, WorkforceRoles.Retinue)) : 0;

@@ -463,6 +463,45 @@ namespace Anthropocene.Simulation
             internal int ReservedHerders;
             internal KnownMaterialSource[] Sources;
             internal CraftRecipe[] Recipes;
+            internal double FixedHousingNow, FixedHousingEnd;
+            internal double SourceStone, SourceClay, SourceWood;
+            internal CraftRecipe ClothRecipe, AnimalFabricRecipe, HousingRecipe, LightHousingRecipe;
+        }
+
+        private static void PopulateCapacityMetadata(Capacity cap)
+        {
+            double stone = 0, clay = 0, wood = 0;
+            var sources = cap.Sources;
+            if (sources != null && sources.Length > 0)
+            {
+                // Exact match to Material -> GroupBy(Id) -> Sum(Max(0, Available)): duplicate IDs are summed identically.
+                for (int i = 0; i < sources.Length; i++)
+                {
+                    var s = sources[i];
+                    if (s == null) continue;
+                    double avail = Math.Max(0, s.Available);
+                    if (s.Material == MaterialId.Stone) stone += avail;
+                    else if (s.Material == MaterialId.Clay) clay += avail;
+                    else if (s.Material == MaterialId.Wood) wood += avail;
+                }
+            }
+            cap.SourceStone = stone;
+            cap.SourceClay = clay;
+            cap.SourceWood = wood;
+
+            var recipes = cap.Recipes;
+            if (recipes != null)
+            {
+                for (int i = 0; i < recipes.Length; i++)
+                {
+                    var r = recipes[i];
+                    if (r == null) continue;
+                    if (r.Good == CraftGood.Cloth) cap.ClothRecipe = r;
+                    else if (r.Good == CraftGood.AnimalFabric) cap.AnimalFabricRecipe = r;
+                    else if (r.Good == CraftGood.Housing) cap.HousingRecipe = r;
+                    else if (r.Good == CraftGood.LightHousing) cap.LightHousingRecipe = r;
+                }
+            }
         }
 
         private static readonly FieldInfo[] InventoryFields = typeof(CampInventory).GetFields()
@@ -506,7 +545,7 @@ namespace Anthropocene.Simulation
         {
             Interlocked.Increment(ref builds);
             var physical = CampProductionDemand.BuildPhysical(world, camp, EconomicIntent.From(camp), false);
-            return new Capacity
+            var cap = new Capacity
             {
                 Cultivation = physical.CultivationEnabled, Husbandry = physical.HusbandryEnabled,
                 ForageSupply = Math.Max(0, physical.ForageSupply),
@@ -515,8 +554,12 @@ namespace Anthropocene.Simulation
                 ManagedAnimalFood = Math.Max(0, physical.ManagedFood.AnimalFood),
                 HarvestProductivity = Math.Max(0, physical.HarvestProductivity),
                 ReservedHerders = Math.Max(0, physical.ReservedHerders), Sources = physical.Sources,
-                Recipes = physical.Recipes
+                Recipes = physical.Recipes,
+                FixedHousingNow = NeolithicProduction.FixedHousingAt(world, camp, world.Days),
+                FixedHousingEnd = NeolithicProduction.FixedHousingAt(world, camp, world.Days + world.Config.TurnDays)
             };
+            PopulateCapacityMetadata(cap);
+            return cap;
         }
 
         private Capacity ExistingCapacity(Camp camp)
@@ -634,15 +677,18 @@ namespace Anthropocene.Simulation
             {
                 if (newSiteCapacity.TryGetValue(key, out var cached)) { Interlocked.Increment(ref hits); return cached; }
                 Interlocked.Increment(ref builds);
-                return newSiteCapacity[key] = new Capacity
+                var cap = new Capacity
                 {
                     Cultivation = CultivationEconomy.Enabled(c), Husbandry = CultivationEconomy.HusbandryEnabled(c),
                     ForageSupply = site.HumanFood,
                     TerrestrialSupply = site.TerrestrialFood, ManagedHumanFoodDisplaced = 0,
                     ManagedAnimalFood = 0,
                     HarvestProductivity = 1, ReservedHerders = CultivationEconomy.Workers(c, WorkforceRoles.Herder),
-                    Sources = MaterialEconomy.KnownSources(world, c, world.Days), Recipes = NeolithicProduction.Recipes(world.Config)
+                    Sources = MaterialEconomy.KnownSources(world, c, world.Days), Recipes = NeolithicProduction.Recipes(world.Config),
+                    FixedHousingNow = 0, FixedHousingEnd = 0
                 };
+                PopulateCapacityMetadata(cap);
+                return newSiteCapacity[key] = cap;
             }
         }
 
@@ -690,64 +736,106 @@ namespace Anthropocene.Simulation
         // extraction pool. The second recipe pass below is authoritative for the
         // social forecast and debits these budgets in production order.
         private MaterialBudget RealizableMaterials(Camp c, Capacity cap, CraftRecipe[] recipes,
-            IReadOnlyDictionary<CraftGood, double> requested, double intervals)
+            IReadOnlyDictionary<CraftGood, double> requested, double intervals, out bool rawMaterialsUnbound)
         {
-            double Stock(MaterialId material) => Math.Max(0, MaterialEconomy.Inventory(c, material));
-            double Source(MaterialId material) => (cap.Sources ?? Array.Empty<KnownMaterialSource>())
-                .Where(s => s.Material == material).GroupBy(s => s.Id, StringComparer.Ordinal)
-                .Sum(g => g.Sum(s => Math.Max(0, s.Available)));
-            double Priority(MaterialId material) => material == MaterialId.Stone ? c.StonePriority
-                : material == MaterialId.Clay ? c.ClayPriority : c.WoodPriority;
+            double stockStone = Math.Max(0, MaterialEconomy.Inventory(c, MaterialId.Stone));
+            double stockClay = Math.Max(0, MaterialEconomy.Inventory(c, MaterialId.Clay));
+            double stockWood = Math.Max(0, MaterialEconomy.Inventory(c, MaterialId.Wood));
+            double srcStone = cap.SourceStone, srcClay = cap.SourceClay, srcWood = cap.SourceWood;
 
-            var demand = new Dictionary<MaterialId, double>
+            double rawStone = 0, rawClay = 0, rawWood = 0, construction = 0;
+            for (int i = 0; i < recipes.Length; i++)
             {
-                [MaterialId.Stone] = 0, [MaterialId.Clay] = 0, [MaterialId.Wood] = 0
-            };
-            double construction = 0;
-            foreach (var recipe in recipes)
-            {
-                requested.TryGetValue(recipe.Good, out double output); output = Math.Max(0, output);
-                demand[MaterialId.Stone] += output * recipe.Stone;
-                demand[MaterialId.Clay] += output * recipe.Clay;
-                demand[MaterialId.Wood] += output * recipe.Wood;
+                var recipe = recipes[i];
+                requested.TryGetValue(recipe.Good, out double output);
+                if (!(output > 0)) continue;
+                rawStone += output * recipe.Stone;
+                rawClay += output * recipe.Clay;
+                rawWood += output * recipe.Wood;
                 construction += output * recipe.ConstructionMaterial;
             }
-            double woodPotential = Stock(MaterialId.Wood) + Source(MaterialId.Wood);
-            double clayPotential = Stock(MaterialId.Clay) + Source(MaterialId.Clay);
+            double woodPotential = stockWood + srcWood;
+            double clayPotential = stockClay + srcClay;
             double constructionPotential = woodPotential + clayPotential;
             double woodShare = constructionPotential > 0 ? woodPotential / constructionPotential : .5;
-            demand[MaterialId.Wood] += construction * woodShare;
-            demand[MaterialId.Clay] += construction * (1 - woodShare);
+            double demandStone = rawStone;
+            double demandWood = rawWood + construction * woodShare;
+            double demandClay = rawClay + construction * (1 - woodShare);
 
-            var extracted = new Dictionary<MaterialId, double>();
-            var sourceLeft = new Dictionary<MaterialId, double>();
-            foreach (var material in MaterialEconomy.Materials)
+            double extStone, extClay, extWood;
+            double leftStone, leftClay, leftWood;
             {
-                double available = Source(material);
-                string role = MaterialEconomy.Specialist(material);
+                string role = MaterialEconomy.Specialist(MaterialId.Stone);
                 double labor = CultivationEconomy.Workers(c, role) * intervals;
-                double rate = SpecialistProductivity.ExtractionRate(world, c, material, role, c.Population);
-                double amount = Math.Min(available, Math.Max(0, labor * rate));
-                extracted[material] = amount; sourceLeft[material] = available - amount;
+                double rate = SpecialistProductivity.ExtractionRate(world, c, MaterialId.Stone, role, c.Population);
+                extStone = Math.Min(srcStone, Math.Max(0, labor * rate));
+                leftStone = srcStone - extStone;
             }
+            {
+                string role = MaterialEconomy.Specialist(MaterialId.Clay);
+                double labor = CultivationEconomy.Workers(c, role) * intervals;
+                double rate = SpecialistProductivity.ExtractionRate(world, c, MaterialId.Clay, role, c.Population);
+                extClay = Math.Min(srcClay, Math.Max(0, labor * rate));
+                leftClay = srcClay - extClay;
+            }
+            {
+                string role = MaterialEconomy.Specialist(MaterialId.Wood);
+                double labor = CultivationEconomy.Workers(c, role) * intervals;
+                double rate = SpecialistProductivity.ExtractionRate(world, c, MaterialId.Wood, role, c.Population);
+                extWood = Math.Min(srcWood, Math.Max(0, labor * rate));
+                leftWood = srcWood - extWood;
+            }
+
             double generalists = Math.Min(c.GathererPopulation,
                 Math.Max(0, c.EconomicLabor?.MaterialGatherers ?? 0));
             double generalistLabor = generalists * intervals;
-            foreach (var material in MaterialEconomy.Materials
-                .OrderByDescending(m => Math.Max(0, demand[m] - Stock(m) - extracted[m]) * Priority(m))
-                .ThenBy(m => (int)m))
+            if (generalistLabor > 0)
             {
-                if (!(generalistLabor > 0)) break;
-                double rate = SpecialistProductivity.ExtractionRate(world, c, material,
-                    WorkforceRoles.Gatherer, c.Population);
-                if (!(rate > 0)) continue;
-                double shortfall = Math.Max(0, demand[material] - Stock(material) - extracted[material]);
-                double amount = Math.Min(sourceLeft[material], Math.Min(shortfall, generalistLabor * rate));
-                extracted[material] += amount; generalistLabor -= amount / rate;
+                double scoreStone = Math.Max(0, demandStone - stockStone - extStone) * c.StonePriority;
+                double scoreClay = Math.Max(0, demandClay - stockClay - extClay) * c.ClayPriority;
+                double scoreWood = Math.Max(0, demandWood - stockWood - extWood) * c.WoodPriority;
+                int id0 = (int)MaterialId.Stone, id1 = (int)MaterialId.Clay, id2 = (int)MaterialId.Wood;
+                MaterialId m0 = MaterialId.Stone, m1 = MaterialId.Clay, m2 = MaterialId.Wood;
+                double s0 = scoreStone, s1 = scoreClay, s2 = scoreWood;
+                // Deterministic 3-element sort matching OrderByDescending(score).ThenBy((int)m).
+                if (s1 > s0 || (s1 == s0 && id1 < id0))
+                { var tm = m0; m0 = m1; m1 = tm; var ts = s0; s0 = s1; s1 = ts; var ti = id0; id0 = id1; id1 = ti; }
+                if (s2 > s1 || (s2 == s1 && id2 < id1))
+                { var tm = m1; m1 = m2; m2 = tm; var ts = s1; s1 = s2; s2 = ts; var ti = id1; id1 = id2; id2 = ti; }
+                if (s1 > s0 || (s1 == s0 && id1 < id0))
+                { var tm = m0; m0 = m1; m1 = tm; }
+
+                for (int pass = 0; pass < 3 && generalistLabor > 0; pass++)
+                {
+                    MaterialId material = pass == 0 ? m0 : pass == 1 ? m1 : m2;
+                    double rate = SpecialistProductivity.ExtractionRate(world, c, material,
+                        WorkforceRoles.Gatherer, c.Population);
+                    if (!(rate > 0)) continue;
+                    if (material == MaterialId.Stone)
+                    {
+                        double shortfall = Math.Max(0, demandStone - stockStone - extStone);
+                        double amount = Math.Min(leftStone, Math.Min(shortfall, generalistLabor * rate));
+                        extStone += amount; generalistLabor -= amount / rate;
+                    }
+                    else if (material == MaterialId.Clay)
+                    {
+                        double shortfall = Math.Max(0, demandClay - stockClay - extClay);
+                        double amount = Math.Min(leftClay, Math.Min(shortfall, generalistLabor * rate));
+                        extClay += amount; generalistLabor -= amount / rate;
+                    }
+                    else
+                    {
+                        double shortfall = Math.Max(0, demandWood - stockWood - extWood);
+                        double amount = Math.Min(leftWood, Math.Min(shortfall, generalistLabor * rate));
+                        extWood += amount; generalistLabor -= amount / rate;
+                    }
+                }
             }
-            return new MaterialBudget(Stock(MaterialId.Stone) + extracted[MaterialId.Stone],
-                Stock(MaterialId.Clay) + extracted[MaterialId.Clay],
-                Stock(MaterialId.Wood) + extracted[MaterialId.Wood]);
+            var budget = new MaterialBudget(stockStone + extStone, stockClay + extClay, stockWood + extWood);
+            rawMaterialsUnbound = rawStone + Math.Max(1e-9, rawStone * 1e-9) <= budget.Stone
+                && rawClay + Math.Max(1e-9, rawClay * 1e-9) <= budget.Clay
+                && rawWood + construction + Math.Max(1e-9, (rawWood + construction) * 1e-9) <= budget.Wood;
+            return budget;
         }
 
         // Food stage shared by the exact forecast and its utility bound: the
@@ -851,6 +939,8 @@ namespace Anthropocene.Simulation
         // 0 or 1; QoL and exposure are monotone or linear in each), so no
         // manufacturing forecast is needed. Returns +infinity whenever a sign
         // assumption does not hold, which disables pruning rather than guessing.
+        private static bool IsFiniteValue(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
+
         internal double UtilityUpperBound(SocialSettlementState state, EmploymentOpportunityMatch opportunity,
             SocialRelocationPolicy policy, double jobPreference)
         {
@@ -861,23 +951,143 @@ namespace Anthropocene.Simulation
             var f = Food(state, opportunity);
             var c = f.Camp;
             if (c.Population <= 0) return double.PositiveInfinity;
+            var cap = f.Capacity;
+
+            double clothingCovMax = 1.0, housingCovMax = 1.0, housingShareMax = 1.0, shelterMaxTotal = c.Population;
+            {
+                double plantPool = Math.Max(0, c.PlantFood) + f.PlantProduction;
+                double animalPool = Math.Max(0, c.AnimalFood) + f.AnimalProduction;
+                double aquaticPool = Math.Max(0, c.AquaticFood) + f.AquaticProduction;
+                double afterMeals = Math.Max(0, plantPool + animalPool + aquaticPool - f.FoodNeed);
+                double plantBudget = Math.Min(plantPool, afterMeals);
+                double animalBudget = Math.Min(animalPool, Math.Max(0, afterMeals - plantBudget));
+                bool chalco = CopperEconomy.Enabled(cfg);
+                double maxClothToolMult = chalco ? Math.Max(1.0, cfg.Chalcolithic.CopperCraftMultiplier) : 1.0;
+                double maxHousingToolMult = Math.Max(1.0, Math.Max(n.HandToolsHousingMultiplier,
+                    Math.Max(n.ImprovedToolsHousingMultiplier,
+                        chalco ? cfg.Chalcolithic.CopperBuilderMultiplier : n.CopperToolsHousingMultiplier)));
+
+                double weaverLabor = (CultivationEconomy.Workers(c, WorkforceRoles.Weaver)
+                    + CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson)) * f.Intervals;
+                if (PolityEconomy.Enabled(world) && c.CorveeBuilderYears > 1e-12 && f.Years > 1e-12
+                    && (c.People == null || !c.People.HasTech(NeolithicTech.Construction)))
+                    weaverLabor += c.CorveeBuilderYears * (f.Intervals / f.Years);
+                double maxClothProduced = 0;
+                if (cap.ClothRecipe != null && NeolithicProduction.RecipeAvailable(world, c, cap.ClothRecipe))
+                {
+                    double rate = Math.Max(
+                        c.People != null && c.People.HasTech(cap.ClothRecipe.Track)
+                            ? SpecialistProductivity.CraftRate(world, c, cap.ClothRecipe, WorkforceRoles.Weaver) : 0,
+                        cap.ClothRecipe.SpecialistOnly ? 0
+                            : SpecialistProductivity.CraftRate(world, c, cap.ClothRecipe, WorkforceRoles.Craftsperson));
+                    double byFood = cap.ClothRecipe.PlantFood > 0 ? plantBudget / cap.ClothRecipe.PlantFood : double.PositiveInfinity;
+                    maxClothProduced = Math.Max(0, Math.Min(byFood, weaverLabor * Math.Max(0, rate) * maxClothToolMult));
+                }
+                double maxAfProduced = 0;
+                if (cap.AnimalFabricRecipe != null && NeolithicProduction.RecipeAvailable(world, c, cap.AnimalFabricRecipe))
+                {
+                    double rate = Math.Max(
+                        c.People != null && c.People.HasTech(cap.AnimalFabricRecipe.Track)
+                            ? SpecialistProductivity.CraftRate(world, c, cap.AnimalFabricRecipe, WorkforceRoles.Weaver) : 0,
+                        cap.AnimalFabricRecipe.SpecialistOnly ? 0
+                            : SpecialistProductivity.CraftRate(world, c, cap.AnimalFabricRecipe, WorkforceRoles.Craftsperson));
+                    double byFood = cap.AnimalFabricRecipe.AnimalFood > 0 ? animalBudget / cap.AnimalFabricRecipe.AnimalFood : double.PositiveInfinity;
+                    maxAfProduced = Math.Max(0, Math.Min(byFood, weaverLabor * Math.Max(0, rate) * maxClothToolMult));
+                }
+                double clothMax = Math.Max(0, c.Inventory.Cloth + c.TradeImport(CraftGood.Cloth) + maxClothProduced - c.TradeExport(CraftGood.Cloth));
+                double afMax = Math.Max(0, c.Inventory.AnimalFabric + c.TradeImport(CraftGood.AnimalFabric) + maxAfProduced - c.TradeExport(CraftGood.AnimalFabric));
+                double clothingNeed = f.ServicePersonYears * PhysicalDemography.ClothingPerPersonYear(cfg);
+                double rawClothCov = clothingNeed > 0 ? Math.Min(1.0, (clothMax + afMax + opportunity.Clothing) / clothingNeed) : 1.0;
+
+                double builderLabor = (CultivationEconomy.Workers(c, WorkforceRoles.Builder)
+                    + CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson)) * f.Intervals;
+                if (PolityEconomy.Enabled(world) && c.CorveeBuilderYears > 1e-12 && f.Years > 1e-12)
+                    builderLabor += c.CorveeBuilderYears * (f.Intervals / f.Years);
+                double maxFixedBuilt = 0;
+                if (cap.HousingRecipe != null && NeolithicProduction.RecipeAvailable(world, c, cap.HousingRecipe))
+                {
+                    double rate = Math.Max(
+                        c.People != null && c.People.HasTech(cap.HousingRecipe.Track)
+                            ? SpecialistProductivity.CraftRate(world, c, cap.HousingRecipe, WorkforceRoles.Builder) : 0,
+                        cap.HousingRecipe.SpecialistOnly ? 0
+                            : SpecialistProductivity.CraftRate(world, c, cap.HousingRecipe, WorkforceRoles.Craftsperson));
+                    maxFixedBuilt = Math.Max(0, builderLabor * Math.Max(0, rate) * maxHousingToolMult);
+                }
+                double maxLightBuilt = 0;
+                if (cap.LightHousingRecipe != null && NeolithicProduction.RecipeAvailable(world, c, cap.LightHousingRecipe))
+                {
+                    double rate = Math.Max(
+                        c.People != null && c.People.HasTech(cap.LightHousingRecipe.Track)
+                            ? SpecialistProductivity.CraftRate(world, c, cap.LightHousingRecipe, WorkforceRoles.Builder) : 0,
+                        cap.LightHousingRecipe.SpecialistOnly ? 0
+                            : SpecialistProductivity.CraftRate(world, c, cap.LightHousingRecipe, WorkforceRoles.Craftsperson));
+                    double maxLightByAf = cap.LightHousingRecipe.AnimalFabric > 0
+                        ? (Math.Max(0, c.Inventory.AnimalFabric) + maxAfProduced) / cap.LightHousingRecipe.AnimalFabric
+                        : double.PositiveInfinity;
+                    maxLightBuilt = Math.Max(0, Math.Min(builderLabor * Math.Max(0, rate) * maxHousingToolMult, Math.Max(0, maxLightByAf)));
+                }
+                double fixedPeopleMax = (state.NewSite ? 0.0 : cap.FixedHousingEnd) * n.HousingPeoplePerUnit
+                    + maxFixedBuilt * n.HousingPeoplePerUnit;
+                double retainedLight = Math.Max(0, c.Inventory.LightHousingUnits)
+                    * Math.Pow(1 - n.LightHousingDecayPerReferenceTurn, Math.Max(0, f.Years) / n.ReferenceTurnYears)
+                    * n.LightHousingPeoplePerUnit;
+                double lightPeopleMax = retainedLight + maxLightBuilt * n.LightHousingPeoplePerUnit + opportunity.ShelterPeople;
+                if (IsFiniteValue(rawClothCov) && IsFiniteValue(fixedPeopleMax) && IsFiniteValue(lightPeopleMax))
+                {
+                    var shelterMax = new NeolithicProduction.ShelterCapacity(fixedPeopleMax, lightPeopleMax);
+                    clothingCovMax = Numbers.Clamp(rawClothCov, 0, 1);
+                    housingCovMax = NeolithicProduction.HousingCoverage(shelterMax, c.Population);
+                    housingShareMax = NeolithicProduction.HousingShare(n, shelterMax, c.Population);
+                    shelterMaxTotal = shelterMax.Total;
+                }
+            }
+
             double e = Expectation(n, c);
-            double protection = Math.Max(n.RudimentaryWeightClothing * (1 - e), n.RudimentaryWeightClothing)
-                + Math.Max(n.RudimentaryWeightHousing * (1 - e), n.RudimentaryWeightHousing);
+            double protection = Math.Max(n.RudimentaryWeightClothing * (1 - e), n.RudimentaryWeightClothing * (1 - e * (1 - clothingCovMax)))
+                + Math.Max(n.RudimentaryWeightHousing * (1 - e), n.RudimentaryWeightHousing * (1 - e * (1 - housingCovMax)));
             bool civicEnabled = CivicGovernance.Enabled(cfg);
             bool warfareEnabled = WarfareEconomy.Enabled(cfg);
-            double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+            bool civicCredit = civicEnabled && !state.NewSite && Immigration.ChalcolithicScalingEnabled(cfg)
+                && c.IsVillage && c.Population > 0 && c.CivicComplexity > 1e-9
+                && PhysicalDemography.CrowdingMitigationOverride == null
+                && PhysicalDemography.DiseaseMitigationOverride == null;
+            double civicMult, eqMult, crowding, disease;
+            if (civicCredit)
+            {
+                double covLo = CivicGovernance.CivicCoverage(world, c);
+                double covHi = 1.0;
+                civicMult = CivicGovernance.CohesionMultiplierFor(cfg, c.CivicComplexity, c.CivicStratification, covHi);
+                eqMult = Math.Max(
+                    CivicGovernance.QoLEqualityMultiplierFor(cfg, c.CivicComplexity, c.CivicStratification, covLo),
+                    CivicGovernance.QoLEqualityMultiplierFor(cfg, c.CivicComplexity, c.CivicStratification, covHi));
+                crowding = CivicGovernance.CrowdingMitigationFor(cfg, c.CivicComplexity, c.CivicStratification, covHi);
+                if (warfareEnabled)
+                {
+                    double idlePenalty = WarfareEconomy.IdleWarriorCrowdingPenalty(world, c);
+                    if (idlePenalty > 0) crowding += idlePenalty;
+                }
+                double waterRatio = IsFiniteValue(c.SanitationWaterRatio) ? Numbers.Clamp(c.SanitationWaterRatio, 0, 1) : 0;
+                disease = CivicGovernance.SanitationRecipesAvailable(world, c)
+                    ? CivicGovernance.DiseaseMitigationFor(cfg, c.CivicComplexity, c.CivicStratification, waterRatio)
+                    : 1.0;
+            }
+            else
+            {
+                civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+                eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
+                crowding = PhysicalDemography.CrowdingMitigation(world, c);
+                disease = PhysicalDemography.DiseaseMitigation(world, c);
+            }
             if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(world, c);
-            double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
             if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(world, c);
             if (!(civicMult > 0) || double.IsNaN(civicMult) || double.IsInfinity(civicMult) ||
                 !(eqMult >= 0) || double.IsNaN(eqMult) || double.IsInfinity(eqMult))
                 return double.PositiveInfinity;
-            double scaleLow = NeolithicProduction.CohesionScale(n, 0, civicMult), scaleHigh = NeolithicProduction.CohesionScale(n, 1, civicMult);
+            double scaleLow = NeolithicProduction.CohesionScale(n, 0, civicMult), scaleHigh = NeolithicProduction.CohesionScale(n, housingShareMax, civicMult);
             if (!(scaleLow > 0) || double.IsInfinity(scaleLow) || !(scaleHigh > 0) || double.IsInfinity(scaleHigh) || !(n.SocialCohesionExponent > 0))
                 return double.PositiveInfinity;
             double cohesion = Math.Max(NeolithicProduction.SocialCohesion(n, 0, c.Population, civicMult),
-                NeolithicProduction.SocialCohesion(n, 1, c.Population, civicMult));
+                NeolithicProduction.SocialCohesion(n, housingShareMax, c.Population, civicMult));
             double baseQoL = f.Nutrition * state.WaterCoverage * Math.Max(0, protection) * cohesion;
             double qoL = Numbers.Clamp((civicEnabled || warfareEnabled) ? baseQoL * eqMult : baseQoL, 0, 1);
 
@@ -886,14 +1096,12 @@ namespace Anthropocene.Simulation
             double graceRemaining = deficient
                 ? Math.Max(0, PhysicalDemography.StarvationGraceYears(cfg) - state.DeficitYears) : years;
             double firstYears = Math.Min(years, graceRemaining);
-            double crowding = PhysicalDemography.CrowdingMitigation(world, c);
-            double disease = PhysicalDemography.DiseaseMitigation(world, c);
             double additional = PhysicalDemography.AdditionalMortality(world, c);
             double MinimumDeath(bool legacyStarvation)
             {
                 double best = double.PositiveInfinity;
-                foreach (double clothing in new[] { 0.0, 1.0 })
-                    foreach (double housing in new[] { 0.0, c.Population })
+                foreach (double clothing in new[] { 0.0, clothingCovMax })
+                    foreach (double housing in new[] { 0.0, shelterMaxTotal })
                         best = Math.Min(best, PhysicalDemography.Rates(cfg, c.Population, f.Nutrition, clothing,
                             housing, legacyStarvation, state.DensityPopulationOffset, crowding, disease,
                             f.Fertility, additional).Death);
@@ -939,10 +1147,12 @@ namespace Anthropocene.Simulation
             var requested = MaterialEconomy.Forecast(world, c, recipes, intervals, years, tools.Remaining,
                 false, c.Population, false, false, plantBudget, animalBudget, cap.Sources, null,
                 demandMemo: demand);
-            var material = RealizableMaterials(c, cap, recipes, requested, intervals);
-            var outputs = MaterialEconomy.Forecast(world, c, recipes, intervals, years, tools.Remaining,
-                false, c.Population, false, false, plantBudget, animalBudget, cap.Sources, null,
-                material.Stone, material.Clay, material.Wood, demand);
+            var material = RealizableMaterials(c, cap, recipes, requested, intervals, out bool rawMaterialsUnbound);
+            var outputs = rawMaterialsUnbound
+                ? requested
+                : MaterialEconomy.Forecast(world, c, recipes, intervals, years, tools.Remaining,
+                    false, c.Population, false, false, plantBudget, animalBudget, cap.Sources, null,
+                    material.Stone, material.Clay, material.Wood, demand);
             double Produced(CraftGood good) => outputs.TryGetValue(good, out double amount) ? Math.Max(0, amount) : 0;
             double cloth = Math.Max(0, c.Inventory.Cloth + c.TradeImport(CraftGood.Cloth)
                 + Produced(CraftGood.Cloth) - c.TradeExport(CraftGood.Cloth));
@@ -955,8 +1165,7 @@ namespace Anthropocene.Simulation
 
             NeolithicProduction.ShelterCapacity shelter;
             {
-                double endDays = world.Days + cfg.TurnDays;
-                double fixedPeople = NeolithicProduction.FixedHousingAt(world, c, endDays) * n.HousingPeoplePerUnit
+                double fixedPeople = (state.NewSite ? 0.0 : cap.FixedHousingEnd) * n.HousingPeoplePerUnit
                     + Produced(CraftGood.Housing) * n.HousingPeoplePerUnit;
                 double retainedLight = Math.Max(0, c.Inventory.LightHousingUnits)
                     * Math.Pow(1 - n.LightHousingDecayPerReferenceTurn, Math.Max(0, years) / n.ReferenceTurnYears)
@@ -967,9 +1176,116 @@ namespace Anthropocene.Simulation
             }
             bool civicEnabled = CivicGovernance.Enabled(cfg);
             bool warfareEnabled = WarfareEconomy.Enabled(cfg);
-            double civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+            bool civicCredit = civicEnabled && !state.NewSite && Immigration.ChalcolithicScalingEnabled(cfg)
+                && c.IsVillage && c.Population > 0 && c.CivicComplexity > 1e-9
+                && PhysicalDemography.CrowdingMitigationOverride == null
+                && PhysicalDemography.DiseaseMitigationOverride == null;
+            double civicMult, eqMult, crowding, disease;
+            if (civicCredit)
+            {
+                var s = cfg.Civic;
+                double remBuilder = (CultivationEconomy.Workers(c, WorkforceRoles.Builder)
+                    + CultivationEconomy.Workers(c, WorkforceRoles.Craftsperson)) * years;
+                if (PolityEconomy.Enabled(world) && c.CorveeBuilderYears > 1e-12)
+                    remBuilder += c.CorveeBuilderYears;
+                double intervalsPerYear = years > 1e-12 ? intervals / years : 0;
+                double housingBuilt = Produced(CraftGood.Housing);
+                double hmBuilt = Produced(CraftGood.HousingMaterial);
+                if (intervalsPerYear > 0)
+                {
+                    if (cap.HousingRecipe != null && cap.HousingRecipe.Rate > 0 && housingBuilt > 0)
+                        remBuilder -= housingBuilt / (cap.HousingRecipe.Rate * intervalsPerYear);
+                    if (hmBuilt > 0)
+                    {
+                        double hmRate = 2 * n.BuilderHousingOutputPerBaseDays;
+                        if (hmRate > 0) remBuilder -= hmBuilt / (hmRate * intervalsPerYear);
+                    }
+                }
+                double hmPerHousing = cap.HousingRecipe != null ? cap.HousingRecipe.HousingMaterial : 1.0;
+                double remHM = Math.Max(0, c.Inventory.HousingMaterial + c.TradeImport(CraftGood.HousingMaterial)
+                    - c.TradeExport(CraftGood.HousingMaterial) + hmBuilt - housingBuilt * hmPerHousing);
+                double usedWood = 0, usedClay = 0, usedConstruction = 0;
+                for (int i = 0; i < recipes.Length; i++)
+                {
+                    var r = recipes[i];
+                    outputs.TryGetValue(r.Good, out double amt);
+                    if (!(amt > 0)) continue;
+                    usedWood += amt * r.Wood;
+                    usedClay += amt * r.Clay;
+                    usedConstruction += amt * r.ConstructionMaterial;
+                }
+                double unusedRaw = (material.Wood + material.Clay) - (usedWood + usedClay + usedConstruction);
+                if (unusedRaw > 0 && IsFiniteValue(unusedRaw) && n.HousingMaterialUnitsPerHousing > 0)
+                    remHM += unusedRaw / n.HousingMaterialUnitsPerHousing;
+
+                bool sanitAvailable = CivicGovernance.SanitationRecipesAvailable(world, c);
+                double civicMaint = c.CivicCapital * s.CivicCapitalDecayPerYear * years;
+                double sanitMaint = sanitAvailable ? CivicGovernance.ActiveSanitationCapital(c) * s.SanitationCapitalDecayPerYear * years : 0;
+                remBuilder = Math.Max(0, remBuilder - civicMaint * s.CivicMaintainBuilderYears - sanitMaint * s.SanitationMaintainBuilderYears);
+                remHM = Math.Max(0, remHM - civicMaint * s.CivicMaintainHousingMaterials - sanitMaint * s.SanitationMaintainHousingMaterials);
+
+                double reqCivic = CivicGovernance.RequiredCivicCapital(world, c);
+                double civicGap = Math.Max(0, reqCivic - c.CivicCapital);
+                double civicBuilt = CivicGovernance.CivicRecipesAvailable(world, c) && remBuilder > 0 && remHM > 0 && s.CivicBuildBuilderYears > 0
+                    ? Math.Min(civicGap, Math.Min(remBuilder / s.CivicBuildBuilderYears,
+                        s.CivicBuildHousingMaterials > 0 ? remHM / s.CivicBuildHousingMaterials : double.PositiveInfinity))
+                    : 0;
+                remBuilder = Math.Max(0, remBuilder - civicBuilt * s.CivicBuildBuilderYears);
+                remHM = Math.Max(0, remHM - civicBuilt * s.CivicBuildHousingMaterials);
+                double projCivicCap = c.CivicCapital + civicBuilt;
+
+                int curStewards = c.Workforce != null ? CultivationEconomy.Workers(c, WorkforceRoles.Steward) : 0;
+                double reqStewards = CivicGovernance.RequiredStewards(world, c);
+                double projStewards = curStewards;
+                if (nutrition >= 1 - 1e-9 && reqStewards > curStewards)
+                {
+                    double foodSurplusRatio = foodNeed > 0 ? Math.Max(0, (foodAvailable - foodNeed) / Math.Max(1e-9, production)) : 0;
+                    double extra = Math.Min(Math.Max(0, 0.15 * c.Population - curStewards),
+                        Math.Min(reqStewards - curStewards, c.GathererPopulation * Math.Min(0.5, foodSurplusRatio)));
+                    projStewards = curStewards + Math.Max(0, extra);
+                }
+                double projCivicCov = reqCivic > 1e-9 && reqStewards > 1e-9
+                    ? Numbers.Clamp(Math.Min(Math.Min(1.0, projCivicCap / reqCivic), Math.Min(1.0, projStewards / reqStewards)), 0, 1)
+                    : 0;
+                projCivicCov = Math.Max(CivicGovernance.CivicCoverage(world, c), projCivicCov);
+
+                double projSanitCov = 0;
+                if (sanitAvailable)
+                {
+                    double reqSanit = CivicGovernance.RequiredSanitationCapital(cfg, c.Population);
+                    double curSanit = CivicGovernance.ActiveSanitationCapital(c);
+                    double sanitGap = Math.Max(0, reqSanit - curSanit);
+                    double sanitBuilt = remBuilder > 0 && remHM > 0 && s.SanitationBuildBuilderYears > 0
+                        ? Math.Min(sanitGap, Math.Min(remBuilder / s.SanitationBuildBuilderYears,
+                            s.SanitationBuildHousingMaterials > 0 ? remHM / s.SanitationBuildHousingMaterials : double.PositiveInfinity))
+                        : 0;
+                    double waterRatio = IsFiniteValue(c.SanitationWaterRatio) ? Numbers.Clamp(c.SanitationWaterRatio, 0, 1) : 0;
+                    projSanitCov = reqSanit > 1e-9
+                        ? Numbers.Clamp(Math.Min(1.0, (curSanit + sanitBuilt) / reqSanit) * waterRatio, 0, 1)
+                        : 0;
+                    projSanitCov = Math.Max(CivicGovernance.SanitationCoverage(world, c), projSanitCov);
+                }
+
+                civicMult = CivicGovernance.CohesionMultiplierFor(cfg, c.CivicComplexity, c.CivicStratification, projCivicCov);
+                eqMult = CivicGovernance.QoLEqualityMultiplierFor(cfg, c.CivicComplexity, c.CivicStratification, projCivicCov);
+                crowding = CivicGovernance.CrowdingMitigationFor(cfg, c.CivicComplexity, c.CivicStratification, projCivicCov);
+                if (warfareEnabled)
+                {
+                    double idlePenalty = WarfareEconomy.IdleWarriorCrowdingPenalty(world, c);
+                    if (idlePenalty > 0) crowding += idlePenalty;
+                }
+                disease = sanitAvailable
+                    ? CivicGovernance.DiseaseMitigationFor(cfg, c.CivicComplexity, c.CivicStratification, projSanitCov)
+                    : 1.0;
+            }
+            else
+            {
+                civicMult = civicEnabled ? CivicGovernance.CohesionMultiplier(world, c) : 1;
+                eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
+                crowding = PhysicalDemography.CrowdingMitigation(world, c);
+                disease = PhysicalDemography.DiseaseMitigation(world, c);
+            }
             if (warfareEnabled) civicMult *= WarfareEconomy.CohesionMultiplier(world, c);
-            double eqMult = civicEnabled ? CivicGovernance.QoLEqualityMultiplier(world, c) : 1;
             if (warfareEnabled) eqMult *= WarfareEconomy.AusterityQoLMultiplier(world, c);
             double housingCoverage = NeolithicProduction.HousingCoverage(shelter, c.Population);
             double housingShare = NeolithicProduction.HousingShare(n, shelter, c.Population);
@@ -984,8 +1300,6 @@ namespace Anthropocene.Simulation
             double graceRemaining = deficient
                 ? Math.Max(0, PhysicalDemography.StarvationGraceYears(cfg) - state.DeficitYears) : years;
             double firstYears = Math.Min(years, graceRemaining);
-            double crowding = PhysicalDemography.CrowdingMitigation(world, c);
-            double disease = PhysicalDemography.DiseaseMitigation(world, c);
             double additional = PhysicalDemography.AdditionalMortality(world, c);
             var first = PhysicalDemography.Rates(cfg, c.Population, nutrition, clothingCoverage,
                 shelter.Total, false, state.DensityPopulationOffset, crowding, disease, fertility, additional);

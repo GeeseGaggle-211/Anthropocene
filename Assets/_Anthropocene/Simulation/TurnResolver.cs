@@ -98,6 +98,7 @@ namespace Anthropocene.Simulation
             var economyOrders = new List<Order>();
             var dispatchOrders = new List<Order>();
             var reintegrateOrders = new List<Order>();
+            var colonyOrders = new List<Order>();
             for (int i = 0; i < locked.Count; i++)
             {
                 var order = locked[i];
@@ -114,6 +115,7 @@ namespace Anthropocene.Simulation
                     case OrderKind.Economy: economyOrders.Add(order); break;
                     case OrderKind.Dispatch: dispatchOrders.Add(order); break;
                     case OrderKind.Reintegrate: reintegrateOrders.Add(order); break;
+                    case OrderKind.FoundColony: colonyOrders.Add(order); break;
                 }
             }
             Comparison<Order> byEntity = (a, b) => a.Entity.CompareTo(b.Entity);
@@ -338,8 +340,12 @@ namespace Anthropocene.Simulation
                 && (w.Config.ImmigrationEnabled || w.Config.FissionEnabled)
                 ? new SocialRelocationForecastCache(w, w.Camps) : null;
             HashSet<int> mobile; using (PhaseProfile.Scope("Immigration")) mobile = Immigration.Resolve(w, record, execution, LastMetrics, null, socialForecasts);
+            int coloniesBefore = record.Colonies?.Count ?? 0;
+            if (Colonization.Enabled(w) && colonyOrders.Count > 0)
+                using (PhaseProfile.Scope("Colonization")) Colonization.Resolve(w, colonyOrders, record, mobile);
+            bool colonized = (record.Colonies?.Count ?? 0) > coloniesBefore;
             var immigrationForecasts=socialForecasts;
-            if(w.Config.SharedRelocationFoodEnabled&&socialForecasts!=null)
+            if((w.Config.SharedRelocationFoodEnabled||colonized||(Immigration.ChalcolithicScalingEnabled(w.Config)&&record.Migrations.Count>0))&&socialForecasts!=null)
                 socialForecasts=new SocialRelocationForecastCache(w,w.Camps);
             using (PhaseProfile.Scope("Fission")) Fission.Resolve(w, record, execution, LastMetrics, mobile, null, socialForecasts);
             if (socialForecasts != null)
@@ -753,7 +759,7 @@ namespace Anthropocene.Simulation
             }
             CivicGovernance.ValidateInvariants(w);
             SubsistenceClaims.Validate(w);
-            KilnEconomy.Validate(w); WeirEconomy.Validate(w); CopperEconomy.Validate(w); WarfareEconomy.Validate(w); PolityEconomy.Validate(w); GovernanceEconomy.Validate(w); PastureEconomy.Validate(w);LivestockEconomy.Validate(w);ExpeditionEconomy.Validate(w);
+            KilnEconomy.Validate(w); WeirEconomy.Validate(w); CopperEconomy.Validate(w); WarfareEconomy.Validate(w); PolityEconomy.Validate(w); GovernanceEconomy.Validate(w); Colonization.Validate(w); PastureEconomy.Validate(w);LivestockEconomy.Validate(w);ExpeditionEconomy.Validate(w);
             if (w.Camps.Select(c => c.Tile).Distinct().Count() != w.Camps.Count) throw new InvalidOperationException("Rival camps overlap.");
             var ids = w.Camps.Select(c => c.Id).Concat(w.Hunters.Select(h => h.Id)).Concat(w.Herds.Select(h => h.Id)).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(i => i >= w.NextId)) throw new InvalidOperationException("Invalid stable IDs.");

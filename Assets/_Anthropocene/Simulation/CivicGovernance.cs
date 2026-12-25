@@ -1493,6 +1493,7 @@ namespace Anthropocene.Simulation
             private readonly Dictionary<int, double> ringProductivity = new Dictionary<int, double>();
             private readonly Dictionary<int, bool> tileWaterViable = new Dictionary<int, bool>();
             private readonly MaterialAccessIndex matIndex;
+            private readonly Dictionary<int, double> polityStratPushByCamp;
 
             internal CivicLocalIndex(WorldState world)
             {
@@ -1530,6 +1531,41 @@ namespace Anthropocene.Simulation
                     foreach (var camp in world.Camps)
                         if (camp != null && camp.Population > 0) campsByTile[camp.Tile] = camp;
                 matIndex = world.Resources != null ? MaterialAccessIndex.For(world) : null;
+                if (PolityEconomy.Enabled(world) && world.Polities?.Pacts != null && world.Polities.Pacts.Count > 0)
+                {
+                    var overlordScore = new Dictionary<int, double>();
+                    var directSub = new HashSet<int>();
+                    for (int i = 0; i < world.Polities.Pacts.Count; i++)
+                    {
+                        var pact = world.Polities.Pacts[i];
+                        if (pact == null || pact.OverlordCamp < 0 || pact.SubordinateCamp < 0) continue;
+                        bool isDirect = pact.DirectlyIntegrated || pact.Kind == PactKind.DirectAnnexed;
+                        double weight = isDirect ? 0.22
+                            : pact.Kind == PactKind.CoercedVassal ? 0.16
+                            : pact.Kind == PactKind.HegemonicClient ? 0.12
+                            : pact.Kind == PactKind.PatronClient ? 0.06
+                            : 0.0;
+                        if (pact.DirectiveKind != (int)SubordinateDirective.None)
+                            weight += 0.06;
+                        overlordScore[pact.OverlordCamp] = (overlordScore.TryGetValue(pact.OverlordCamp, out double prev) ? prev : 0.0) + weight;
+                        if (isDirect)
+                            directSub.Add(pact.SubordinateCamp);
+                    }
+                    if (overlordScore.Count > 0 || directSub.Count > 0)
+                    {
+                        polityStratPushByCamp = new Dictionary<int, double>(overlordScore.Count + directSub.Count);
+                        foreach (var pair in overlordScore)
+                        {
+                            double push = 0.58 * (-PhysicalDemography.Expm1(-pair.Value / 0.50));
+                            polityStratPushByCamp[pair.Key] = push;
+                        }
+                        foreach (int subId in directSub)
+                        {
+                            if (!polityStratPushByCamp.ContainsKey(subId))
+                                polityStratPushByCamp[subId] = 0.10;
+                        }
+                    }
+                }
             }
 
             internal CivicEnvironmentDrivers Evaluate(Camp c)
@@ -1821,14 +1857,16 @@ namespace Anthropocene.Simulation
                 double pEnv = ClampFinite((sP - 0.42) / 0.42, -1, 1);
                 if (CivicCooperation.Enabled(cfg))
                     pEnv = ClampFinite(pEnv - CivicCooperation.Signals(c).cooperation, -1, 1);
+                double push = 0;
                 if (WarfareEconomy.Enabled(world))
+                    push += WarfareEconomy.StratificationPush(world, c);
+                if (polityStratPushByCamp != null && polityStratPushByCamp.TryGetValue(c.Id, out double polPush))
+                    push += polPush;
+                push = Numbers.Clamp(push, 0, 0.95);
+                if (push > 0)
                 {
-                    double push = WarfareEconomy.StratificationPush(world, c);
-                    if (push > 0)
-                    {
-                        double scaled = pEnv < 0 ? pEnv * Math.Max(0, 1.0 - 0.65 * Math.Min(1.0, push)) : pEnv;
-                        pEnv = ClampFinite(scaled + push, -1, 1);
-                    }
+                    double scaled = pEnv < 0 ? pEnv * Math.Max(0, 1.0 - 0.65 * Math.Min(1.0, push)) : pEnv;
+                    pEnv = ClampFinite(scaled + push, -1, 1);
                 }
 
                 double rhoCrowd = BaseCohesionCrowding(world, c);

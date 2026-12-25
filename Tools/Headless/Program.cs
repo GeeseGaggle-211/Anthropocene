@@ -305,13 +305,20 @@ internal static class Program
         if (args.Contains("--chalcolithic-b-only")) { ChalcolithicSliceBChecks.Run(); return 0; }
         if (args.Contains("--chalcolithic-c-only")) { ChalcolithicSliceCChecks.Run(); return 0; }
         if (args.Contains("--chalcolithic-d-only")) { ChalcolithicSliceDChecks.Run(); return 0; }
+        if (args.Contains("--chalcolithic-colonization-only")) { ChalcolithicColonizationChecks.Run(); return 0; }
         if (args.Contains("--chalcolithic-master-benchmark"))
         {
             string tierArg = args.FirstOrDefault(a => a.StartsWith("--tier=", StringComparison.Ordinal));
             ChalcolithicSliceDChecks.RunMasterBenchmark(tierArg != null ? tierArg.Substring("--tier=".Length) : null);
             return 0;
         }
-        if (args.Contains("--chalcolithic-ecosystem-census")) { ChalcolithicSliceDChecks.RunEcosystemCensus(); return 0; }
+        if (args.Contains("--chalcolithic-ecosystem-census"))
+        {
+            var censusJobsArg = args.FirstOrDefault(a => a.StartsWith("--jobs=", StringComparison.Ordinal));
+            int censusJobs = censusJobsArg != null ? Math.Max(1, int.Parse(censusJobsArg.Substring("--jobs=".Length))) : 1;
+            ChalcolithicSliceDChecks.RunEcosystemCensus(censusJobs);
+            return 0;
+        }
         var kernelScaling = args.FirstOrDefault(a => a.StartsWith("--kernel-scaling=", StringComparison.Ordinal));
         if (kernelScaling != null)
         {
@@ -514,6 +521,7 @@ internal static class Program
                 new ParallelChecks.Entry { Name = "ChalcolithicSliceBChecks", Cost = 2, Run = () => ChalcolithicSliceBChecks.Run() },
                 new ParallelChecks.Entry { Name = "ChalcolithicSliceCChecks", Cost = 3, Run = () => ChalcolithicSliceCChecks.Run() },
                 new ParallelChecks.Entry { Name = "ChalcolithicSliceDChecks", Cost = 3, Run = () => ChalcolithicSliceDChecks.Run() },
+                new ParallelChecks.Entry { Name = "ChalcolithicColonizationChecks", Cost = 2, Run = () => ChalcolithicColonizationChecks.Run() },
             };
             bool filtered = ParallelChecks.Filter(args, ref fixedChecks);
             ParallelChecks.Run(fixedChecks, jobs, args.Contains("--check-timings"));

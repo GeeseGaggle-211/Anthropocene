@@ -107,7 +107,7 @@ namespace Anthropocene.Simulation
     {
         public const int PolicySeedStream = 500;
         internal const int SiteShortlistLimit = 4;
-        private static readonly FieldInfo[] InventoryFields = typeof(CampInventory).GetFields().Where(f => f.FieldType == typeof(double)).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+        internal static readonly FieldInfo[] InventoryFields = typeof(CampInventory).GetFields().Where(f => f.FieldType == typeof(double)).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
 
         // Diagnostic push P = clamp(G / G*, 0, 1). The decision itself is G >= G*; a zero threshold is always met.
         public static double Push(double gain, double threshold)
@@ -422,12 +422,22 @@ namespace Anthropocene.Simulation
         internal static Dictionary<int, Diag> Diagnostic;
         // Diagnostic counterfactual only (default off): a distress camp also offers 3/4, 1/2 and 1/4 of its shortfall cohort.
         internal static volatile bool DistressSizeLadderDiagnostic;
-        private static int[] DistressSizes(int n1, int n0, int minimum, int largest, bool distressLegal)
+        private static int[] DistressSizes(int n1, int n0, int minimum, int largest, bool distressLegal, int urbanCap = 0)
         {
-            var sizes = new List<int> { distressLegal ? n1 : n0 };
-            if (DistressSizeLadderDiagnostic && distressLegal)
-                foreach (double f in new[] { .75, .5, .25 }) sizes.Add((int)Math.Round(n1 * f));
-            sizes.Add(n0);
+            var sizes = new List<int>();
+            if (distressLegal)
+            {
+                sizes.Add(n1);
+                if (DistressSizeLadderDiagnostic)
+                    foreach (double f in new[] { .75, .5, .25 }) sizes.Add((int)Math.Round(n1 * f));
+                sizes.Add(n0);
+                if (urbanCap > 0 && n0 > urbanCap) sizes.Add(urbanCap);
+            }
+            else
+            {
+                if (urbanCap > 0 && n0 > urbanCap) sizes.Add(urbanCap);
+                sizes.Add(n0);
+            }
             return sizes.Where(n => n >= minimum && n <= largest).Distinct().ToArray();
         }
 
@@ -762,8 +772,10 @@ namespace Anthropocene.Simulation
             // it cannot screen a candidate that could meet the final mover gate.
             double threshold = EffectiveMoverThreshold(w, camp);
             double searchThreshold = cfg.FissionSearchFraction * threshold;
+            bool colonization = Colonization.Enabled(w);
+            int urbanCap = colonization && camp.IsVillage && camp.Population >= 1200 ? cfg.Chalcolithic.UrbanFissionCohortCap : 0;
             double baselineUtility = baseline.QoL - baseline.MortalityRisk;
-            var candidateSizes = DistressSizes(n1, n0, minimum, largest, distressLegal);
+            var candidateSizes = DistressSizes(n1, n0, minimum, largest, distressLegal, urbanCap);
             double bestSourceRelief = double.NegativeInfinity;
             bool candidateCanPass = emergencyExit;
             if (emergencyExit) { e.MoverScreenPassed = true; e.SourceScreenPassed = true; }
@@ -802,6 +814,7 @@ namespace Anthropocene.Simulation
             if (!candidateCanPass) return e;
             e.Screened = true;
             int size = distressLegal ? n1 : n0;
+            int siteEvalSize = (urbanCap > 0 && size > urbanCap && largest >= urbanCap) ? urbanCap : size;
             var projections = new Dictionary<int, double>(); double siteRatio = 0, siteHuman = 0, siteHerd = double.PositiveInfinity;
             SocialNewSiteCapacity siteCapacity = default;
             List<SiteCandidate> shortlist = null;
@@ -809,7 +822,7 @@ namespace Anthropocene.Simulation
             {
                 e.Validations++;
                 double d = 0, ratio = 0; siteHuman = 0; siteHerd = double.PositiveInfinity;
-                if (!context.Blocked(cached.Tile) && w.Tiles[cached.Tile].TraversableLand) { d = Desirability(context, camp, cached.Tile, size, regime, projections, e, out ratio, out siteCapacity); siteHuman = e.SiteHuman; siteHerd = e.SiteHerd; }
+                if (!context.Blocked(cached.Tile) && w.Tiles[cached.Tile].TraversableLand) { d = Desirability(context, camp, cached.Tile, siteEvalSize, regime, projections, e, out ratio, out siteCapacity); siteHuman = e.SiteHuman; siteHerd = e.SiteHerd; }
                 // Relative destination test: a site stays cached while it is habitable (its freshwater gate passes and it supports some food).
                 // Welfare remains the calibrated relative veto below; physical mode later records explicit rates without adding a gate.
                 if (!(ratio > 0)) { e.ClearTarget = true; e.Invalidations++; cached = null; }
@@ -858,10 +871,25 @@ namespace Anthropocene.Simulation
                     }
                 }
                 IEnumerable<int> candidateTiles;
-                if (copperBonusByTile != null && copperBonusByTile.Count > 0)
+                bool hasCopperBonus = copperBonusByTile != null && copperBonusByTile.Count > 0;
+                bool useCorridorFission = colonization && camp.IsVillage && camp.Population >= 1200;
+                if (hasCopperBonus || useCorridorFission)
                 {
                     var tileSet = new HashSet<int>(w.Map.Radius(camp.Tile, cfg.FissionRadius));
-                    foreach (int ct in copperBonusByTile.Keys) tileSet.Add(ct);
+                    if (hasCopperBonus)
+                        foreach (int ct in copperBonusByTile.Keys) tileSet.Add(ct);
+                    if (useCorridorFission)
+                    {
+                        var ch = cfg.Chalcolithic;
+                        var corridors = TradeCorridorIndex.For(w);
+                        if (corridors != null)
+                        {
+                            if (ch.FissionRiverRange > 0)
+                                corridors.CollectRiverCorridorTiles(w, camp.Tile, ch.FissionRiverRange, CopperEconomy.MaxRiverEdgesVisited, tileSet);
+                            if (ch.FissionSailingRange > 0 && FishingEconomy.SailingEnabled(w, camp))
+                                corridors.CollectSailingCorridorTiles(w, camp.Tile, ch.FissionSailingRange, CopperEconomy.MaxCoastalVisit, tileSet);
+                        }
+                    }
                     candidateTiles = tileSet.OrderBy(n => n);
                 }
                 else
@@ -875,7 +903,7 @@ namespace Anthropocene.Simulation
                 {
                     if (!w.Tiles[tile].TraversableLand || !known.Contains(tile) || context.Blocked(tile)) continue;
                     e.Candidates++;
-                    double d = Desirability(context, camp, tile, size, regime, projections, e, out double ratio, out var candidateCapacity);
+                    double d = Desirability(context, camp, tile, siteEvalSize, regime, projections, e, out double ratio, out var candidateCapacity);
                     int distance = w.Map.Distance(camp.Tile, tile);
                     double copperBonus = d >= 0.85 && copperBonusByTile != null && copperBonusByTile.TryGetValue(tile, out double cb) ? cb : 0;
                     double rankScore = d + copperBonus;
@@ -912,14 +940,14 @@ namespace Anthropocene.Simulation
             // Distress keeps its calibrated shortfall cohort.  If that larger
             // group is not supportable, the ordinary policy cohort may still be
             // assessed by exactly the same equation at the selected known site.
-            var prioritizedSizes = DistressSizes(n1, n0, minimum, largest, distressLegal);
+            var prioritizedSizes = DistressSizes(n1, n0, minimum, largest, distressLegal, urbanCap);
             if (shortlist == null)
             {
                 foreach (int candidateSize in prioritizedSizes)
                 {
                     SocialNewSiteCapacity candidateCapacity;
                     double coverage;
-                    if (candidateSize == size)
+                    if (candidateSize == siteEvalSize)
                     {
                         coverage = e.Desirability; candidateCapacity = siteCapacity;
                     }
@@ -943,7 +971,7 @@ namespace Anthropocene.Simulation
                     foreach (SiteCandidate candidate in shortlist)
                     {
                         double coverage; SocialNewSiteCapacity candidateCapacity;
-                        if (candidateSize == size)
+                        if (candidateSize == siteEvalSize)
                         {
                             coverage = candidate.Desirability; candidateCapacity = candidate.Capacity;
                         }
@@ -1214,6 +1242,12 @@ namespace Anthropocene.Simulation
                 camp.DiseaseMortalityRate = parent.DiseaseMortalityRate;
                 camp.StarvationMortalityRate = parent.StarvationMortalityRate;
                 camp.FissionEligibleTurn = checked(w.Turn + 1 + w.Config.FissionDaughterCooldownTurns);
+                if (Colonization.Enabled(w) && parent.IsVillage)
+                {
+                    int urbanCooldown = checked(w.Turn + 1 + Math.Max(8, w.Config.FissionDaughterCooldownTurns));
+                    parent.FissionEligibleTurn = Math.Max(parent.FissionEligibleTurn, urbanCooldown);
+                    camp.FissionEligibleTurn = Math.Max(camp.FissionEligibleTurn, urbanCooldown);
+                }
             }
             camp.Bind(society); w.Camps.Add(camp);
             // A daughter has no newly resolved needs until her first turn; her committed QoL is the estimate that justified the split

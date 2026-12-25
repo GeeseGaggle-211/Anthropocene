@@ -312,7 +312,7 @@ namespace Anthropocene.Simulation
         public readonly int Player, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns, Turn, PolicySeed;
         public readonly double HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination, Days;
         public readonly IReadOnlyList<SettlementObservation> Settlements;
-        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled, GovernanceEnabled;
+        public readonly bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled, GovernanceEnabled, ColonizationEnabled;
         public readonly int StapleOverlandRange, CorveeOverlandRange, WealthOverlandRange, ConfederacyBaseRange, MaxConfederacyMembers, MaxTributariesPerOverlord, AnnexMinStewards;
         public readonly double AnnexMinComplexity, AnnexMaxEffectiveDistance, NucleationMaxEffectiveDistance;
         internal readonly double ScoutUrgencyThreshold, SurveyMemoryYears, DaysPerYear, CampProvisionReserveTurns, ConsumptionPerTurn, MinCoercionProjectionPower;
@@ -410,6 +410,7 @@ namespace Anthropocene.Simulation
                 NucleationMaxEffectiveDistance = ch.NucleationMaxEffectiveDistance;
                 AnnexMinStewards = ch.AnnexMinStewards;
             }
+            ColonizationEnabled = Colonization.Enabled(w);
             ScoutUrgencyThreshold = ExpeditionsEnabled ? w.Config.Expeditions.ScoutUrgencyThreshold : 0.25;
             ProspectRadius = ExpeditionsEnabled ? w.Config.Expeditions.ProspectRadius : 1;
             SurveyMemoryYears = ExpeditionsEnabled ? w.Config.Expeditions.SurveyMemoryYears : 100.0;
@@ -1075,6 +1076,23 @@ namespace Anthropocene.Simulation
                 }
             }
             HashSet<int> raidingCamps = null;
+            if (o.ColonizationEnabled && campChoice.Kind == OrderKind.NoOp && !recallPending && primarySettlement != null
+                && (coercingCamps == null || !coercingCamps.Contains(primarySettlement.Id)))
+            {
+                double primThreat = o.WarfareEnabled ? ComputeThreatScore(o, primarySettlement) : 0.0;
+                var colonyOrder = TryBuildColonyOrder(o, primarySettlement, primThreat, out double colonyScore, out string colonyComponents);
+                if (colonyOrder != null)
+                {
+                    campChoice = colonyOrder;
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = campChoice.ToString(),
+                        Components = colonyComponents,
+                        Score = colonyScore,
+                        Selected = true
+                    });
+                }
+            }
             if (o.WarfareEnabled && campChoice.Kind == OrderKind.NoOp && !recallPending && primarySettlement != null
                 && (diplomaticCamps == null || !diplomaticCamps.Contains(primarySettlement.Id)))
             {
@@ -1116,6 +1134,31 @@ namespace Anthropocene.Simulation
                         Plan = secDispatch.ToString(),
                         Components = "ExpeditionScouting: dispatch bounded scout for acute " + secDispatch.ScoutObjective,
                         Score = 1,
+                        Selected = true
+                    });
+                }
+            }
+            if (o.ColonizationEnabled && o.Settlements.Count > 1)
+            {
+                foreach (var secondary in o.Settlements.Where(s => s.Id != o.CampId && s.Population > 0).OrderBy(s => s.Id))
+                {
+                    if (secondaryActed != null && secondaryActed.Contains(secondary.Id)) continue;
+                    if (coercingCamps != null && coercingCamps.Contains(secondary.Id)) continue;
+                    bool secRecall = o.Hunters.Any(h => h.SourceCamp == secondary.Id && h.EconomicTransitionRecall);
+                    if (secRecall) continue;
+                    double secThreat = o.WarfareEnabled ? ComputeThreatScore(o, secondary) : 0.0;
+                    var secColony = TryBuildColonyOrder(o, secondary, secThreat, out double secColonyScore, out string secColonyComponents);
+                    if (secColony == null) continue;
+                    if (secondary.Agriculture || secondary.Husbandry || secondary.FishingEnabled)
+                        secColony.RequestAutomaticEconomy = true;
+                    result.Orders.Add(secColony);
+                    if (secondaryActed == null) secondaryActed = new HashSet<int>();
+                    secondaryActed.Add(secondary.Id);
+                    result.Trace.Candidates.Add(new CandidateTrace
+                    {
+                        Plan = secColony.ToString(),
+                        Components = secColonyComponents,
+                        Score = secColonyScore,
                         Selected = true
                     });
                 }
@@ -1238,6 +1281,32 @@ namespace Anthropocene.Simulation
                     }
                 }
             }
+            if (o.ColonizationEnabled)
+            {
+                foreach (var settlement in o.Settlements.OrderBy(s => s.Id))
+                {
+                    if (!settlement.IsVillage || settlement.Population < 1200) continue;
+                    double threatScore = o.WarfareEnabled ? ComputeThreatScore(o, settlement) : 0.0;
+                    var desiredFission = (settlement.CrowdingMortalityRate >= 0.060 || (settlement.CivicStratification <= -0.25 && settlement.Population >= 1600)) && threatScore < 0.55
+                        ? FissionPolicy.Encourage
+                        : (settlement.CivicStratification >= 0.30 && settlement.CrowdingMortalityRate < 0.035)
+                            ? FissionPolicy.Discourage
+                            : FissionPolicy.Neutral;
+                    if (desiredFission == settlement.FissionPolicy) continue;
+                    var fissionOrder = new Order(OrderKind.FissionPolicy, settlement.Id, target: (int)desiredFission);
+                    if (OrderRules.Validate(o, fissionOrder) == null)
+                    {
+                        result.Orders.Add(fissionOrder);
+                        result.Trace.Candidates.Add(new CandidateTrace
+                        {
+                            Plan = fissionOrder.ToString(),
+                            Components = "Colonization: steer FissionPolicy from stratification, crowding mortality and acute threat",
+                            Score = 1,
+                            Selected = true
+                        });
+                    }
+                }
+            }
             var observedHunters = o.Hunters.Concat(o.ForeignHunters).ToArray();
             var wildHerds = o.Herds.Where(h => !h.Domestic).OrderByDescending(h => h.Size).ThenBy(h => o.Map.Distance(o.CampTile, h.Tile)).ThenBy(h => h.Id).ToArray();
             int preferredHerd = wildHerds.Select(h => h.Id).DefaultIfEmpty(-1).First();
@@ -1344,11 +1413,31 @@ namespace Anthropocene.Simulation
                 {
                     var k = o.KnownSettlements[i];
                     if (k == null || k.Moved || k.Tile < 0 || k.Owner == o.Player || k.Camp == s.Id) continue;
+                    if (o.PolitiesEnabled)
+                    {
+                        if (k.Camp == s.OverlordCamp) continue;
+                        if (s.ConfederacyMembers != null && Array.IndexOf(s.ConfederacyMembers, k.Camp) >= 0) continue;
+                        bool friendlySub = false;
+                        if (s.Subordinates != null)
+                        {
+                            for (int si = 0; si < s.Subordinates.Length; si++)
+                            {
+                                var sub = s.Subordinates[si];
+                                if (sub != null && sub.Camp == k.Camp)
+                                {
+                                    friendlySub = !(sub.Kind == PactKind.CoercedVassal && sub.LoyaltyBand <= 1);
+                                    break;
+                                }
+                            }
+                        }
+                        if (friendlySub) continue;
+                    }
                     int d = o.Map.Distance(s.Tile, k.Tile);
                     bool inReach = (raidable != null && raidable.Contains(k.Camp)) || d <= 6 || k.RiverCorridor || k.SailingCorridor;
                     if (!inReach) continue;
                     double predatorWeight = (Numbers.Clamp(k.PredatorBand, 0, 3) / 3.0) * 0.65;
-                    double strongerWeight = k.MilitaryBand > ownMil ? 0.25 * (k.MilitaryBand - ownMil) : 0.0;
+                    double strongerPerBand = o.PolitiesEnabled && k.PredatorBand == 0 ? 0.10 : 0.25;
+                    double strongerWeight = k.MilitaryBand > ownMil ? strongerPerBand * (k.MilitaryBand - ownMil) : 0.0;
                     double copperWeight = k.CopperArmingBand >= 2 && s.CopperWeapons < 1.0 ? 0.15 : 0.0;
                     double prox = (k.RiverCorridor || k.SailingCorridor)
                         ? Math.Exp(-d * 0.50 / 6.0)
@@ -1381,11 +1470,76 @@ namespace Anthropocene.Simulation
         private static MartialFocus DesiredMartialFocus(SettlementObservation s, double threatScore)
         {
             int tradeCount = s.OwnTrades != null ? s.OwnTrades.Length : 0;
-            if (tradeCount >= 2 && threatScore < 0.15 && s.CivicMartialEthos > 0.15)
+            bool peacefulTrade = tradeCount >= 2 || (tradeCount >= 1 && s.RecentRaidExposure < 0.05 && s.PredatorReputation < 0.15);
+            if (peacefulTrade && threatScore < 0.22 && s.CivicMartialEthos > 0.05)
                 return MartialFocus.Conciliatory;
-            if (threatScore >= 0.70 && s.CivicMartialEthos < 0.10)
+            if (threatScore >= 0.55 && s.CivicMartialEthos < 0.25)
                 return MartialFocus.Martial;
+            if (s.MartialFocus == MartialFocus.Conciliatory && threatScore < 0.20 && tradeCount >= 1 && s.CivicMartialEthos > -0.35)
+                return MartialFocus.Conciliatory;
             return MartialFocus.Auto;
+        }
+        private static Order TryBuildColonyOrder(AgentObservation o, SettlementObservation s, double threatScore, out double bestScore, out string components)
+        {
+            bestScore = double.NegativeInfinity;
+            components = null;
+            if (!o.ColonizationEnabled || s == null || !s.IsVillage || s.OverlordCamp >= 0)
+                return null;
+            if (s.Nutrition < 0.95 - 1e-9 || s.CampDeficitTurns > 0 || (s.Id == o.CampId && o.DeficitTurns > 0))
+                return null;
+            if (o.Days < s.ColonyCooldownUntilDays - 1e-9)
+                return null;
+            if (s.ColonyTargets == null || s.ColonyTargets.Length == 0)
+                return null;
+
+            double p = Numbers.Clamp(s.CivicStratification, -1.0, 1.0);
+            double copperStock = s.CopperOre + s.CopperIngots + s.CopperTools + s.CopperWeapons;
+            double copperNeed = copperStock < 20.0 ? 1.0 : 0.35;
+            double crowdingTerm = Numbers.Clamp(s.CrowdingMortalityRate * 4.0, 0.0, 0.25)
+                + (s.FissionPolicy == FissionPolicy.Encourage ? 0.10 : 0.0);
+            double scaleTerm = Numbers.Clamp((s.Population - 1100.0) / 2000.0, 0.0, 0.22);
+            double overextPenalty = 0.25 * Math.Max(0.0, s.OverextensionRatio - 0.60);
+            double threatPenalty = 0.15 * Numbers.Clamp(threatScore, 0.0, 1.0);
+            int existingPeers = (s.Subordinates != null ? s.Subordinates.Length : 0)
+                + (s.ConfederacyMembers != null && s.ConfederacyMembers.Length > 1 ? s.ConfederacyMembers.Length - 1 : 0);
+            double peerPenalty = 0.12 * Math.Max(0, existingPeers - 1);
+            int integratedCount = s.IntegratedSubordinates != null ? s.IntegratedSubordinates.Length : 0;
+
+            Order bestOrder = null;
+            ColonySiteTarget bestSite = null;
+            ColonyCharter bestCharter = ColonyCharter.AutonomousClient;
+            for (int i = 0; i < s.ColonyTargets.Length; i++)
+            {
+                var ct = s.ColonyTargets[i];
+                if (ct == null || ct.AllowedCharterMask == 0) continue;
+                bool canAuto = (ct.AllowedCharterMask & (1 << (int)ColonyCharter.AutonomousClient)) != 0;
+                bool canCore = (ct.AllowedCharterMask & (1 << (int)ColonyCharter.IntegratedCore)) != 0;
+                if (!canAuto && !canCore) continue;
+
+                double copperTerm = ct.Kind == ColonySiteKind.Copper ? 0.35 * copperNeed * (ct.CopperBand / 4.0) : 0.0;
+                double corridorTerm = (ct.Kind == ColonySiteKind.River || ct.RiverCorridor) ? 0.14
+                    : (ct.Kind == ColonySiteKind.Coastal || ct.SailingCorridor) ? 0.12 : 0.0;
+                double coreBonus = (canCore && s.ConfederacyId == 0 && s.OverextensionRatio < 0.65 && integratedCount < 3) ? 0.10 : 0.0;
+                double score = 0.55 * ct.Quality + copperTerm + corridorTerm + crowdingTerm + scaleTerm + coreBonus
+                    - 0.025 * Math.Max(0.0, ct.EffectiveDistance) - overextPenalty - threatPenalty - peerPenalty;
+                if (score < 0.75) continue;
+
+                var charter = canCore && (!canAuto || p >= 0.05 || (s.ConfederacyId == 0 && s.OverextensionRatio < 0.65 && integratedCount < 4))
+                    ? ColonyCharter.IntegratedCore
+                    : ColonyCharter.AutonomousClient;
+                var candidate = new Order(OrderKind.FoundColony, s.Id, target: ct.Tile, destination: -1, population: (int)charter);
+                if (OrderRules.Validate(o, candidate) != null) continue;
+                if (bestOrder == null || score > bestScore || (score == bestScore && ct.Tile < bestSite.Tile))
+                {
+                    bestOrder = candidate;
+                    bestSite = ct;
+                    bestCharter = charter;
+                    bestScore = score;
+                }
+            }
+            if (bestOrder == null) return null;
+            components = "Colonization: FoundColony(" + bestSite.Kind + ", " + bestCharter + ", dEff=" + bestSite.EffectiveDistance.ToString("0.0") + ")";
+            return bestOrder;
         }
         private static Order TryBuildRaidOrder(AgentObservation o, SettlementObservation s, out double bestUtility, out string components)
         {
