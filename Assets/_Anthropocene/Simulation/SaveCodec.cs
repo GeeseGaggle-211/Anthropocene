@@ -342,6 +342,7 @@ namespace Anthropocene.Simulation
                 CivicGovernance.ValidateLoadedCamp(camp);
                 WarfareEconomy.ValidateLoadedCamp(camp);
                 PolityEconomy.ValidateLoadedCamp(camp);
+                Colonization.ValidateLoadedCamp(camp);
             }
             PolityEconomy.ValidateLoaded(world);
             GovernanceEconomy.ValidateLoaded(world);

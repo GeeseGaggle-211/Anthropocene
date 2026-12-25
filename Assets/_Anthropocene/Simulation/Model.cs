@@ -8,7 +8,7 @@ namespace Anthropocene.Simulation
     public enum Terrain { Ocean, Shallows, Lake, Grassland, Woodland, Jungle, Desert, Tundra, Mountain, Ice }
     public enum Domain { Hunting, Gathering, Fishing }
     public enum Technology { None, AnimalHusbandry, Cultivation, Watercraft }
-    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede, IssueDirective, AnnexOrSubjugate }
+    public enum OrderKind { NoOp, Move, Dispatch, Hunt, Fish, Reintegrate, Economy, FissionPolicy, ImmigrationPolicy, CivicFocus, Prospect, MartialFocus, SecurityPosture, LaunchRaid, TributePosture, ProposeConfederacy, ProposePatronage, DemandTribute, RenegotiateOrSecede, IssueDirective, AnnexOrSubjugate, FoundColony }
     public enum WorldShape { Continents, Archipelagos, Pangaea }
     public enum Relief { Lowland, Hills, Highland, Mountain }
     public enum WaterKind { None, Freshwater, Saltwater }
@@ -643,6 +643,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public TributeResponsePosture TributePosture;
         [System.Runtime.Serialization.OptionalField] public bool RequireMutualPolityConsent;
         [System.Runtime.Serialization.OptionalField] public double NegotiateTributeCap = 0.15;
+        [System.Runtime.Serialization.OptionalField] public double ColonyCooldownUntilDays;
         [NonSerialized] internal double[] TributeExports;
         [NonSerialized] internal double[] TributeOwed;
         [NonSerialized] internal PolityTurnObligation PolityObligation;
@@ -868,6 +869,7 @@ namespace Anthropocene.Simulation
         [System.Runtime.Serialization.OptionalField] public List<ExpeditionReport> ExpeditionReports;
         [System.Runtime.Serialization.OptionalField] public List<RaidReport> Raids;
         [System.Runtime.Serialization.OptionalField] public List<PolityReport> PolityReports;
+        [System.Runtime.Serialization.OptionalField] public List<ColonyReport> Colonies;
         public void Log(string message) => Events.Add(message);
     }
     [Serializable]

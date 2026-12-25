@@ -272,6 +272,26 @@ namespace Anthropocene.Simulation
         [OptionalField] public double CoreDeintegrationLegitimacyThreshold = 0.15;
         [OptionalField] public double MartialShockTradeFriction = 0.15;
 
+        // Urban Fission & Deliberate Colonization (opt-in; false by default in C# and legacy saves)
+        [OptionalField] public bool ColonizationEnabled = false;
+        [OptionalField] public int UrbanFissionCohortCap = 180;
+        [OptionalField] public int FissionRiverRange = 7;
+        [OptionalField] public int FissionSailingRange = 8;
+        [OptionalField] public int ColonyReconRiverRange = 8;
+        [OptionalField] public int ColonyReconSailingRange = 10;
+        [OptionalField] public int ColonyMinFounderPopulation = 1100;
+        [OptionalField] public double ColonyCohortFraction = 0.12;
+        [OptionalField] public int ColonyMinCohort = 60;
+        [OptionalField] public int ColonyMaxCohort = 180;
+        [OptionalField] public int ColonyOverlandRange = 6;
+        [OptionalField] public int ColonyRiverRange = 10;
+        [OptionalField] public int ColonySailingRange = 12;
+        [OptionalField] public int ColonyCopperRange = 8;
+        [OptionalField] public double ColonyCooldownYears = 160.0;
+        [OptionalField] public double ColonyMaxProjectedOverextension = 1.05;
+        [OptionalField] public double ColonyStarterHousingMaterialPerCapita = 0.15;
+        [OptionalField] public double ColonyStarterWoodPerCapita = 0.20;
+
         [OnDeserializing]
         private void InitializeSliceDefaults(StreamingContext context)
         {
@@ -439,6 +459,24 @@ namespace Anthropocene.Simulation
             PolityFractureLegitimacyThreshold = 0.25;
             CoreDeintegrationLegitimacyThreshold = 0.15;
             MartialShockTradeFriction = 0.15;
+            ColonizationEnabled = false;
+            UrbanFissionCohortCap = 180;
+            FissionRiverRange = 7;
+            FissionSailingRange = 8;
+            ColonyReconRiverRange = 8;
+            ColonyReconSailingRange = 10;
+            ColonyMinFounderPopulation = 1100;
+            ColonyCohortFraction = 0.12;
+            ColonyMinCohort = 60;
+            ColonyMaxCohort = 180;
+            ColonyOverlandRange = 6;
+            ColonyRiverRange = 10;
+            ColonySailingRange = 12;
+            ColonyCopperRange = 8;
+            ColonyCooldownYears = 160.0;
+            ColonyMaxProjectedOverextension = 1.05;
+            ColonyStarterHousingMaterialPerCapita = 0.15;
+            ColonyStarterWoodPerCapita = 0.20;
         }
 
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -836,6 +874,41 @@ namespace Anthropocene.Simulation
                 throw new ArgumentException("CoreDeintegrationLegitimacyThreshold must lie in (0, PolityFractureLegitimacyThreshold).");
             if (!Finite(MartialShockTradeFriction) || MartialShockTradeFriction < 0 || MartialShockTradeFriction > 0.50)
                 throw new ArgumentException("MartialShockTradeFriction must lie in [0, 0.50].");
+
+            if (UrbanFissionCohortCap < 40 || UrbanFissionCohortCap > 600)
+                throw new ArgumentException("UrbanFissionCohortCap must lie in [40, 600].");
+            if (FissionRiverRange < 0 || FissionRiverRange > 16)
+                throw new ArgumentException("FissionRiverRange must lie in [0, 16].");
+            if (FissionSailingRange < 0 || FissionSailingRange > 16)
+                throw new ArgumentException("FissionSailingRange must lie in [0, 16].");
+            if (ColonyReconRiverRange < 0 || ColonyReconRiverRange > 16)
+                throw new ArgumentException("ColonyReconRiverRange must lie in [0, 16].");
+            if (ColonyReconSailingRange < 0 || ColonyReconSailingRange > 16)
+                throw new ArgumentException("ColonyReconSailingRange must lie in [0, 16].");
+            if (ColonyMinFounderPopulation < 80 || ColonyMinFounderPopulation > 2000)
+                throw new ArgumentException("ColonyMinFounderPopulation must lie in [80, 2000].");
+            if (!Finite(ColonyCohortFraction) || ColonyCohortFraction < 0.05 || ColonyCohortFraction > 0.35)
+                throw new ArgumentException("ColonyCohortFraction must lie in [0.05, 0.35].");
+            if (ColonyMinCohort < 20 || ColonyMinCohort > 200)
+                throw new ArgumentException("ColonyMinCohort must lie in [20, 200].");
+            if (ColonyMaxCohort < ColonyMinCohort || ColonyMaxCohort > 500)
+                throw new ArgumentException("ColonyMaxCohort must lie in [ColonyMinCohort, 500].");
+            if (ColonyOverlandRange < 3 || ColonyOverlandRange > 14)
+                throw new ArgumentException("ColonyOverlandRange must lie in [3, 14].");
+            if (ColonyRiverRange < 0 || ColonyRiverRange > 20)
+                throw new ArgumentException("ColonyRiverRange must lie in [0, 20].");
+            if (ColonySailingRange < 0 || ColonySailingRange > 20)
+                throw new ArgumentException("ColonySailingRange must lie in [0, 20].");
+            if (ColonyCopperRange < 3 || ColonyCopperRange > 16)
+                throw new ArgumentException("ColonyCopperRange must lie in [3, 16].");
+            if (!Finite(ColonyCooldownYears) || ColonyCooldownYears < 0 || ColonyCooldownYears > 200.0)
+                throw new ArgumentException("ColonyCooldownYears must lie in [0, 200.0].");
+            if (!Finite(ColonyMaxProjectedOverextension) || ColonyMaxProjectedOverextension < 0.75 || ColonyMaxProjectedOverextension > 1.50)
+                throw new ArgumentException("ColonyMaxProjectedOverextension must lie in [0.75, 1.50].");
+            if (!Finite(ColonyStarterHousingMaterialPerCapita) || ColonyStarterHousingMaterialPerCapita < 0 || ColonyStarterHousingMaterialPerCapita > 1.0)
+                throw new ArgumentException("ColonyStarterHousingMaterialPerCapita must lie in [0, 1.0].");
+            if (!Finite(ColonyStarterWoodPerCapita) || ColonyStarterWoodPerCapita < 0 || ColonyStarterWoodPerCapita > 1.0)
+                throw new ArgumentException("ColonyStarterWoodPerCapita must lie in [0, 1.0].");
         }
     }
 

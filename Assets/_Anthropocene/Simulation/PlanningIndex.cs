@@ -37,6 +37,16 @@ namespace Anthropocene.Simulation
         internal readonly HashSet<long> ProposalCooldownPairs;
         private readonly ConcurrentDictionary<int, EcologyView> ecology = new ConcurrentDictionary<int, EcologyView>();
         private readonly ConcurrentDictionary<int, HashSet<int>> visibility = new ConcurrentDictionary<int, HashSet<int>>();
+        private readonly ConcurrentDictionary<int, ColonySiteTarget[]> colonyTargetsByCamp = new ConcurrentDictionary<int, ColonySiteTarget[]>();
+        private bool[] spacingBlocked;
+        internal bool[] SpacingBlockedTiles() => spacingBlocked ?? (spacingBlocked = Colonization.BuildSpacingBlockedGrid(world));
+        internal ColonySiteTarget[] ColonyTargetsFor(Camp c)
+        {
+            if (c == null) return Array.Empty<ColonySiteTarget>();
+            if (colonyTargetsByCamp.TryGetValue(c.Id, out var cached)) return cached;
+            Colonization.ComputeObservationTargets(world, c, this, Camps, confederacyByCamp, overlordPactByCamp, SubordinatesOf(c.Id), out cached);
+            return colonyTargetsByCamp.GetOrAdd(c.Id, cached);
+        }
         internal readonly Dictionary<int, Camp> Camps;
         private readonly Dictionary<int, Society> societiesById;
         private readonly Dictionary<int, Society[]> daughtersByParent;
@@ -296,6 +306,9 @@ namespace Anthropocene.Simulation
         public readonly GovernanceDirectiveTarget[] GovernanceDirectiveTargets;
         public readonly int[] GovernancePeacefulAnnexTargets;
         public readonly GovernanceConquestTarget[] GovernanceConquestTargets;
+        // Owner-only Chalcolithic urban colonization targets & cooldown (SchemaVersion = 32).
+        public readonly ColonySiteTarget[] ColonyTargets;
+        public readonly double ColonyCooldownUntilDays;
         public readonly bool SubsistenceEnabled, PastureEnabled, LivestockEnabled;
         public readonly string[] LivestockSpecies;
         public readonly LivestockPolicy LivestockPolicy;
@@ -589,6 +602,10 @@ namespace Anthropocene.Simulation
                 GovernancePeacefulAnnexTargets = Array.Empty<int>();
                 GovernanceConquestTargets = Array.Empty<GovernanceConquestTarget>();
             }
+            ColonyCooldownUntilDays = c.ColonyCooldownUntilDays;
+            ColonyTargets = Colonization.Enabled(index.World)
+                ? index.ColonyTargetsFor(c)
+                : Array.Empty<ColonySiteTarget>();
             DairyFood = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.DairyFood);
             MilkingWorkerYears = forValidation ? 0 : index.ManagedReports(c.Id).Sum(r => r.MilkingWorkerYears);
             SubsistenceEnabled = SubsistenceClaims.Enabled(index.World);

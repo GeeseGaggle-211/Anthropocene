@@ -139,6 +139,9 @@ public sealed class ObservedSettlementDto
     public GovernanceDirectiveTarget[] GovernanceDirectiveTargets;
     public int[] GovernancePeacefulAnnexTargets;
     public GovernanceConquestTarget[] GovernanceConquestTargets;
+    // Owner-only Chalcolithic urban colonization targets & cooldown (SchemaVersion = 32).
+    public ColonySiteTarget[] ColonyTargets;
+    public double ColonyCooldownUntilDays;
     public SubsistenceGrievance[] SubsistenceGrievances;
     public int Id, Tile, Population, Gatherers, LinkedPopulation, FisherPopulation, FishingVillageMaturity, FishingVillageMealSupport, StewardPopulation;
     public double AnimalFabric, LightHousing, HerdingTools, FishingTools, FixedHousing, HousingMaterial;
@@ -230,7 +233,7 @@ public sealed class ObservedFishingGroundDto
         public int Schema = AgentObservation.SchemaVersion, Player, Turn, PolicySeed, CampId, CampTile, CampPopulation, GathererPopulation, LinkedPopulation, FoodCondition, DeficitTurns;
         public int Width, Height, MinimumCamp, MinimumCampSpacing, MobileCampSpacing, HunterMovement, CampMovement, WaterMovementCost, SupplyRange, SustainableHuntPopulation;
         public double Days, Inertia, HuntingFieldcraft, HuntingInclination, GatheringInclination, FishingInclination;
-        public bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled, GovernanceEnabled;
+        public bool Watercraft, FishingEnabled, CivicGovernanceEnabled, SanitationEnabled, ExpeditionsEnabled, WarfareEnabled, PolitiesEnabled, GovernanceEnabled, ColonizationEnabled;
         public int StapleOverlandRange, CorveeOverlandRange, WealthOverlandRange, ConfederacyBaseRange, MaxConfederacyMembers, MaxTributariesPerOverlord, AnnexMinStewards;
         public double AnnexMinComplexity, AnnexMaxEffectiveDistance, NucleationMaxEffectiveDistance;
         public DiscoveredMaterialObservation[] DiscoveredDistantSources;
@@ -352,6 +355,8 @@ public sealed class ObservedFishingGroundDto
                     GovernanceDirectiveTargets = CopyOrReuse(c.GovernanceDirectiveTargets, t => t.Copy(), forSerialization),
                     GovernancePeacefulAnnexTargets = CloneOrReuse(c.GovernancePeacefulAnnexTargets, forSerialization),
                     GovernanceConquestTargets = CopyOrReuse(c.GovernanceConquestTargets, t => t.Copy(), forSerialization),
+                    ColonyTargets = CopyOrReuse(c.ColonyTargets, t => t.Copy(), forSerialization),
+                    ColonyCooldownUntilDays = c.ColonyCooldownUntilDays,
                     DairyFood = c.DairyFood, MilkingWorkerYears = c.MilkingWorkerYears, SubsistenceEnabled = c.SubsistenceEnabled,
                     SubsistenceGrievances = CopyOrReuse(c.SubsistenceGrievances, g => g.Copy(), forSerialization),
                     Id = c.Id, Tile = c.Tile, Population = c.Population, Gatherers = c.Gatherers, LinkedPopulation = c.LinkedPopulation, FisherPopulation = c.FisherPopulation, FishingVillageMaturity = c.FishingVillageMaturity, FishingVillageMealSupport = c.FishingVillageMealSupport, StewardPopulation = c.StewardPopulation,
@@ -460,7 +465,7 @@ public sealed class ObservedFishingGroundDto
             return new ObservationDto
             {
                 Player = o.Player, Turn = o.Turn, PolicySeed = o.PolicySeed, CampId = o.CampId, CampTile = o.CampTile, CampPopulation = o.CampPopulation, GathererPopulation = o.GathererPopulation, LinkedPopulation = o.LinkedPopulation, FoodCondition = o.FoodCondition, DeficitTurns = o.DeficitTurns, Width = o.Map.Width, Height = o.Map.Height, MinimumCamp = o.MinimumCamp, MinimumCampSpacing = o.MinimumCampSpacing, MobileCampSpacing = o.MobileCampSpacing, HunterMovement = o.HunterMovement, CampMovement = o.CampMovement, WaterMovementCost = o.WaterMovementCost, SupplyRange = o.SupplyRange, SustainableHuntPopulation = o.SustainableHuntPopulation,
-                Days = o.Days, Inertia = o.Inertia, HuntingFieldcraft = o.HuntingFieldcraft, HuntingInclination = o.HuntingInclination, GatheringInclination = o.GatheringInclination, FishingInclination = o.FishingInclination, Watercraft = o.Watercraft, FishingEnabled = o.FishingEnabled, CivicGovernanceEnabled = o.CivicGovernanceEnabled, SanitationEnabled = o.SanitationEnabled, ExpeditionsEnabled = o.ExpeditionsEnabled, WarfareEnabled = o.WarfareEnabled, PolitiesEnabled = o.PolitiesEnabled, GovernanceEnabled = o.GovernanceEnabled, StapleOverlandRange = o.StapleOverlandRange, CorveeOverlandRange = o.CorveeOverlandRange, WealthOverlandRange = o.WealthOverlandRange, ConfederacyBaseRange = o.ConfederacyBaseRange, MaxConfederacyMembers = o.MaxConfederacyMembers, MaxTributariesPerOverlord = o.MaxTributariesPerOverlord, AnnexMinStewards = o.AnnexMinStewards, AnnexMinComplexity = o.AnnexMinComplexity, AnnexMaxEffectiveDistance = o.AnnexMaxEffectiveDistance, NucleationMaxEffectiveDistance = o.NucleationMaxEffectiveDistance,
+                Days = o.Days, Inertia = o.Inertia, HuntingFieldcraft = o.HuntingFieldcraft, HuntingInclination = o.HuntingInclination, GatheringInclination = o.GatheringInclination, FishingInclination = o.FishingInclination, Watercraft = o.Watercraft, FishingEnabled = o.FishingEnabled, CivicGovernanceEnabled = o.CivicGovernanceEnabled, SanitationEnabled = o.SanitationEnabled, ExpeditionsEnabled = o.ExpeditionsEnabled, WarfareEnabled = o.WarfareEnabled, PolitiesEnabled = o.PolitiesEnabled, GovernanceEnabled = o.GovernanceEnabled, ColonizationEnabled = o.ColonizationEnabled, StapleOverlandRange = o.StapleOverlandRange, CorveeOverlandRange = o.CorveeOverlandRange, WealthOverlandRange = o.WealthOverlandRange, ConfederacyBaseRange = o.ConfederacyBaseRange, MaxConfederacyMembers = o.MaxConfederacyMembers, MaxTributariesPerOverlord = o.MaxTributariesPerOverlord, AnnexMinStewards = o.AnnexMinStewards, AnnexMinComplexity = o.AnnexMinComplexity, AnnexMaxEffectiveDistance = o.AnnexMaxEffectiveDistance, NucleationMaxEffectiveDistance = o.NucleationMaxEffectiveDistance,
                 DiscoveredDistantSources = CopyOrReuse(o.DiscoveredDistantSources, s => s.Copy(), forSerialization),
                 SurveyedTiles = CopyOrReuse(o.SurveyedTiles, s => s.Copy(), forSerialization),
                 Experience = ListToArray(o.Experience),

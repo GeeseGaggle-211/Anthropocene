@@ -1,0 +1,148 @@
+# Chalcolithic Urban Fission & Deliberate Colonization — Normative Contract
+
+**Branch:** `features/chalcolithic-urban-fission-colonization` (stacked on `features/chalcolithic-copper-polities` / PR #71)  
+**Primary files:** `Assets/_Anthropocene/Simulation/Colonization.cs`, `Fission.cs`, `ContactKnowledge.cs`, `CopperEconomy.cs`, `PlanningIndex.cs`, `ObservationContract.cs`, `ActionContract.cs`, `TurnResolver.cs`, `SaveCodec.cs`, `Agents.cs`, `Model.cs`, `PolityEconomy.cs`  
+**Verification suite:** `Tools/Headless/ChalcolithicColonizationChecks.cs` (Suite #89, `--chalcolithic-colonization-only`, `139` assertions)
+
+---
+
+## 1. Opt-In Isolation & Backward Compatibility
+
+- **Master gate:** `[OptionalField] public bool ColonizationEnabled = false;` on `ChalcolithicSettings` (`Assets/_Anthropocene/Simulation/CopperEconomy.cs`).
+- **Default state:** `false` in C# `new ChalcolithicSettings()` and in all legacy serialized saves missing the field (`[OnDeserializing] InitializeSliceDefaults`); `true` in `Assets/_Anthropocene/Resources/ChalcolithicOpeningConfig.json`.
+- **Bypass guarantee:** When `Colonization.Enabled(w)` (`cfg?.Chalcolithic != null && cfg.Chalcolithic.Enabled && cfg.Chalcolithic.ColonizationEnabled`) is `false`:
+  - `ContactKnowledge.EndTurn` skips corridor reconnaissance.
+  - `Fission` preserves exact pre-colonization cohort sizes, radii, and cooldowns.
+  - `SettlementObservation.ColonyTargets` is empty (`Array.Empty<ColonySiteTarget>()`).
+  - `OrderRules.Validate` rejects `OrderKind.FoundColony`.
+  - `TurnResolver.Resolve` skips `Colonization.Resolve`.
+  - All 88 pre-existing fixed suites remain untouched and bit-exact.
+- **Data layout:** Zero `Tile` struct growth (`365 bytes/tile` preserved). `AgentObservation.SchemaVersion` remains **`32`** (additive optional DTO/observation fields only).
+- **Save compatibility:** `[OptionalField] public double ColonyCooldownUntilDays;` on `Camp` (defaults to `0.0`, validated finite and `>= 0` in `SaveCodec.Load` via `Colonization.ValidateLoadedCamp`) and `[OptionalField] public List<ColonyReport> Colonies;` on `TurnRecord`.
+
+---
+
+## 2. Configuration Levers (`ChalcolithicSettings` & `ChalcolithicOpeningConfig.json`)
+
+| Lever | Type | C# Default / JSON | `Validate()` Bound | Meaning |
+| --- | --- | ---: | --- | --- |
+| `ColonizationEnabled` | `bool` | `false` / `true` | — | Opt-in gate for urban fission extensions, corridor recon, and deliberate colonization |
+| `UrbanFissionCohortCap` | `int` | `180` | `[40, 600]` | Maximum daughter cohort for non-distress organic fission from mature settled villages (`Population >= 1200`) |
+| `FissionRiverRange` | `int` | `7` | `[0, 16]` | Connected river-corridor search radius for mature-city organic fission |
+| `FissionSailingRange` | `int` | `8` | `[0, 16]` | Connected Sailing coastal search radius for mature-city organic fission |
+| `ColonyReconRiverRange` | `int` | `8` | `[0, 16]` | Bounded river-bank reconnaissance distance for settled villages (`IsVillage == true`) |
+| `ColonyReconSailingRange` | `int` | `10` | `[0, 16]` | Bounded Sailing coastal reconnaissance distance for settled villages (`IsVillage == true`) |
+| `ColonyMinFounderPopulation` | `int` | `1100` | `[80, 2000]` | Minimum total and free population required to charter a deliberate colony |
+| `ColonyCohortFraction` | `double` | `0.12` | `[0.05, 0.35]` | Target share of free population sent in a deliberate colony charter |
+| `ColonyMinCohort` | `int` | `60` | `[20, 200]` | Minimum viable deliberate colony cohort |
+| `ColonyMaxCohort` | `int` | `180` | `[ColonyMinCohort, 500]` | Maximum deliberate colony cohort |
+| `ColonyOverlandRange` | `int` | `6` | `[3, 14]` | Maximum overland hex distance for non-corridor fertile colony sites |
+| `ColonyRiverRange` | `int` | `10` | `[0, 20]` | Maximum connected river-corridor hex distance for colony sites |
+| `ColonySailingRange` | `int` | `12` | `[0, 20]` | Maximum connected Sailing coastal hex distance for colony sites |
+| `ColonyCopperRange` | `int` | `8` | `[3, 16]` | Maximum hex distance for known copper-deposit colony sites (also allows river/Sailing range up to `max(ColonyCopperRange, ColonyRiverRange, ColonySailingRange)`) |
+| `ColonyCooldownYears` | `double` | `160.0` | `[0, 200.0]` | Founder physical-day cooldown (`ColonyCooldownYears * cfg.DaysPerYear`) between deliberate colony charters (`SmoothCalendar`, `O(1)` in `dt`) |
+| `ColonyMaxProjectedOverextension` | `double` | `1.05` | `[0.75, 1.50]` | Maximum projected Steward bandwidth ratio (`load / capacity`) permitted for `AutonomousClient` charters |
+| `ColonyStarterHousingMaterialPerCapita` | `double` | `0.15` | `[0, 1.0]` | Target starter `HousingMaterial` per colonist transferred from founder stock (capped at `25%` of founder's remaining stock) |
+| `ColonyStarterWoodPerCapita` | `double` | `0.20` | `[0, 1.0]` | Target starter `Wood` per colonist transferred from founder stock (capped at `20%` of founder's remaining stock) |
+
+---
+
+## 3. Organic Mature-City Fission (`Fission.cs` & `Agents.cs`)
+
+- **Mature-city gating:** When `Colonization.Enabled(w) && camp.IsVillage && camp.Population >= 1200`:
+  - `urbanCap = cfg.Chalcolithic.UrbanFissionCohortCap` (`180`) is prioritized ahead of the un-capped proportional policy cohort in `Fission.DistressSizes` for non-distress urban splits (distress and `urbanCap == 0` behavior remain unchanged).
+  - `useCorridorFission` expands candidate destinations beyond `FissionRadius` along connected river corridors (`FissionRiverRange = 7`, capped by `CopperEconomy.MaxRiverEdgesVisited`) and, when Sailing is enabled, connected coastal shallows (`FissionSailingRange = 8`, capped by `CopperEconomy.MaxCoastalVisit`).
+- **Settled urban maturity cooldown:** In `Fission.Found`, when `Colonization.Enabled(w) && parent.IsVillage`, both `parent.FissionEligibleTurn` and `camp.FissionEligibleTurn` are raised to at least `w.Turn + 1 + Math.Max(8, w.Config.FissionDaughterCooldownTurns)` (9 turns = 180 yr at `dt = 20 yr`), preventing cascade splits of mature cities and freshly split daughters.
+- **Political independence & kinship:** Organic fission daughters start politically independent (`OverlordCamp == -1`, `Confederacy == null`) and inherit kinship affinity via `Kinship.PolicyAffinity(parent.FissionPolicy)`.
+- **AI `FissionPolicy` steering (`Agents.cs`):** Settled villages with `Population >= 1200` emit `OrderKind.FissionPolicy` steering toward `Encourage` when `(CrowdingMortalityRate >= 0.060 || (CivicStratification <= -0.25 && Population >= 1600)) && threatScore < 0.55`, `Discourage` when `CivicStratification >= 0.30 && CrowdingMortalityRate < 0.035`, and `Neutral` otherwise.
+
+---
+
+## 4. Bounded Corridor Reconnaissance (`ContactKnowledge.cs`)
+
+- In `ContactKnowledge.EndTurn`, when `Colonization.Enabled(w)` and `corridors != null`, settled villages (`c.IsVillage == true`) add connected land tiles along:
+  - River basins (`corridors.HasRiver(c.Tile)`) within `ColonyReconRiverRange = 8` (`CopperEconomy.MaxRiverEdgesVisited` bound).
+  - Coastal shallows (`FishingEconomy.SailingEnabled(w, c) && corridors.IsCoastalShallows(c.Tile)`) within `ColonyReconSailingRange = 10` (`CopperEconomy.MaxCoastalVisit` bound).
+- Mobile non-village camps (`!c.IsVillage`) receive zero corridor reconnaissance.
+- Off-corridor interior land tiles beyond normal vision/hinterland remain strictly unexplored (fog of war preserved).
+
+---
+
+## 5. Unified RL / Player-0 / AI Action & Observation Contract
+
+- **`OrderKind.FoundColony` (`Model.cs`, `ActionContract.cs`):**
+  - `Order.Entity`: founder camp ID (must be an independent camp, `OverlordCamp < 0`).
+  - `Order.Target`: destination tile ID (must match a pre-validated entry in `settlement.ColonyTargets`).
+  - `Order.Population`: `(int)ColonyCharter` (`0 = AutonomousClient`, `1 = IntegratedCore`).
+  - `Order.Destination`: **must ALWAYS be `-1`** (enforced in both `OrderRules.Validate` and `LegalActions.Build`).
+- **Pre-validated candidate list (`ColonySiteTarget[]`):**
+  - At most **`4`** (`Colonization.MaxSitesPerFounder = 4`) unique explored/visible habitable tiles per eligible founder, one best representative per bucket: `Copper`, `River`, `Coastal`, `Fertile`, sorted canonically by `Tile`.
+  - Exposes `Tile`, `AllowedCharterMask` (bit 0 `AutonomousClient`, bit 1 `IntegratedCore`), `HexDistance`, `Kind` (`ColonySiteKind`), `Quality`, `EffectiveDistance`, `RiverCorridor`, `SailingCorridor`, `CopperBand`.
+  - Computed lazily and cached per turn on `PlanningIndex.ColonyTargetsFor(Camp)` (`ConcurrentDictionary`), eliminating duplicate work between `AgentObservationBuilder.Build` and `BuildForValidation`.
+- **Observation & DTO parity (`ObservationContract.cs`, `PlanningIndex.cs`):**
+  - `AgentObservation.SchemaVersion` remains **`32`**.
+  - Additive fields: `ColonizationEnabled` on `AgentObservation`/`ObservationDto`; `ColonyTargets` and `ColonyCooldownUntilDays` on `SettlementObservation`/`ObservedSettlementDto`.
+  - `BuildForValidation` preserves empty `KnownSettlements` and achieves `100%` action-validation parity with `Build` / `LegalActions.Build`.
+- **AI heuristic (`Agents.cs` `TryBuildColonyOrder`):**
+  - Launches only when independent, `IsVillage`, `Nutrition >= 0.95`, `DeficitTurns == 0`, off cooldown, and `ColonyTargets.Length > 0`.
+  - Scores `0.55 * ct.Quality + copperTerm + corridorTerm + crowdingTerm + scaleTerm + coreBonus - 0.025 * ct.EffectiveDistance - overextPenalty - threatPenalty - peerPenalty` (`scaleTerm` from `1100`, `peerPenalty = 0.12 * max(0, existingPeers - 1)`, `coreBonus = 0.10` when civic-gated & outside a league & `integratedCount < 3`, launch threshold `0.75`).
+  - Chooses `IntegratedCore` when legal and `(!canAuto || p >= 0.05 || (ConfederacyId == 0 && OverextensionRatio < 0.65 && integratedCount < 4))`, else `AutonomousClient`.
+
+---
+
+## 6. Resolution, Conservation & Charters (`Colonization.cs`, `TurnResolver.cs`)
+
+### Execution Order
+`TurnResolver.Resolve` collects `OrderKind.FoundColony` orders and invokes `Colonization.Resolve` immediately **after `Immigration.Resolve`** and **before `Fission.Resolve`**, passing `mobile` so both founder and newly founded colony sit out same-turn organic fission. If at least one colony is founded, `socialForecasts` is rebuilt before `Fission.Resolve` so fission never reads a stale cache. `TurnResolver.Invariants` validates `Colonization.Validate(w)` (finite nonnegative `ColonyCooldownUntilDays`).
+
+### Simultaneous Contention Determinism
+All valid pending expeditions are sorted canonically by:
+1. Ascending `EffectiveDistance` (closest expedition wins).
+2. Descending `Colonists`.
+3. Ascending keyed hash `Numbers.Hash(w.Seed, ColonyContentionStream, founder.Id ^ tile, w.Turn)`.
+4. Ascending `Founder.Id`.
+
+Later expeditions targeting any tile within `MinimumCampSpacing` of an already committed colony tile are deferred and logged. Dead camp tiles remain marked blocked in `BuildSpacingBlockedGrid` so rival camp overlap invariants can never fail.
+
+### Zero-Mana Physical Conservation
+For each committed colony (`colonists` out of `before`, fraction `f = colonists / before`):
+- **Headcount:** exact integer transfer (`founder.Population = before - colonists`, `colony.Population = colonists`). `Captives` on founder are reconciled via `WarfareEconomy.ReconcileCaptiveCasualties`.
+- **Food & all `CampInventory` doubles:** exact proportional transfer (`f`) across `PlantFood`, `AnimalFood`, `AquaticFood`, every `double` field in `Fission.InventoryFields`, `GrowthRemainder`, and `DeathRemainder`.
+- **Real starter construction stock (zero mana):** tops up `colony.Inventory.HousingMaterial` toward `colonists * 0.15` (capped at `25%` of remaining founder `HousingMaterial`) and `colony.Inventory.Wood` toward `colonists * 0.20` (capped at `20%` of remaining founder `Wood`) strictly deducted from founder stock.
+- **Workforce (`SplitColonyWorkforce`):** exact largest-remainder split preserving `Steward` and `Retinue` on the founder (`FreeOnly <= FreePopulation`). Departing `Farmer`s are drawn proportionally and arrive as unassigned `Gatherer`s on the uncultivated colony tile (matching `Fission.SplitWorkforce`).
+- **Herds:** whole-animal domestic transfer (`(int)((long)herd.Animals * colonists / before)`, plus 1 animal minimum for textile-need husbandry when `Animals >= 2`), splitting fractional remainders and counters identically with zero animals created or lost.
+- **Colony initial state:** `IsVillage = true`, `StationaryTurns = Math.Max(1, founder.StationaryTurns)`, `CivicCapital = 0`, `SanitationCapital = 0`, `KinAffinity = 1.0`, copied `MaterialKnowledge`, `Ownership.Bind`, and `ContactKnowledge.RecordKin`.
+- **Physical-day & maturity pacing:**
+  - `founder.ColonyCooldownUntilDays = w.Days + ch.ColonyCooldownYears * cfg.DaysPerYear` (`160.0` yr — `O(1)` in `dt`, invariant under `SmoothCalendar` subdivision).
+  - `founder.FissionEligibleTurn = Math.Max(founder.FissionEligibleTurn, w.Turn + 1 + Math.Max(4, cfg.FissionDaughterCooldownTurns))` (5 turns = 100 yr).
+  - `colony.FissionEligibleTurn = w.Turn + 1 + Math.Max(7, cfg.FissionDaughterCooldownTurns)` (8 turns = 160 yr).
+
+### Charter Legality & Political Outcomes
+Evaluated both during observation generation (`EvaluateSiteCharters`) and live post-immigration resolution (`Resolve`):
+- **`IntegratedCore`:** Requires `GovernanceEnabled`, `CanDirectAnnexCivicGate`, `subCount < MaxTributariesPerOverlord`, `dEff <= AnnexMaxEffectiveDistance`, and projected Steward load `<= AnnexMaxProjectedOverextension`. Creates a `DirectAnnexed` pact (`DirectlyIntegrated = true`, `Loyalty = 0.88`, `TributeTierModest`).
+- **`AutonomousClient`:**
+  - If founder is in a `Confederacy` with `Members.Count < MaxConfederacyMembers`, `Distance(anchorTile, tile) <= ConfederacyMaxSpan`, and projected load `<= ColonyMaxProjectedOverextension`: joins the colony into `myLeague.Members` (`ConfederacyMember`).
+  - Otherwise (non-league founder, full league, or outside span): falls back cleanly to a `PatronClient` pact (`Loyalty = 0.85`, `TributeTierModest`) when `subCount < MaxTributariesPerOverlord`, within `WealthTributeRange` (and land-reachable via `HasLandPathWithin` when overland), and projected load `<= ColonyMaxProjectedOverextension`.
+  - If `PolitiesEnabled == false`, colony starts `Independent`.
+- **Corridor-safe `TributeForm`:** `StapleFood` iff `hexDist <= PolityEconomy.StapleTributeRange(cfg, p.RiverCorridor, p.SailingCorridor)`, else `PortableWealth`.
+
+---
+
+## 7. Scaling Bounds & Performance
+
+- **Temporal scaling:** `O(1)` in `dt` (`SmoothCalendar` physical-day cooldown; no sub-turn stepping).
+- **Spatial locality:** Single `CollectLandReachable` BFS per founder only when overland candidates survive upper-bound pruning (`dEff >= hexDist`); `O(1)` river/Sailing `dEff` fast-path; bounded `MaxRiverEdgesVisited` / `MaxCoastalVisit` traversals; lazy `SpacingBlockedTiles()` and `ColonyTargetsFor(Camp)` caching on `PlanningIndex`.
+- **Zero-hotspot overhead:** Absent from the Top 15 scalar `PhaseProfile` entries at `3,000` camps (`Tier 2A` scaling ratio `0.949× <= 1.25×`); Tier 3 RL median step latency `1.635 ms/agent` (`< 2.0 ms/agent`) with `22,994 / 22,994` (`100%`) parity.
+
+---
+
+## 8. Verification Suite #89 (`ChalcolithicColonizationChecks.cs`)
+
+1. `LegacyBypassAndSaveCompatibility` — deterministic bypass when `ColonizationEnabled == false`, empty `ColonyTargets`, rejected `FoundColony`, legacy JSON & `SaveCodec` defaults.
+2. `ConfigValidationAndDtoRoundtrip` — `ChalcolithicOpeningConfig.json` validation, exact Pass 4 defaults (`ColonyMinFounderPopulation == 1100`, `ColonyCooldownYears == 160.0`), invalid lever rejection, `SchemaVersion == 32` DTO roundtrip.
+3. `BoundedCorridorReconAndFogSafety` — river (`<= 8`) and Sailing (`<= 10`) recon strictly beyond `HinterlandRadius`, interior fog preserved, mobile camps excluded.
+4. `UrbanOrganicFissionCohortAndCorridorReach` — mature city (`1200` pop) caps cohort at `180`, reaches river corridor beyond `FissionRadius`, daughter starts independent with high `KinAffinity`, exact headcount conservation.
+5. `DeliberateFoundColonyExactConservation` — exact conservation of people, whole-animal herds, food, copper, `HousingMaterial`, `Wood`, `Cloth`, `Pots`, starter kit deduction, `Steward`/`Retinue` retention, `Farmer -> Gatherer` conversion, `CivicCapital == SanitationCapital == 0`, `KinAffinity == 1.0`, `RecordKin`, fission exclusion.
+6. `ChartersAndGateRejection` — `PatronClient` (`0.85`, `PortableWealth` beyond `StapleTributeOverlandRange`), `ConfederacyMember`, full-league fallback to `PatronClient`, `DirectAnnexed` (`0.88`, `StapleFood`), civic & distance gate rejections.
+7. `SimultaneousContentionAndSmoothCalendarCooldown` — closest `EffectiveDistance` wins regardless of order list ordering; `160 yr` cooldown invariant across `7×20`, `14×10`, and `28×5` turns (`140 yr` active, `160 yr` expired).
+8. `UnifiedAgencyParitySaveAndParallelDeterminism` — `Build`/`BuildForValidation` parity, `Destination != -1` rejection, `ColonyTargets <= 4`, `LegalActions` emits `FoundColony` for Player 0, `PhaseExecution(1)` vs `PhaseExecution(4, 64)` `BIT_EXACT`, exact `SaveCodec` roundtrip.

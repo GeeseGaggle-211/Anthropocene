@@ -430,7 +430,7 @@ namespace Anthropocene.Simulation
 
         // Unweighted TraversableLand reachability within maxHops (fast greedy walk + zero-alloc TLS BFS fallback).
         // Shared by ComputeObservationTargets and Plan so valid emitted orders are never silently dropped on hills.
-        private static bool HasLandPathWithin(WorldState w, int fromTile, int toTile, int maxHops)
+        internal static bool HasLandPathWithin(WorldState w, int fromTile, int toTile, int maxHops)
         {
             if (w?.Tiles == null || fromTile < 0 || fromTile >= w.Tiles.Length || toTile < 0 || toTile >= w.Tiles.Length)
                 return false;

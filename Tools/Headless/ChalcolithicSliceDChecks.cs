@@ -3571,6 +3571,11 @@ internal static class ChalcolithicSliceDChecks
         // Dimension 6: Physical Conservation & Invariants
         public int Exceptions, RejectedOrders, InvariantFailures;
         public bool SaveRoundtripExact;
+
+        // Dimension 7: Urban Fission & Deliberate Colonization (additive telemetry)
+        public int FissionEvents, ColonyEvents, ColonyAutonomous, ColonyIntegrated, ColoniesAlive, MaxConfSize;
+        public double MeanConfSize, MeanProtoSize;
+        public List<int> ColonyCampIds = new List<int>();
     }
 
     private static bool IsCopperTradeGood(TradeGood g)
@@ -3742,6 +3747,21 @@ internal static class ChalcolithicSliceDChecks
                     }
                 }
 
+                // Tally fissions & deliberate colonies
+                if (rec.Fissions != null) stats.FissionEvents += rec.Fissions.Count;
+                if (rec.Colonies != null)
+                {
+                    for (int i = 0; i < rec.Colonies.Count; i++)
+                    {
+                        var col = rec.Colonies[i];
+                        if (col == null) continue;
+                        stats.ColonyEvents++;
+                        stats.ColonyCampIds.Add(col.ColonyCamp);
+                        if (col.CommittedCharter == ColonyCharter.IntegratedCore) stats.ColonyIntegrated++;
+                        else stats.ColonyAutonomous++;
+                    }
+                }
+
                 // Tally copper trades & smelting/recasting production
                 if (rec.Trades != null)
                     for (int i = 0; i < rec.Trades.Count; i++)
@@ -3807,6 +3827,15 @@ internal static class ChalcolithicSliceDChecks
                 stats.MedianAnnexedCore = MedianInt(sizes);
                 stats.CorePlusRingCapitals = annexByCap.Keys.Count(ov => indirectByCap.TryGetValue(ov, out int ind) && ind > 0);
             }
+            var protoByCap = new Dictionary<int, int>();
+            for (int i = 0; i < world.Polities.Pacts.Count; i++)
+            {
+                var p = world.Polities.Pacts[i];
+                if (p == null) continue;
+                protoByCap[p.OverlordCamp] = (protoByCap.TryGetValue(p.OverlordCamp, out int n) ? n : 0) + 1;
+            }
+            if (protoByCap.Count > 0)
+                stats.MeanProtoSize = protoByCap.Values.Average(v => 1.0 + v);
         }
         if (world.Polities?.CapitalStates != null && world.Polities.CapitalStates.Count > 0)
             stats.MeanOmega = world.Polities.CapitalStates.Average(s => s.OverextensionRatio);
@@ -3814,6 +3843,16 @@ internal static class ChalcolithicSliceDChecks
         {
             stats.TerminalConfs = world.Polities.Confederacies.Count;
             stats.TerminalConfMembers = world.Polities.Confederacies.Sum(l => l.Members != null ? l.Members.Count : 0);
+            if (stats.TerminalConfs > 0)
+            {
+                stats.MaxConfSize = world.Polities.Confederacies.Max(l => l.Members != null ? l.Members.Count : 0);
+                stats.MeanConfSize = (double)stats.TerminalConfMembers / stats.TerminalConfs;
+            }
+        }
+        if (stats.ColonyCampIds.Count > 0)
+        {
+            var aliveSet = new HashSet<int>(alive.Select(c => c.Id));
+            stats.ColoniesAlive = stats.ColonyCampIds.Count(id => aliveSet.Contains(id));
         }
 
         // Dimension 5: Low-M peaceful hubs vs High-M martial centers + (P, M) 4-quadrant split
@@ -3849,29 +3888,36 @@ internal static class ChalcolithicSliceDChecks
         sw.Stop();
         stats.ElapsedSec = sw.Elapsed.TotalSeconds;
 
-        Console.WriteLine("CENSUS_SEED " + stats.Name
-            + " (" + stats.Shape + " " + stats.Width + "x" + stats.Height + " s=" + stats.Seed + ")"
-            + " alive=" + stats.AliveCamps + "/" + stats.TerminalCamps
-            + " pop=" + stats.TerminalPop
-            + " annexCaps=" + stats.AnnexingCapitals + "(ring=" + stats.CorePlusRingCapitals + ",max=" + stats.MaxAnnexedCore + ",omega=" + F(stats.MeanOmega) + ")"
-            + " harsh=" + stats.HarshSubjugationEvents + " nucl=" + stats.ForcedNucleationEvents
-            + " succ=" + stats.SuccessionEvents + " frac=" + stats.SuccessionFractureEvents + " sec=" + stats.VassalSecededEvents
-            + " conf=" + stats.ConfFounded + "/" + stats.ConfDissolved + "/end=" + stats.TerminalConfs + "(delian=" + stats.DelianConversions + ")"
-            + " pat=" + stats.PatronFormed + "/end=" + stats.TerminalPatronPacts
-            + " smelters=" + stats.TerminalSmelters + " cuTrades=" + stats.CopperTrades
-            + " err/rej/inv=" + stats.Exceptions + "/" + stats.RejectedOrders + "/" + stats.InvariantFailures
-            + " saveExact=" + stats.SaveRoundtripExact
-            + " sec=" + F(stats.ElapsedSec, "F1"));
+        lock (censusPrintLock)
+        {
+            Console.WriteLine("CENSUS_SEED " + stats.Name
+                + " (" + stats.Shape + " " + stats.Width + "x" + stats.Height + " s=" + stats.Seed + ")"
+                + " alive=" + stats.AliveCamps + "/" + stats.TerminalCamps
+                + " pop=" + stats.TerminalPop
+                + " fiss=" + stats.FissionEvents + " col=" + stats.ColonyEvents + "(alive=" + stats.ColoniesAlive + ",auto=" + stats.ColonyAutonomous + ",core=" + stats.ColonyIntegrated + ")"
+                + " annexCaps=" + stats.AnnexingCapitals + "(ring=" + stats.CorePlusRingCapitals + ",max=" + stats.MaxAnnexedCore + ",omega=" + F(stats.MeanOmega) + ")"
+                + " protoMean=" + F(stats.MeanProtoSize) + " confMax=" + stats.MaxConfSize + "/mean=" + F(stats.MeanConfSize)
+                + " harsh=" + stats.HarshSubjugationEvents + " nucl=" + stats.ForcedNucleationEvents
+                + " succ=" + stats.SuccessionEvents + " frac=" + stats.SuccessionFractureEvents + " sec=" + stats.VassalSecededEvents
+                + " conf=" + stats.ConfFounded + "/" + stats.ConfDissolved + "/end=" + stats.TerminalConfs + "(delian=" + stats.DelianConversions + ")"
+                + " pat=" + stats.PatronFormed + "/end=" + stats.TerminalPatronPacts
+                + " smelters=" + stats.TerminalSmelters + " cuTrades=" + stats.CopperTrades
+                + " err/rej/inv=" + stats.Exceptions + "/" + stats.RejectedOrders + "/" + stats.InvariantFailures
+                + " saveExact=" + stats.SaveRoundtripExact
+                + " sec=" + F(stats.ElapsedSec, "F1"));
+            Console.Out.Flush();
+        }
 
         world = null;
-        GC.Collect();
+        if (exec.Workers > 1) GC.Collect();
         return stats;
     }
 
-    public static void RunEcosystemCensus()
+    private static readonly object censusPrintLock = new object();
+
+    public static void RunEcosystemCensus(int jobs = 1)
     {
-        Console.WriteLine("=== CHALCOLITHIC 8-SEED BROAD-SPECTRUM ECOSYSTEM CENSUS (§10.3) ===");
-        var exec = new PhaseExecution(4, 64);
+        Console.WriteLine("=== CHALCOLITHIC 8-SEED BROAD-SPECTRUM ECOSYSTEM CENSUS (§10.3, jobs=" + jobs + ") ===");
 
         var primarySpecs = new[]
         {
@@ -3890,18 +3936,30 @@ internal static class ChalcolithicSliceDChecks
             (Name: "DenseArch_19", Shape: WorldShape.Archipelagos, Seed: 19, W: 256, H: 128, P: 16)
         };
 
-        var primary = new List<CensusSeedStats>(primarySpecs.Length);
-        for (int i = 0; i < primarySpecs.Length; i++)
+        var allSpecs = primarySpecs.Concat(denseSpecs).ToArray();
+        var results = new CensusSeedStats[allSpecs.Length];
+        if (jobs <= 1)
         {
-            var sp = primarySpecs[i];
-            primary.Add(RunSingleCensusWorld(sp.Name, sp.Shape, sp.Seed, sp.W, sp.H, sp.P, 35, exec));
+            var exec = new PhaseExecution(4, 64);
+            for (int i = 0; i < allSpecs.Length; i++)
+            {
+                var sp = allSpecs[i];
+                results[i] = RunSingleCensusWorld(sp.Name, sp.Shape, sp.Seed, sp.W, sp.H, sp.P, 35, exec);
+            }
         }
-        var dense = new List<CensusSeedStats>(denseSpecs.Length);
-        for (int i = 0; i < denseSpecs.Length; i++)
+        else
         {
-            var sp = denseSpecs[i];
-            dense.Add(RunSingleCensusWorld(sp.Name, sp.Shape, sp.Seed, sp.W, sp.H, sp.P, 35, exec));
+            int workersPerWorld = Math.Max(1, 4 / jobs);
+            System.Threading.Tasks.Parallel.For(0, allSpecs.Length,
+                new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = jobs },
+                i =>
+                {
+                    var sp = allSpecs[i];
+                    results[i] = RunSingleCensusWorld(sp.Name, sp.Shape, sp.Seed, sp.W, sp.H, sp.P, 35, new PhaseExecution(workersPerWorld, 64));
+                });
         }
+        var primary = results.Take(primarySpecs.Length).ToList();
+        var dense = results.Skip(primarySpecs.Length).ToList();
 
         void PrintAggregate(string cohortLabel, List<CensusSeedStats> rows)
         {
@@ -3990,6 +4048,20 @@ internal static class ChalcolithicSliceDChecks
                 + " totalAlive=" + rows.Sum(r => r.AliveCamps) + "/" + rows.Sum(r => r.TerminalCamps)
                 + " totalPop=" + rows.Sum(r => r.TerminalPop)
                 + " status=" + (totalEx == 0 && totalRej == 0 && totalInv == 0 && exactSaves == rows.Count ? "PASS" : "FAIL"));
+
+            // Dimension 7: Urban Fission & Deliberate Colonization
+            int totCol = rows.Sum(r => r.ColonyEvents);
+            int totColAlive = rows.Sum(r => r.ColoniesAlive);
+            var confSizes = rows.Where(r => r.TerminalConfs > 0).Select(r => r.MeanConfSize).ToArray();
+            var protoSizes = rows.Where(r => r.MeanProtoSize > 0).Select(r => r.MeanProtoSize).ToArray();
+            Console.WriteLine("DIM7_COLONIZATION meanAliveCamps=" + F(rows.Average(r => r.AliveCamps), "F1")
+                + " meanTermCamps=" + F(rows.Average(r => r.TerminalCamps), "F1")
+                + " fissions=" + rows.Sum(r => r.FissionEvents)
+                + " colonies=" + totCol + "(alive=" + totColAlive + ",surv=" + F(totCol > 0 ? 100.0 * totColAlive / totCol : 0.0, "F1") + "%)"
+                + " charters(auto/core)=" + rows.Sum(r => r.ColonyAutonomous) + "/" + rows.Sum(r => r.ColonyIntegrated)
+                + " confMax=" + rows.Max(r => r.MaxConfSize)
+                + " confMean=" + F(confSizes.Length > 0 ? confSizes.Average() : 0.0, "F2")
+                + " protoMean=" + F(protoSizes.Length > 0 ? protoSizes.Average() : 0.0, "F2"));
         }
 
         PrintAggregate("PRIMARY_8_WORLDS", primary);

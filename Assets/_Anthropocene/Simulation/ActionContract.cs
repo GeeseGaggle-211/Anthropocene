@@ -259,6 +259,33 @@ namespace Anthropocene.Simulation
                     return "Requested conquest mode is not permitted for this target.";
                 return null;
             }
+            if (order.Kind == OrderKind.FoundColony)
+            {
+                if (!o.ColonizationEnabled) return "Colony founding requires Chalcolithic colonization.";
+                if (settlement == null) return "Only a settlement can found a colony.";
+                if (order.Destination != -1) return "FoundColony cannot include movement.";
+                if (order.Population < 0 || order.Population > (int)ColonyCharter.IntegratedCore)
+                    return "FoundColony must specify a valid charter (0=AutonomousClient, 1=IntegratedCore).";
+                if (settlement.OverlordCamp >= 0)
+                    return "A subordinate settlement cannot found a colony.";
+                ColonySiteTarget site = null;
+                if (settlement.ColonyTargets != null)
+                {
+                    for (int i = 0; i < settlement.ColonyTargets.Length; i++)
+                    {
+                        if (settlement.ColonyTargets[i] != null && settlement.ColonyTargets[i].Tile == order.Target)
+                        {
+                            site = settlement.ColonyTargets[i];
+                            break;
+                        }
+                    }
+                }
+                if (site == null)
+                    return "Target tile is not an eligible pre-validated colony site.";
+                if ((site.AllowedCharterMask & (1 << order.Population)) == 0)
+                    return "Requested colony charter is not permitted for this site.";
+                return null;
+            }
             if (order.Kind == OrderKind.NoOp) return order.Destination >= 0 || order.Target >= 0 || order.Population != 0 ? "Wait cannot include movement or another action." : null;
             if (order.Kind == OrderKind.Dispatch)
             {
@@ -573,6 +600,19 @@ namespace Anthropocene.Simulation
                                         mask.Actions.Add(new Order(OrderKind.AnnexOrSubjugate, entity, target: ct.Camp, destination: -1, population: mode));
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if (o.ColonizationEnabled && camp.OverlordCamp < 0 && camp.ColonyTargets != null)
+                    {
+                        for (int i = 0; i < camp.ColonyTargets.Length; i++)
+                        {
+                            var ct = camp.ColonyTargets[i];
+                            if (ct == null || ct.AllowedCharterMask == 0) continue;
+                            for (int charter = 0; charter <= (int)ColonyCharter.IntegratedCore; charter++)
+                            {
+                                if ((ct.AllowedCharterMask & (1 << charter)) == 0) continue;
+                                mask.Actions.Add(new Order(OrderKind.FoundColony, entity, target: ct.Tile, destination: -1, population: charter));
                             }
                         }
                     }

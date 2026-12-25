@@ -1,14 +1,14 @@
 # Chalcolithic Copper & Polities — Master Validation Report
 
-**Branch:** `features/chalcolithic-copper-polities`  
-**Scope:** End-to-end verification, scale benchmarking, multi-seed broad-spectrum ecosystem census, and multi-density polity-scale / progressive-overhead audit for the complete Chalcolithic stack (**Slice A + Slice B + Slice C + Slice D + Polity-Scale Rebalance**) stacked on PR #51 (`CivicGovernance`) and PR #59 (`Sailing` + `FoodPreservation`).  
-**Normative contracts:** [`ChalcolithicConceptualPlan.md`](ChalcolithicConceptualPlan.md), [`ChalcolithicSliceAContract.md`](ChalcolithicSliceAContract.md), [`ChalcolithicSliceBContract.md`](ChalcolithicSliceBContract.md), [`ChalcolithicSliceCContract.md`](ChalcolithicSliceCContract.md), [`ChalcolithicSliceDContract.md`](ChalcolithicSliceDContract.md).
+**Branch:** `features/chalcolithic-urban-fission-colonization` (stacked on `features/chalcolithic-copper-polities` / PR #71)  
+**Scope:** End-to-end verification, scale benchmarking, multi-seed broad-spectrum ecosystem census, and multi-density polity-scale / progressive-overhead audit for the complete Chalcolithic stack (**Slice A + Slice B + Slice C + Slice D + Polity-Scale Rebalance + Urban Fission & Deliberate Colonization**) stacked on PR #51 (`CivicGovernance`) and PR #59 (`Sailing` + `FoodPreservation`).  
+**Normative contracts:** [`ChalcolithicConceptualPlan.md`](ChalcolithicConceptualPlan.md), [`ChalcolithicSliceAContract.md`](ChalcolithicSliceAContract.md), [`ChalcolithicSliceBContract.md`](ChalcolithicSliceBContract.md), [`ChalcolithicSliceCContract.md`](ChalcolithicSliceCContract.md), [`ChalcolithicSliceDContract.md`](ChalcolithicSliceDContract.md), [`ChalcolithicColonizationContract.md`](ChalcolithicColonizationContract.md).
 
 ---
 
 ## 1. Delivered Architecture & Branch Commit History
 
-All four Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcolithic` (`Enabled`, `WarfareEnabled`, `PolitiesEnabled`, `GovernanceEnabled`, all `false` by default in C# and `true` in `Assets/_Anthropocene/Resources/ChalcolithicOpeningConfig.json`), preserving `Tile` layout (`365 bytes/tile`), `AgentObservation.SchemaVersion == 32`, `SaveCodec` backward compatibility across legacy/A/B/C/D saves, and bit-exact bypass when disabled.
+All Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcolithic` (`Enabled`, `WarfareEnabled`, `PolitiesEnabled`, `GovernanceEnabled`, `ColonizationEnabled`, all `false` by default in C# and `true` in `Assets/_Anthropocene/Resources/ChalcolithicOpeningConfig.json`), preserving `Tile` layout (`365 bytes/tile`), `AgentObservation.SchemaVersion == 32`, `SaveCodec` backward compatibility across legacy/A/B/C/D/Colonization saves, and bit-exact bypass when disabled.
 
 | Commit | Slice | Scope & Key Subsystems | Fixed Suite |
 | --- | --- | --- | --- |
@@ -17,7 +17,8 @@ All four Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcol
 | `d8b780e` | **Slice B** | `WarfareEconomy.cs`, `FortificationSite`, `WorkforceRoles.Retinue`, copper weapons, analytical corridor-aware raids, captives, `CivicMartialEthos`, `MartialFocus`, `SecurityPosture`, `LaunchRaid` | Suite #86 `ChalcolithicSliceBChecks` (**381** assertions) |
 | `c84ddb3` | **Slice C** | `Polities.cs`, `PolityEconomy.cs`, `Confederacy` + Delian-League drift, `PatronClient` / `HegemonicClient` / `CoercedVassal` pacts, corridor-legal tribute forms, `TributePosture` / `ProposeConfederacy` / `ProposePatronage` / `DemandTribute` / `RenegotiateOrSecede` | Suite #87 `ChalcolithicSliceCChecks` (**492** assertions) |
 | `81b7165` | **Slice D** | `GovernanceEconomy.cs`, concave-saturated Steward administrative bandwidth (zero mana, `dt`-invariant), `SubordinateDirective` integration inside `DemandControl`, `HarshSubjugation` / `ForcedNucleation` / civic-gated `DirectAnnexed` core towns, generational succession & legitimacy cycling, cultural shock posture, `IssueDirective` / `AnnexOrSubjugate`, compiled `FastJsonContractWriter` RL serialization | Suite #88 `ChalcolithicSliceDChecks` (**514** assertions) |
-| *(this commit)* | **Polity-Scale Rebalance** | Wide progressive Steward bandwidth ladder (`0.15..0.21` Confederacy < `0.45` Patron < `0.75` Hegemonic < `1.10` Coerced < `2.20` DirectAnnexed), corridor-first ranges (`MaxConfederacyMembers = 12`, `ConfederacyBaseRange = 9`, `ConfederacyMaxSpan = 22`, `WealthTributeOverlandRange = 11`, river/Sailing bonus `6/8`, contact range `14`, `AnnexMaxEffectiveDistance = 5.0`), Chalcolithic settled-village hinterland sighting + bounded partner contact relay, logarithmic `SizeBand`/`MilitaryBand` `1..7` (with contact validator & `EstimateOwnMilitaryBand` parity), `ConfederacyMerge` (`PolityMutationKind = 10`), 2-member Delian dominance guard (`wStar >= 0.72`, `domRatio >= 2.6`), voluntary Patronage peeling from small weak leagues, conquest vassal inheritance preserving depth `<= 1`, and calibrated non-double-counted `EstimateContactBaseDefense` + BFS pruning | +5 new unit tests across Suites #87 (**492**) & #88 (**514**) |
+| `4f5ee72` | **Polity-Scale Rebalance** | Wide progressive Steward bandwidth ladder (`0.15..0.21` Confederacy < `0.45` Patron < `0.75` Hegemonic < `1.10` Coerced < `2.20` DirectAnnexed), corridor-first ranges (`MaxConfederacyMembers = 12`, `ConfederacyBaseRange = 9`, `ConfederacyMaxSpan = 22`, `WealthTributeOverlandRange = 11`, river/Sailing bonus `6/8`, contact range `14`, `AnnexMaxEffectiveDistance = 5.0`), Chalcolithic settled-village hinterland sighting + bounded partner contact relay, logarithmic `SizeBand`/`MilitaryBand` `1..7` (with contact validator & `EstimateOwnMilitaryBand` parity), `ConfederacyMerge` (`PolityMutationKind = 10`), 2-member Delian dominance guard (`wStar >= 0.72`, `domRatio >= 2.6`), voluntary Patronage peeling from small weak leagues, conquest vassal inheritance preserving depth `<= 1`, and calibrated non-double-counted `EstimateContactBaseDefense` + BFS pruning | +5 new unit tests across Suites #87 (**492**) & #88 (**514**) |
+| *(this commit)* | **Urban Fission & Colonization** | `Colonization.cs`, opt-in `ColonizationEnabled`, mature-city organic fission (`UrbanFissionCohortCap = 180` + river/Sailing corridor reach gated at `Population >= 1200`, 9-turn urban cooldown, AI `FissionPolicy` steering), bounded river/Sailing corridor recon in `ContactKnowledge.EndTurn`, unified `OrderKind.FoundColony` (`Destination = -1`) over `<= 4` `ColonySiteTarget[]` (`SchemaVersion = 32`, `PlanningIndex.ColonyTargetsFor` cache), zero-mana conserved transfer + starter `HousingMaterial`/`Wood` deducted from founder stock + `Steward`/`Retinue` retention + `Farmer -> Gatherer`, `AutonomousClient` (`ConfederacyMember` / `PatronClient` `0.85` fallback) & civic-gated `IntegratedCore` (`DirectAnnexed` `0.88`), `SmoothCalendar` physical-day cooldown (`160 yr`), 8-turn colony & 5-turn founder fission pacing, parallel `--jobs=N` option on `--chalcolithic-ecosystem-census` + `DIM7_COLONIZATION` | Suite #89 `ChalcolithicColonizationChecks` (**139** assertions) |
 
 ---
 
@@ -28,19 +29,21 @@ All four Chalcolithic slices are strictly opt-in under `SimulationConfig.Chalcol
 dotnet build -c Release Tools/Headless/Anthropocene.Headless.csproj
 dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- 0 --check-timings --jobs=4
 dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- --chalcolithic-d-only
+dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- --chalcolithic-colonization-only
 dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- --chalcolithic-master-benchmark --tier=1,2a,3
-dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- --chalcolithic-ecosystem-census
+dotnet run -c Release --no-build --project Tools/Headless/Anthropocene.Headless.csproj -- --chalcolithic-ecosystem-census --jobs=4
 python3 Tools/Docs/Check-CurrentContract.py
 ```
 
 ### Verification Results
-- **Release build (`net8.0`, `LangVersion 9`):** **0 errors, 0 new warnings** (only the 2 pre-existing `CS0649` warnings in `AgriculturalTechnology.cs` and `SharedAllocation.cs`; `15.42s`).
-- **Full Fixed Suite (`--jobs=4 --check-timings`):** **88/88 suites PASS (`0` failures)**, wall `79.1s`, peak working set `2,331 MiB`.
-  - Pre-Chalcolithic legacy suites (#1–#84): **84/84 PASS** with zero modified legacy assertions (including `AgentContractChecks`: **34,506** assertions, `SchemaVersion == 32`, `BuildForValidation.KnownSettlements` empty).
-  - `ChalcolithicSliceAChecks` (#85): **245/245 PASS** (`0.9s`).
-  - `ChalcolithicSliceBChecks` (#86): **381/381 PASS** (`1.2s`).
-  - `ChalcolithicSliceCChecks` (#87): **492/492 PASS** (`3.3s`; includes `LogarithmicSizeAndMilitaryBands`, `HinterlandSightingAndPartnerContactRelay`, `ConfederacyMergingAndSpanCaps`, and `PatronageLeaguePeeling`; `SLICE_C_SCALE_3000`: 3,000 camps / 347 leagues / 1,046 pacts in `121.35 ms` vs `base600_ms = 12.78 ms`).
-  - `ChalcolithicSliceDChecks` (#88): **514/514 PASS** (`3.7s`; includes `ConquestVassalInheritanceAndSingleTierInvariant`; `SLICE_D_SCALE_3000`: 3,000 camps / 225 leagues / 300 pacts / 300 capitals in `267.37 ms` vs `base600_ms = 53.45 ms`).
+- **Release build (`net8.0`, `LangVersion 9`):** **0 errors, 0 new warnings** (only the 2 pre-existing `CS0649` warnings in `AgriculturalTechnology.cs` and `SharedAllocation.cs`; `23.30s`).
+- **Full Fixed Suite (`--jobs=4 --check-timings`):** **89/89 suites PASS (`0` failures)**, wall `82.9s`, peak working set `2,291 MiB`.
+  - Pre-Chalcolithic legacy suites (#1–#84): **84/84 PASS** with zero modified legacy assertions (including `AgentContractChecks`, `SchemaVersion == 32`, `BuildForValidation.KnownSettlements` empty).
+  - `ChalcolithicSliceAChecks` (#85): **245/245 PASS** (`1.1s`).
+  - `ChalcolithicSliceBChecks` (#86): **381/381 PASS** (`1.4s`).
+  - `ChalcolithicSliceCChecks` (#87): **492/492 PASS** (`2.9s`; `SLICE_C_SCALE_3000`: 3,000 camps / 347 leagues / 1,046 pacts in `143.74 ms` vs `base600_ms = 13.28 ms`).
+  - `ChalcolithicSliceDChecks` (#88): **514/514 PASS** (`4.0s`; `SLICE_D_SCALE_3000`: 3,000 camps / 225 leagues / 300 pacts / 300 capitals in `274.36 ms` vs `base600_ms = 63.52 ms`).
+  - `ChalcolithicColonizationChecks` (#89): **139/139 PASS** (`0.3s`).
 - **Contract Documentation Check (`Check-CurrentContract.py`):** **PASS**.
 
 ---
@@ -159,3 +162,63 @@ Measured across **9 worlds spanning 3 spatial densities** (`1024×512` at `32p`,
 - **Before vs After scale:** Prior to this rebalance (`81b7165`), Leagues topped out at `max = 8` (and collapsed prematurely via 13 Delian flips), Proto-Nations were `18/18` size `2`, and `97–98%` of mature towns saturated at `SizeBand = 4` / `MilitaryBand = 4`. Now `MaxSizeBand = 6` (`4,000–9,999`), `MaxMilBand = 7` (`3,000+`), peak Leagues reach `11–12` (`Cont_42_32p`: `mean = 4.45, p90 = 10.0, max = 12, >=6: 3`; `DenseC17_32p`: `ConfMrg = 4, max = 7, 17,756` pop), Patron/Hegemonic nets reach size `3` (`PatFnd = 10–12`), and Direct-Annexed Proto-Nations reach `core = 3` including a core-plus-ring state (`DenseA19_32p`).
 - **Why `median` stays `2.0` on `1024×512` maps:** A `1024×512` world has `524,288` hexes (~`4,000+` hexes per camp even at `Players = 80`), leaving non-clustered starting pairs isolated beyond Chalcolithic overland reach (`ConfederacyBaseRange = 9`, `ConfederacyMaxSpan = 22`) so `ConfMrg` stays `0` on `1024×512` while immediately firing (`ConfMrg = 4`) on `256×128 / 32p` (`16×` higher spatial density). We deliberately avoided stretching overland reach beyond historical Chalcolithic limits just to force cross-continent merges on sparse 524k-hex maps.
 - **Next barrier to `10,000+` cities:** Across all 9 worlds, largest cities sit at `p90 = 6,486–6,925` and `max = 7,253–8,301` (`0` cities `>= 10,000`). The ceiling is local urban ecology/crowding + disease + local arable/water capacity and absence of Bronze/Iron-Age bulk transport, storage, and urban sanitation scaling — not political overhead.
+
+---
+
+## 6. Urban Fission & Deliberate Colonization — Before vs After Ecosystem & Scale Validation
+
+Measured on `features/chalcolithic-urban-fission-colonization` with `ChalcolithicOpeningConfig.json` (`ColonizationEnabled = true`, `ColonyMinFounderPopulation = 1100`, `ColonyCooldownYears = 160.0`, mature-city urban fission cap & corridor reach gated at `Population >= 1200`, 9-turn settled urban fission cooldown, 8-turn colony maturity cooldown, 5-turn founder organic-fission cooldown). See [`ChalcolithicColonizationContract.md`](ChalcolithicColonizationContract.md) for the full contract.
+
+### 6.1 Master Performance & RL Parity Benchmark (`--chalcolithic-master-benchmark --tier=1,2a,3`)
+
+| Tier | Profile / Metric | Value | Gate | Status |
+| --- | --- | ---: | :---: | :---: |
+| **Tier 1** (`1024×512`, `80p`, 28t) | `PreChalcolithicBaseline` (`120/120` camps, `183,418` pop) | `turnP50Ms = 1,067.88`, `turnTotalMs = 28,481.4`, `allocP50MiB = 268.01`, `saveExact = True` | — | — |
+| **Tier 1** | `ChalcolithicSliceC` (`181/181` camps, `225,153` pop) | `turnP50Ms = 865.78`, `turnTotalMs = 28,278.4`, `allocP50MiB = 289.06`, `saveExact = True` | — | — |
+| **Tier 1** | `ChalcolithicFullABCD` (`179/179` camps, `222,625` pop) | `turnP50Ms = 1,020.90`, `turnTotalMs = 28,307.9`, `allocP50MiB = 289.46`, `saveExact = True` | `saveExact` | **PASS** |
+| **Tier 1** | `fullVsBaseP50` / `fullVsBaseTotal` | **`-4.40%` / `-0.61%`** | `< +15%` | **PASS** |
+| **Tier 1** | `sliceDvsCP50` / `sliceDvsCTotal` | `+17.92%` (`WARN` median jitter) / **`+0.10%`** | `< +4%` | `WARN` (total `+0.10%`) |
+| **Tier 1** | Determinism (`Sequential` vs `Desktop(4)`) | **`BIT_EXACT`** | `BIT_EXACT` | **PASS** |
+| **Tier 2A** (`500 -> 3,000` camps) | `ms500` (`Base / C / D`) | `2,363.0 / 2,724.7 / 3,036.2 ms` | — | — |
+| **Tier 2A** | `ms3000` (`Base / C / D`) | `13,620.6 / 17,423.8 / 17,280.5 ms` | — | — |
+| **Tier 2A** | `msPerCamp` (`500 -> 3,000`) & ratio | `6.072 -> 5.760` (**`0.949×`**) | `<= 1.25×` | **PASS** |
+| **Tier 2A** | `sliceDvsC` (3,000 camps) | **`-0.82%`** | `< +4%` | **PASS** |
+| **Tier 2A** | `fullVsBase` (3,000 camps) | `+26.87%` (vs `+29.47%` in PR #71) | `< +15%` | `WARN` |
+| **Tier 2A** | Top 15 scalar `PhaseProfile` | **0** `Colonization` / `Polities` / `Warfare` / `Copper` / `GovernanceEconomy` entries (`top = Resolve/Immigration/Evaluate 16,957.07 ms`) | — | **PASS** |
+| **Tier 3 RL** (`500` camps, `100` agents) | `medianMs` / `p95Ms` / `maxMs` | **`1.635` / `2.297` / `18.290 ms/agent`** | `< 2.0 ms` | **PASS** |
+| **Tier 3 RL** | `Build` vs `BuildForValidation` parity | **`22,994 / 22,994` (`100%`)**, `valKnownViolations = 0`, `Schema = 32` | `100%` / `0` | **PASS** |
+
+### 6.2 Full 10-World Per-Seed Census (`--chalcolithic-ecosystem-census --jobs=4`)
+
+All 7 worlds previously timed sequentially (`Cont_1`, `Cont_7`, `Cont_17`, `Cont_42`, `Cont_1729`, `Arch_3`, `Arch_19`) matched **bit-for-bit** under `--jobs=4`.
+
+| World | Alive / Term | Pop | `Fiss` | `Col` (`Alive`, `Auto`/`Core`) | `AnnexCaps` (`Ring`/`Max`/`Ω`) | `ProtoMean` | `ConfMax` / `Mean` | `Harsh`/`Nucl` | `Succ`/`Frac`/`Sec` | `Conf` (`Fnd`/`Dis`/`End`/`Delian`) | `Pat` (`Fnd`/`End`) | `Smelters`/`CuTr` | `Err/Rej/Inv` | `SaveExact` |
+| --- | ---: | ---: | ---: | :---: | :---: | ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Cont_1` | 138 / 139 | 301,236 | 63 | 44 (43, 44/0) | 12 (9 / 4 / 0.51) | 3.44 | 8 / 4.18 | 1 / 1 | 262 / 20 / 1 | 18 / 0 / 17 / 0 | 30 / 22 | 20 / 59 | 0/0/0 | True |
+| `Cont_7` | 131 / 131 | 232,714 | 68 | 31 (31, 28/3) | 10 (4 / 3 / 0.49) | 3.07 | 7 / 3.82 | 2 / 0 | 173 / 7 / 1 | 25 / 0 / 22 / 1 | 18 / 13 | 22 / 45 | 0/0/0 | True |
+| `Cont_17` | 118 / 119 | 225,691 | 56 | 31 (30, 29/2) | 9 (6 / 2 / 0.42) | 3.00 | 8 / 4.31 | 4 / 1 | 161 / 7 / 3 | 18 / 0 / 16 / 0 | 15 / 14 | 29 / 89 | 0/0/0 | True |
+| `Cont_42` | 157 / 157 | 301,789 | 82 | 43 (43, 40/3) | 10 (4 / 3 / 0.50) | 3.40 | 12 / 5.42 | 2 / 0 | 186 / 5 / 2 | 22 / 0 / 19 / 0 | 19 / 15 | 22 / 49 | 0/0/0 | True |
+| `Cont_1729` | 152 / 152 | 282,401 | 80 | 40 (40, 39/1) | 9 (7 / 3 / 0.54) | 3.69 | 12 / 4.33 | 8 / 0 | 221 / 10 / 7 | 24 / 1 / 21 / 0 | 25 / 22 | 30 / 83 | 0/0/0 | True |
+| `Arch_3` | 130 / 132 | 250,084 | 67 | 33 (33, 27/6) | 14 (3 / 4 / 0.50) | 3.05 | 6 / 3.48 | 2 / 2 | 251 / 20 / 2 | 22 / 0 / 21 / 1 | 32 / 12 | 3 / 0 | 0/0/0 | True |
+| `Arch_19` | 114 / 114 | 230,316 | 62 | 20 (20, 19/1) | 6 (1 / 2 / 0.40) | 2.55 | 8 / 4.21 | 1 / 0 | 123 / 14 / 1 | 21 / 1 / 19 / 0 | 18 / 7 | 7 / 50 | 0/0/0 | True |
+| `Arch_101` | 141 / 141 | 319,961 | 70 | 39 (39, 31/8) | 19 (9 / 4 / 0.59) | 3.27 | 5 / 3.44 | 2 / 0 | 315 / 14 / 1 | 26 / 2 / 18 / 2 | 37 / 17 | 15 / 30 | 0/0/0 | True |
+| `DenseCont_17` | 75 / 75 | 143,373 | 46 | 13 (13, 12/1) | 8 (3 / 4 / 0.51) | 3.45 | 12 / 8.25 | 2 / 0 | 133 / 4 / 2 | 6 / 0 / 4 / 1 | 21 / 9 | 17 / 56 | 0/0/0 | True |
+| `DenseArch_19` | 60 / 60 | 122,918 | 33 | 11 (11, 6/5) | 7 (2 / 2 / 0.47) | 3.00 | 7 / 4.25 | 2 / 0 | 137 / 12 / 2 | 6 / 0 / 4 / 0 | 27 / 12 | 12 / 26 | 0/0/0 | True |
+
+### 6.3 PR #71 (`ColonizationEnabled = false`) vs Colonization (`ColonizationEnabled = true`)
+
+| Metric | `PRIMARY_8` PR #71 | `PRIMARY_8` Colonization | `ALL_10` PR #71 | `ALL_10` Colonization |
+| --- | ---: | ---: | ---: | ---: |
+| Mean alive camps / world | `51.1` (`409 / 8`) | **`135.1` (`1,081 / 8`, `4.2×` start)** | `45.3` (`453 / 10`) | **`121.6` (`1,216 / 10`)** |
+| Total terminal population | `1,151,675` | **`2,144,192`** | `1,303,506` | **`2,410,483`** |
+| Organic fissions / deliberate colonies | — | `548` / `281` (`279` alive, **`99.3%`**) | — | `627` / `305` (`303` alive, **`99.3%`**) |
+| Colony charters (`Autonomous` / `Integrated`) | — | `257` / `24` (`8.5%` core) | — | `275` / `30` (`9.8%` core) |
+| Annexing capitals (`corePlusRing`) | `6` (`0`) | **`89` (`43`)** | `7` (`0`) | **`104` (`48`)** |
+| `DirectAnnexed` pacts (`maxCore` / `meanOmega`) | `6` (`1` / `0.201`) | **`170` (`4` / `0.493`, `protoMean = 3.18`)** | `7` (`1` / `0.215`) | **`198` (`4` / `0.493`, `protoMean = 3.19`)** |
+| Enduring Confederacies (`members` / `confMax` / `confMean`) | `65` (`201` / — / —) | **`153` (`633` / `12` / `4.15`)** | `71` (`220` / — / —) | **`161` (`683` / `12` / `4.57`)** |
+| `riverAcc` vs `overlandNoAcc` fracture rate | `0.0%` vs `16.7%` | **`0.0%` (`0/351`) vs `18.5%` (`84/453`)** | `0.0%` vs `15.4%` | **`0.0%` (`0/378`) vs `18.3%` (`99/542`)** |
+| Voluntary patrons formed (`end` / `reliefs`) | `10` (`2` / `16`) | **`194` (`122` / `275`)** | `11` (`2` / `23`) | **`242` (`143` / `381`)** |
+| Active smelters / copper receipts / copper trades | `54` / `1,501` / `73` | **`148` / `4,288` / `405`** | `67` / `1,882` / `80` | **`177` / `5,200` / `487`** |
+| `HarshSubjugation` / `ForcedNucleation` / `Directives` | `3` / `1` / `2` | **`22` / `4` / `213`** | `4` / `1` / `3` | **`26` / `4` / `241`** |
+| Low-`M` vs High-`M` (`meanPop`, `QoL`) | `3,450 (0.878)` vs `1,499 (0.829)` | `2,540 (0.860)` vs `1,761 (0.798)` | `3,523 (0.877)` vs `1,532 (0.825)` | `2,585 (0.861)` vs `1,747 (0.793)` |
+| Exceptions / rejected orders / invariant failures / saves | `0 / 0 / 0 / 8/8` | **`0 / 0 / 0 / 8/8`** | `0 / 0 / 0 / 10/10` | **`0 / 0 / 0 / 10/10`** |

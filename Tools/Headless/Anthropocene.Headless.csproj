@@ -111,5 +111,6 @@
     <Compile Include="ChalcolithicSliceBChecks.cs" />
     <Compile Include="ChalcolithicSliceCChecks.cs" />
     <Compile Include="ChalcolithicSliceDChecks.cs" />
+    <Compile Include="ChalcolithicColonizationChecks.cs" />
   </ItemGroup>
 </Project>

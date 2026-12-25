@@ -254,14 +254,21 @@ namespace Anthropocene.Simulation
             bool chalcolithic = CopperEconomy.Enabled(w);
             bool warfare = WarfareEconomy.Enabled(w);
             bool polities = PolityEconomy.Enabled(w);
+            bool colonization = Colonization.Enabled(w);
             TradeCorridorIndex corridors = null;
             Dictionary<int, List<Camp>> activeCampsBySociety = null;
             int riverContactRange = 0, sailingContactRange = 0;
+            int colonyReconRiverRange = 0, colonyReconSailingRange = 0;
             if (chalcolithic)
             {
                 corridors = TradeCorridorIndex.For(w);
                 riverContactRange = w.Config.Chalcolithic.RiverContactRange;
                 sailingContactRange = w.Config.Chalcolithic.SailingContactRange;
+                if (colonization)
+                {
+                    colonyReconRiverRange = w.Config.Chalcolithic.ColonyReconRiverRange;
+                    colonyReconSailingRange = w.Config.Chalcolithic.ColonyReconSailingRange;
+                }
                 activeCampsBySociety = new Dictionary<int, List<Camp>>();
                 foreach (var c in w.Camps)
                 {
@@ -485,6 +492,27 @@ namespace Anthropocene.Simulation
                                     if (c.SocietyId != s.Id)
                                         seen.Add(new Sighting { Camp = c.Id, Owner = c.Player, Tile = tile, Source = ContactSource.Sighting, DirectVision = false });
                         }
+                    if (colonization && corridors != null && (colonyReconRiverRange > 0 || colonyReconSailingRange > 0))
+                    {
+                        HashSet<int> reconTiles = null;
+                        for (int i = 0; i < myCamps.Count; i++)
+                        {
+                            var c = myCamps[i];
+                            if (!c.IsVillage) continue;
+                            if (colonyReconRiverRange > 0 && corridors.HasRiver(c.Tile))
+                            {
+                                reconTiles ??= new HashSet<int>();
+                                corridors.CollectRiverCorridorTiles(w, c.Tile, colonyReconRiverRange, CopperEconomy.MaxRiverEdgesVisited, reconTiles);
+                            }
+                            if (colonyReconSailingRange > 0 && FishingEconomy.SailingEnabled(w, c) && corridors.IsCoastalShallows(c.Tile))
+                            {
+                                reconTiles ??= new HashSet<int>();
+                                corridors.CollectSailingCorridorTiles(w, c.Tile, colonyReconSailingRange, CopperEconomy.MaxCoastalVisit, reconTiles);
+                            }
+                        }
+                        if (reconTiles != null)
+                            explore.UnionWith(reconTiles);
+                    }
                 }
                 seen.Sort((a, b) => a.Camp.CompareTo(b.Camp));
                 return new Update { Society = s, Tiles = explore.ToArray(), Vision = vision, Seen = seen.ToArray() };
